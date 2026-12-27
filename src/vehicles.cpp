@@ -1205,12 +1205,18 @@ void cycleAllVariants(int dir) {
 
 int g_variantsMenu = -1;
 int g_variantLiveriesMenu = -1;
+int g_liveryShow = vvariants::kShowFactory;  // Liveries & Factory Paints > Show
 
 int buildVariantLiveriesMenu() {
     if (g_variantLiveriesMenu >= 0) return g_variantLiveriesMenu;
     g_variantLiveriesMenu = ui::create("Liveries & Factory Paints", "vehicle_variants");
-    ui::get(g_variantLiveriesMenu).remember = false;
     ui::get(g_variantLiveriesMenu).rebuild = [](ui::Menu& m) {
+        // First, in a vehicle or not: Remember Options puts it back when the session starts.
+        m.list("Show", &g_liveryShow, {"Factory", "Mod Shop", "All"},
+               "Factory: what this model's own versions spawn with in the game files. Mod Shop: what only a shop puts on it. "
+               "What's on the vehicle now always shows.",
+               [] { ui::refresh(); })
+            .saveAs("Variant Liveries Show");
         const Vehicle v = game::vehicle();
         if (!game::exists(v)) {
             m.info("Get in a Vehicle First", "Sit in a vehicle to browse its liveries and factory paints across all kits.");
@@ -1222,12 +1228,48 @@ int buildVariantLiveriesMenu() {
             util::joaat("manufacturer_paint"),
             util::joaat("manufacturer_paint_type"),
         };
-        int totalShown = 0;
+        const uint64_t modelKey = game::modelOf(v);
+        const models::Model* model = models::find(models::VEHICLES, modelKey);
+        const vmods::PresetParts& worn = vmods::presetPartsOf(modelKey);
+        vvariants::PartFacts facts;
+        facts.allRead = worn.all();
+        std::vector<uint32_t> liveKits;  // vehicle_parts.txt misses some (a NOOSE kit): the game's own count too
+        vmods::modelKits(modelKey, &liveKits);
+        facts.oneKit = model && vshop::kitsOf(model->name).size() == 1 && liveKits.size() == 1;
+
+        struct Row { uint32_t item; vvariants::Origin origin; };
+        struct Section { uint32_t slot; int64_t current; std::vector<Row> rows; };
+        std::vector<Section> sections;
+        int found = 0, shown = 0, unsure = 0;
         for (uint32_t slot : kSlots) {
-            const std::vector<uint32_t> items = vshop::partsForModelSlot(v, slot);
-            if (items.empty()) continue;
+            Section s{slot, vshop::readSlot(v, slot), {}};
+            std::vector<vshop::ModelPart> parts = vshop::partsForModelSlot(v, slot, &facts.listKnown);
+            const uint32_t fitted = s.current > 0 ? uint32_t(s.current) : 0;
+            if (fitted && std::none_of(parts.begin(), parts.end(), [fitted](const vshop::ModelPart& p) { return p.item == fitted; }))
+                parts.insert(parts.begin(), vshop::ModelPart{fitted, false});
+            for (const vshop::ModelPart& p : parts) {
+                facts.onPreset = worn.items.count(p.item) > 0;
+                facts.listed = p.listed;
+                facts.sold = vshop::named(p.item) && !vvariants::isTableName(vshop::partName(p.item));
+                const vvariants::Origin o = vvariants::originOf(facts);
+                ++found;
+                if (!vvariants::originShown(g_liveryShow, o, p.item == fitted)) continue;
+                unsure += o == vvariants::Origin::Unsure ? 1 : 0;
+                ++shown;
+                s.rows.push_back({p.item, o});
+            }
+            if (!s.rows.empty()) sections.push_back(std::move(s));
+        }
+        if (unsure)
+            m.info("Some Couldn't Be Sorted",
+                   "The game's factory lists for this vehicle couldn't all be read. Items marked Not Sure may be factory or "
+                   "shop ones, so they show in both lists.",
+                   [unsure] { return util::fmt("%d", unsure); });
+
+        for (const Section& s : sections) {
+            const uint32_t slot = s.slot;
+            const int64_t current = s.current;
             const std::string sName = vshop::slotName(slot);
-            const int64_t current = vshop::readSlot(v, slot);
             m.action(util::fmt("Clear %s", sName.c_str()),
                      util::fmt("Removes the fitted %s item from your current vehicle.", sName.c_str()),
                      [slot] {
@@ -1235,9 +1277,14 @@ int buildVariantLiveriesMenu() {
                          if (cur.valid()) vshop::fit(cur, slot, 0, true);
                      })
                 .val([current] { return current <= 0 ? i18n::tr("None") : std::string(); });
-            for (uint32_t item : items) {
+            for (const Row& r : s.rows) {
+                const uint32_t item = r.item;
                 const std::string pName = vshop::partName(item);
-                const bool on = (current > 0 && uint32_t(current) == item);
+                const char* tag = current > 0 && uint32_t(current) == item          ? "Active"
+                                  : r.origin == vvariants::Origin::Unsure          ? "Not Sure"
+                                  : g_liveryShow != vvariants::kShowAll            ? ""
+                                  : r.origin == vvariants::Origin::Factory         ? "Factory"
+                                                                                   : "Mod Shop";
                 m.action(util::fmt("%s: %s", sName.c_str(), pName.c_str()),
                          util::fmt("Applies %s (%08X) in %s across kits onto your current vehicle.",
                                    pName.c_str(), item, sName.c_str()),
@@ -1245,13 +1292,19 @@ int buildVariantLiveriesMenu() {
                              const Vehicle cur = needVehicle();
                              if (cur.valid()) vshop::fit(cur, slot, item, true);
                          })
-                    .val([on] { return on ? i18n::tr("Active") : std::string(); });
-                ++totalShown;
+                    .val([tag] { return *tag ? i18n::tr(tag) : std::string(); });
             }
         }
-        if (totalShown == 0) {
+        if (!found) {
             m.info("No Liveries Listed",
                    "This vehicle has no separate livery or factory paint items in its mod slots.");
+        } else if (!shown) {
+            if (g_liveryShow == vvariants::kShowFactory)
+                m.info("No Factory Ones", "None of this vehicle's own versions spawn with a separate livery or factory paint. "
+                       "Set Show to Mod Shop or All to see the rest.");
+            else
+                m.info("No Shop-Only Ones", "Everything this vehicle can wear here also comes on one of its own versions. "
+                       "Set Show to Factory or All to see it.");
         }
     };
     return g_variantLiveriesMenu;

@@ -195,6 +195,57 @@ inline Catalog collect(const std::string& modelTitle,
     return out;
 }
 
+// ---- Liveries & Factory Paints > Show: what a factory version of the model wears, against what only a shop puts on ----
+enum class Origin {
+    Factory,  // on the part list of one of the model's presets: some version of it leaves the factory (or spawns) with it
+    Shop,     // the model's kits accept it, but no preset wears it
+    Unsure,   // the presets' part lists couldn't all be read and nothing else tells: shown in both lists, marked
+};
+
+// A name tools/re/gen_vehicle_data.py made from a table and a number ("Livery 37"), for an item the game's catalog has no
+// product name for. Any other name in these slots is the catalog's own: a shop sells it.
+inline bool isTableName(const std::string& name) {
+    static const char* const kTables[] = {
+        "Livery", "Livery Layer 2", "Livery Control", "Factory Paint", "Factory Paint Color", "Factory Paints Dependant",
+        "Factory Paints Livery", "Factory Paints Boat Layout", "Paint Type", "Paint Wear", "Paint"};
+    const size_t sp = name.rfind(' ');
+    if (sp == std::string::npos || sp + 1 >= name.size()) return false;
+    for (size_t i = sp + 1; i < name.size(); ++i)
+        if (name[i] < '0' || name[i] > '9') return false;
+    const std::string table = name.substr(0, sp);
+    for (const char* t : kTables)
+        if (table == t) return true;
+    return false;
+}
+
+struct PartFacts {
+    bool onPreset = false;    // on a preset's part list that was read
+    bool allRead = false;     // every preset of the model was read
+    bool listKnown = false;   // the game listed what the car's kit takes in this slot
+    bool listed = false;      // and the item is on that list
+    bool sold = false;        // the catalog has a product name for it
+    bool oneKit = false;      // the model has one mod kit, so that list is everything its kits take
+};
+
+// data/vehicle_model_parts.txt merges the kits' item lists with the presets' part lists. So with every preset read, an
+// item on none of them can only come from a kit's list; and on a model with one kit, an item its list lacks can only
+// come from a preset.
+inline Origin originOf(const PartFacts& f) {
+    if (f.onPreset) return Origin::Factory;
+    if (f.allRead) return Origin::Shop;
+    if (f.listKnown && f.oneKit && !f.listed) return Origin::Factory;
+    if (f.sold) return Origin::Shop;
+    return Origin::Unsure;
+}
+
+enum OriginFilter { kShowFactory = 0, kShowShop = 1, kShowAll = 2 };
+
+// The fitted item always shows, so there's no list on which the car seems to wear nothing.
+inline bool originShown(int filter, Origin o, bool fitted) {
+    if (fitted || o == Origin::Unsure || (filter != kShowFactory && filter != kShowShop)) return true;
+    return (o == Origin::Factory) == (filter == kShowFactory);
+}
+
 inline int findPresetIndex(const std::vector<Entry>& entries, uint32_t preset) {
     if (!preset) return -1;
     for (size_t i = 0; i < entries.size(); ++i) {
