@@ -227,6 +227,17 @@ int main() {
         assert(p1.slotChanges[2] == std::make_pair(kSlotWheels, 0xD1u));
         assert(p1.looseParts.size() == 1 && p1.looseParts[0] == 0x9999u);
 
+        // With skipTracker = false (Owned Vehicles 1:1 Scooter Bros restore):
+        // if an owned car has no tracker in its parts list, any factory tracker on the fresh spawn is removed automatically.
+        const std::vector<uint32_t> ownedNoTracker = {0xA2u, 0xC1u, 0xD1u};
+        const RestorePlan pOwned = buildRestorePlan(ownedNoTracker, curSlots, slotOf, false);
+        assert(pOwned.slotChanges.size() == 4);
+        assert(pOwned.slotChanges[0] == std::make_pair(kSlotSpoiler, 0u));
+        assert(pOwned.slotChanges[1] == std::make_pair(kTrackerSlot, 0u));
+        assert(pOwned.slotChanges[2] == std::make_pair(kSlotPaint, 0xA2u));
+        assert(pOwned.slotChanges[3] == std::make_pair(kSlotWheels, 0xD1u));
+        assert(pOwned.looseParts.empty());
+
         // Off-build safety: if slotOf returns 0 for every part, never strip current slots!
         const RestorePlan pOff = buildRestorePlan(ownedParts, curSlots, [](uint32_t) { return 0u; }, true);
         assert(pOff.slotChanges.empty());

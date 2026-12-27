@@ -470,6 +470,9 @@ std::string placementProbe(const std::string& model);  // lab vplace: model dime
 // Spawns a model as the Spawner does (its rules: Despawn Previous, Spawn Inside, No Trackers...), its version (setup:
 // vehicles.txt's 4th column) on, then `then` on the new vehicle, on the worker fiber (Saved Vehicles, 0.11.1).
 void spawnWith(uint64_t key, const std::string& label, const std::string& setup, std::function<void(const Vehicle&)> then);
+// Spawns an owned Scooter Bros vehicle directly without inheriting Vehicle Spawner overrides (Despawn Previous,
+// Spawn Limit, Placement, No Trackers, No Key Needed, My License Plate). Only `spawnInside` is configurable.
+void spawnOwned(uint64_t key, const std::string& label, bool spawnInside, std::function<void(const Vehicle&)> then);
 int hasTopSpeed(const Vehicle& v);    // 0.15.0: Top Speed Boost, as player::hasSpeed
 const std::string& plate();             // My License Plate (0.15.0): "" for none
 bool setPlate(const std::string& typed);  // false: not 1 to 8 letters, numbers and spaces

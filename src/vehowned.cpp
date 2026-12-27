@@ -6,9 +6,9 @@
 //     performance upgrades...) in its live vehicle save-record table (image + 0x0A4B9C2C / 0x0A4B9C30).
 //   - Reading is strictly read-only through ReadProcessMemory with verified instruction signatures and torn-read
 //     checks (scooter_owned.h): no game functions are invoked during browsing, and unsupported builds fail closed.
-//   - Selecting an owned vehicle spawns its model through Kerosene's Vehicle Spawner (honoring Spawn Inside,
-//     Despawn Previous, Placement, No Trackers, No Key Needed, and My License Plate) and restores its kit and
-//     every fitted part 1:1 on the worker fiber.
+//   - Selecting an owned vehicle spawns it directly like a Scooter Bros delivery (ignoring Vehicle Spawner
+//     overrides such as Despawn Previous, Spawn Limit, Placement, No Trackers, No Key Needed, and My License Plate)
+//     and restores its kit and every fitted part 1:1 on the worker fiber. The only setting is its own Spawn Inside toggle.
 //   - Right-arrow applies that owned car's exact look/mods to the vehicle you're currently sitting in (same model).
 //   - "Save to Saved Vehicles..." copies any owned Scooter Bros vehicle into a Kerosene Saved Vehicles slot.
 #include "kerosene.h"
@@ -37,6 +37,9 @@ scooter::ScanStatus g_status = scooter::ScanStatus::Empty;
 std::vector<OwnedCar> g_cars;
 double g_scannedAt = -1e9;
 constexpr double kCountRefreshInterval = 2.0;
+
+// Standalone Spawn Inside toggle for Owned Vehicles (off by default: spawns beside you like Scooter Bros).
+bool g_spawnInside = false;
 
 // Optional model hints observed when the user browses Scooter Bros on the in-game phone (vpreview::drawPhone).
 std::unordered_map<uint32_t, uint64_t> g_phoneModels;
@@ -206,8 +209,10 @@ void restoreOwned(const Vehicle& v, const OwnedCar& car) {
         currentSlots.emplace_back(slot, uint32_t(cur));
     }
 
+    // Restore exact Scooter Bros parts 1:1 (no Vehicle Spawner tracker overrides — any stock tracker on the
+    // base spawn that isn't on the owned car is stripped automatically by the 1:1 slot diff).
     const scooter::RestorePlan plan =
-        scooter::buildRestorePlan(car.parts, currentSlots, vshop::slotOf, vtrackers::enabled());
+        scooter::buildRestorePlan(car.parts, currentSlots, vshop::slotOf, false);
 
     vshop::beginBatch(car.displayName);
     for (const auto& kv : plan.slotChanges) {
@@ -221,7 +226,7 @@ void restoreOwned(const Vehicle& v, const OwnedCar& car) {
     if (vmods::inspect(Entity(v), &in) && vmods::parts(in, &now)) {
         std::vector<uint32_t> missing;
         for (uint32_t p : car.parts) {
-            if (!p || (vtrackers::enabled() && scooter::isTrackerPart(p))) continue;
+            if (!p) continue;
             bool on = false;
             for (const vmods::Part& q : now) on = on || q.hash == p;
             for (const auto& kv : plan.slotChanges) on = on || kv.second == p;
@@ -242,13 +247,7 @@ void spawnCar(const OwnedCar& car) {
     if (!car.modelKey) {
         return util::notify("Can't spawn %s: its model key wasn't found in the catalog", car.displayName.c_str());
     }
-    // Non-empty setup tells No Trackers not to swap away our owned car's kit/paint with a random preset.
-    const std::string setup = vpresets::encode([&] {
-        vpresets::Setup x;
-        x.name = car.displayName;
-        return x;
-    }());
-    vehicles::spawnWith(car.modelKey, car.displayName, setup, [car](const Vehicle& v) { restoreOwned(v, car); });
+    vehicles::spawnOwned(car.modelKey, car.displayName, g_spawnInside, [car](const Vehicle& v) { restoreOwned(v, car); });
 }
 
 void putOnCurrent(const OwnedCar& car) {
@@ -309,6 +308,10 @@ std::string rowValue(const OwnedCar& car) {
 void buildPage(ui::Menu& m) {
     scanNow(true);
 
+    m.toggle("Spawn Inside", &g_spawnInside,
+             "Puts you in the driver's seat as soon as your owned vehicle spawns. Off: it appears beside you like a Scooter Bros delivery.")
+        .saveAs("Owned Spawn Inside");
+
     m.action("Refresh List",
              "Re-reads your owned vehicles from the Scooter Bros garage data (use after registering or modding a car).",
              [] {
@@ -359,7 +362,7 @@ void buildPage(ui::Menu& m) {
     }
 
     m.info("Owned in Scooter Bros",
-           "Read directly from the game's live vehicle records. Spawned vehicles follow your Vehicle Spawner settings.",
+           "Read directly from the game's live vehicle records. Spawns as-is like a Scooter Bros delivery (independent of Vehicle Spawner settings).",
            [] { return util::fmt("%zu", g_cars.size()); });
 }
 
