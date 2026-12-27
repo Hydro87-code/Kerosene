@@ -28,33 +28,30 @@ jobs:
           python tools/validate_locales.py
           python tools/check_vicehook_calls.py
 
-      - name: Package larp-more-better drop-in update zip
+      - name: Package larp-more-better one-click update zip
         shell: pwsh
         run: |
           $stage = "dist/Kerosene-larp-more-better-update"
           New-Item -ItemType Directory -Force -Path "$stage/Kerosene" | Out-Null
           Copy-Item "build/Kerosene.asi" "$stage/Kerosene.asi"
+          Copy-Item "release/update-larp-more-better.bat" "$stage/update-larp-more-better.bat"
           Copy-Item -Recurse -Force "data/*" "$stage/Kerosene/"
 
           @"
-          Kerosene Fork Update (Owned Vehicles / Scooter Bros + Variants & Presets)
-          =========================================================================
+          Kerosene Fork One-Click Update (larp-more-better)
+          =================================================
 
-          For an existing larp-more-better install:
+          1. Extract this ENTIRE zip to any folder (do not run from inside the zip preview).
+          2. Close GTA VI completely.
+          3. Double-click  update-larp-more-better.bat
 
-          1. Close GTA VI completely (make sure larp.exe / larp-znver5.exe is not running).
-          2. Open your larp-more-better\mods\ folder (where ViceHook.dll and Kerosene.asi already live).
-          3. Copy BOTH of these into larp-more-better\mods\ and choose "Replace the files in the destination":
-               - Kerosene.asi
-               - Kerosene\   (updates data files like locales\en-US.ini; keeps your settings.ini,
-                              vehicles_saved.ini, outfits, and themes untouched)
-          4. Start the game and press F4 (or RB + D-pad Left) to open Kerosene:
-               - Vehicle > Owned Vehicles (Scooter Bros)
-               - Vehicle > Variants & Presets  (also under Vehicle > Vehicle Modifications)
+          It automatically finds your larp-more-better\mods\ folder, backs up your previous
+          Kerosene.asi, updates Kerosene.asi and Kerosene\ data files (keeping your settings.ini,
+          vehicles_saved.ini, outfits, and themes intact), and tells you when it's done.
 
-          Note: Keep your existing ViceHook.dll (requires ViceHook 0.33.0 from Kerosene 0.15.0-alpha).
-                If you are updating from an older Kerosene version (< 0.15.0-alpha), grab ViceHook.dll
-                from ACDevkit/Kerosene v0.15.0-alpha first, then copy these files over it.
+          New features in this fork (press F4 / RB + D-pad Left in game):
+            - Vehicle > Owned Vehicles (Scooter Bros)
+            - Vehicle > Variants & Presets  (also in Vehicle > Vehicle Modifications)
           "@ | Set-Content -Encoding UTF8 "$stage/HOW-TO-UPDATE.txt"
 
           Compress-Archive -Path "$stage/*" -DestinationPath "dist/Kerosene-larp-more-better-update.zip" -Force
