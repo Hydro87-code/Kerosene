@@ -298,6 +298,10 @@ const std::vector<PaintItem>& paints();
 const PaintItem* nearestPaint(uint32_t slotHash, int r, int g, int b);  // the closest colour for that slot, or null
 // The colour the game gives an item (its paint RGB native, 0xCC9674C536710C5C): false when it has none (not a colour).
 bool itemColour(uint32_t item, uint8_t* r, uint8_t* g, uint8_t* b);
+// Live vehicle presets & mod kits read from g_VehiclePresetCatalog (0x0A922F18) and g_ModKitCatalog (0x0A922F20).
+struct PresetRef { uint32_t preset = 0, kit = 0; };
+bool modelKits(uint64_t modelKey, std::vector<uint32_t>* out);
+bool allPresetsForModel(uint64_t modelKey, std::vector<PresetRef>* out);
 }  // namespace vmods
 // Vehicle Mods (vehcustom.cpp, 0.10.2): live custom paint and nitrous through the game's own mod items.
 namespace vcustom {
@@ -315,6 +319,7 @@ std::string partName(uint32_t item);
 struct Kit { uint32_t kit = 0; std::string name; std::vector<uint32_t> presets; };
 const std::vector<Kit>& kitsOf(const std::string& model);  // a model's mod kits (its own first) and their presets
 std::vector<uint32_t> knownSlots();                        // every slot vehicle_parts.txt names
+std::vector<uint32_t> partsForModelSlot(const Vehicle& v, uint32_t slot);  // live + cross-kit parts for a slot
 int64_t readSlot(const Vehicle& v, uint32_t slot);         // the item in a slot (0 empty, -1 unknown)
 // The mod shop's fit: what's in the slot off, the item on (0: just off), checked 0.4 s later; anyPart: the game's add
 // routine first (no kit check), as a part the car's kit doesn't list needs. Fits between beginBatch and endBatch are
@@ -343,7 +348,7 @@ namespace scooter { struct OwnedRecord; }
 namespace vowned {
 int buildMenu();
 std::string countText();  // "4" when owned vehicles are found
-void notePhoneCar(uint32_t saveKey, uint64_t modelKey);
+void notePhoneCar(uint32_t saveKey, uint64_t modelKey, uint32_t serial = 0);
 void setSimRecords(const std::vector<scooter::OwnedRecord>& records);
 void clearSimRecords();
 }  // namespace vowned
@@ -359,11 +364,17 @@ struct Setup {
 };
 bool supported();
 std::vector<uint32_t> possible(const Vehicle& v);   // the presets of the car's current kit
+std::vector<uint32_t> possibleForItem(uint32_t itemHash);  // presets for a mod kit / vehicle item hash
 std::vector<uint32_t> items(const Vehicle& v);      // the parts fitted now
 bool apply(const Vehicle& v, uint32_t preset);
 bool bodyless(uint32_t preset);                     // a police preset whose part list leaves the body out (0.10.0)
 // apply(), and for a bodyless preset put back the parts it took off (the body): worker fiber (waits a few frames)
 bool applyKeepingBody(const Vehicle& v, uint32_t preset);
+// Creates a fresh vehicle directly from a preset hash via the game's vehicle-create queue (1.0.2.1 only; worker fiber).
+// Ensures turrets (APC) and secondary-kit bodies/lights initialize cleanly.
+bool canSpawnFromPreset();
+bool spawnFromPreset(uint32_t preset, uint64_t expectedModelKey, Vector3 pos, float headingDeg,
+                     const Vehicle& ignoreVeh, Vehicle* out);
 uint32_t kitOf(const Vehicle& v);                   // its mod kit (logs), 0 if unknown
 uint32_t matchParts(const Vehicle& v, const std::vector<uint32_t>& candidates, const std::vector<uint32_t>& parts);  // applies each in turn
 std::string encode(const Setup& s);                 // vehicles.txt's 4th column

@@ -1197,4 +1197,18 @@ void tick(double now) {
     }
 }
 
+std::vector<uint32_t> partsForModelSlot(const Vehicle& v, uint32_t slot) {
+    std::vector<uint32_t> out;
+    if (!game::exists(v) || !slot) return out;
+    load();
+    car(false);
+    for (uint32_t h : listed(slot)) {
+        if (h && std::find(out.begin(), out.end(), h) == out.end()) out.push_back(h);
+    }
+    for (uint32_t h : modelParts(slot)) {
+        if (h && std::find(out.begin(), out.end(), h) == out.end()) out.push_back(h);
+    }
+    return out;
+}
+
 }  // namespace vshop

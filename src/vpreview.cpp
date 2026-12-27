@@ -562,7 +562,7 @@ void drawPhone(double now) {
     const bool up = !focus.bound() && PED::IS_PED_RUNNING_MOBILE_PHONE_TASK(game::me(), FALSE);
     const uint64_t key = focus.poll(storyArena(now), readStory, now, up);
     wake = now + ((up || focus.bound()) ? 0 : .055);
-    if (const scooter::Identity id = focus.identity(); id.valid()) vowned::notePhoneCar(id.saveKey, id.model);
+    if (const scooter::Identity id = focus.identity(); id.valid()) vowned::notePhoneCar(id.saveKey, id.model, id.serial);
     if (key != previous) {
         const auto* m = key ? models::find(models::VEHICLES, key) : nullptr;
         util::log("ScooterBros: %s", m ? m->name.c_str() : (key ? "unknown model" : "hidden"));

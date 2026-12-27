@@ -79,6 +79,25 @@ int main() {
         assert(cat.entries[4].label == "Buffalo (2019) (Game)" && cat.entries[4].preset == 0xDEADBEEFu);
     }
 
-    std::puts("PASS: Vehicle Variants & Presets cross-kit collector, deduplication, and cycling");
+    // 5. Live g_VehiclePresetCatalog presets recover offset-0 and secondary-kit NOOSE presets (Rhino & APC)
+    {
+        const std::vector<KitSource> rhinoKits = {
+            {0x44A336BFu, "Rhino Tank", {0x74D01722u, 0xB8EEA7C8u, 0xAA278A3Au}},
+        };
+        const std::vector<LivePreset> rhinoCatalog = {
+            {0x74D01722u, 0x44A336BFu},  // duplicate of static
+            {0x11112222u, 0x44A336BFu},  // offset-0 preset on main kit (missed by gen_vehicle_data.py)
+            {0x33334444u, 0x99887766u},  // second NOOSE/Police kit not in vehicle_parts.txt
+        };
+        const Catalog cat = collect("Rhino Tank", rhinoKits, {}, {}, rhinoCatalog);
+        assert(cat.kitCount == 2);
+        assert(cat.entries.size() == 5);
+        assert(cat.entries[3].preset == 0x11112222u && cat.entries[3].kit == 0x44A336BFu &&
+               cat.entries[3].label == "Rhino Tank 4");
+        assert(cat.entries[4].preset == 0x33334444u && cat.entries[4].kit == 0x99887766u &&
+               cat.entries[4].label == "Rhino Tank (Variant 2)");
+    }
+
+    std::puts("PASS: Vehicle Variants & Presets cross-kit collector, live catalog discovery, deduplication, and cycling");
     return 0;
 }

@@ -5,21 +5,34 @@
 //     (save key, mod kit, model hash, and full fitted part list: paint, wheels, rims, body mods, liveries, tint,
 //     performance upgrades...) in its live vehicle save-record table (image + 0x0A4B9C2C / 0x0A4B9C30).
 //   - Reading is strictly read-only through ReadProcessMemory with verified instruction signatures and torn-read
-//     checks (scooter_owned.h): no game functions are invoked during browsing, and unsupported builds fail closed.
+//     checks (scooter_owned.h): unsupported builds fail closed.
 //   - Selecting an owned vehicle spawns it directly like a Scooter Bros delivery (ignoring Vehicle Spawner
-//     overrides such as Despawn Previous, Spawn Limit, Placement, No Trackers, No Key Needed, and My License Plate)
-//     and restores its kit and every fitted part 1:1 on the worker fiber. The only setting is its own Spawn Inside toggle.
+//     overrides such as Despawn Previous, Spawn Limit, Placement, No Trackers, No Key Needed, and My License Plate),
+//     restores its kit and every fitted part 1:1, and binds the spawned vehicle back to its existing Scooter Bros
+//     garage entry (serial decorator 0x45EEBD7D, personal-vehicle decorator 0x05C88851, owned/not-stolen flags,
+//     character personal-vehicle world blip group, and Story VM vehicle-manager tracking kVehicles:0x3A1A82) so
+//     the game recognizes it as your real owned car without creating duplicate garage records.
 //   - Right-arrow applies that owned car's exact look/mods to the vehicle you're currently sitting in (same model).
-//   - "Save to Saved Vehicles..." copies any owned Scooter Bros vehicle into a Kerosene Saved Vehicles slot.
+//   - "Copy to Saved Vehicles..." copies any owned Scooter Bros vehicle into a Kerosene Saved Vehicles slot.
 #include "kerosene.h"
 #include "scooter_focus.h"
 #include "scooter_owned.h"
+#include "story_vm.h"
 
 #include <algorithm>
 #include <unordered_map>
 
 namespace vowned {
 namespace {
+
+constexpr uint32_t kJason = 0x072B3FF4u, kLucia = 0xD058819Fu;
+constexpr uint32_t kJasonShort = 0x257E5BACu, kLuciaShort = 0x2FE5AF54u;
+constexpr uint32_t kJasonBlipGroup = 0x0D37D8C8u, kLuciaBlipGroup = 0xD283E361u;
+constexpr int kSerialDecor = 0x45EEBD7D;
+constexpr int kOwnedBoolDecor = 0x05C88851;
+constexpr uint64_t kSetWorldBlipEntity = 0x65F45909812A5248ull;
+constexpr uint64_t kClearWorldBlipFlag = 0xC663AE0D5D968A80ull;
+constexpr uint64_t kSetWorldBlipEnabled = 0x480014E54CD33903ull;
 
 struct OwnedCar {
     uint32_t saveKey = 0;
@@ -31,6 +44,7 @@ struct OwnedCar {
     std::string paintName;    // primary paint name from vehicle_parts.txt, if found
     std::string liveryName;   // livery name from vehicle_parts.txt, if found
     std::vector<uint32_t> parts;
+    scooter::GarageBinding garage;  // matched Story VM garage entry (owner, serial, ItemId), if found
 };
 
 scooter::ScanStatus g_status = scooter::ScanStatus::Empty;
@@ -41,8 +55,9 @@ constexpr double kCountRefreshInterval = 2.0;
 // Standalone Spawn Inside toggle for Owned Vehicles (off by default: spawns beside you like Scooter Bros).
 bool g_spawnInside = false;
 
-// Optional model hints observed when the user browses Scooter Bros on the in-game phone (vpreview::drawPhone).
+// Optional model & serial hints observed when the user browses Scooter Bros on the in-game phone (vpreview::drawPhone).
 std::unordered_map<uint32_t, uint64_t> g_phoneModels;
+std::unordered_map<uint32_t, uint32_t> g_phoneSerials;
 
 // Simulator / test injection (used by tests/sim/sim.cpp on Linux).
 bool g_simActive = false;
@@ -52,6 +67,25 @@ std::vector<scooter::OwnedRecord> g_simRecords;
 int g_page = -1;
 int g_savePage = -1;
 
+uint32_t activeLeadKey() {
+    switch (uint32_t(PLAYER::VI_GET_PLAYER_CHARACTER_HASH(0))) {
+        case kJason:
+        case kJasonShort:
+            return kJason;
+        case kLucia:
+        case kLuciaShort:
+            return kLucia;
+        default:
+            return 0;
+    }
+}
+
+const char* leadName(uint32_t key) {
+    if (key == kJason) return "Jason";
+    if (key == kLucia) return "Lucia";
+    return nullptr;
+}
+
 #ifdef _WIN32
 bool readProcessMem(uintptr_t addr, void* dst, size_t size) {
     SIZE_T got = 0;
@@ -59,18 +93,241 @@ bool readProcessMem(uintptr_t addr, void* dst, size_t size) {
 }
 #endif
 
+// ---- Story VM Scooter Bros garage reader & personal-vehicle tracker (build 1794606036) --------------------------
+#if defined(_WIN32) && defined(_MSC_VER)
+namespace vmGarage {
+constexpr uint32_t kVehicles = 0x0E8E47D1u;
+constexpr uint32_t kLists = 0xB6CB0CEBu;
+constexpr uint32_t kItems = 0x48391B87u;
+constexpr uint32_t kEquippedBit = 1u << 11;
+
+struct Session {
+    uintptr_t image = 0;
+    storyVm::Context script;
+
+    bool call(uint32_t program, uint32_t offset, std::initializer_list<uint64_t> args,
+              uint64_t* result = nullptr, uint32_t returns = 0) const {
+        const auto owner = storyVm::importProgram(script.root, program);
+        if (!owner) return false;
+        storyVm::FunctionRef fn{offset, 0, owner};
+        return storyVm::call(image, script, &fn, uint32_t(args.size()), args.begin(), returns, result,
+                             "Owned Vehicles");
+    }
+
+    bool serves(uintptr_t mgr, uint32_t charKey) const {
+        return storyVm::isType(mgr, kVehicles, 0x4D1u) && storyVm::read<uint32_t>(mgr + 0x124) == charKey;
+    }
+
+    uintptr_t managerFor(uint32_t charKey) const {
+        const auto type = storyVm::typeRecord(storyVm::importProgram(script.root, storyVm::kSharedStory), 0x41Au,
+                                              0xE9B5D96A49B84556ull);
+        if (!type) return 0;
+        const auto scan = storyVm::findObjects(image, {type});
+        if (!scan.complete) return 0;
+        uintptr_t found = 0;
+        bool multiple = false;
+        for (const auto services : scan.objects) {
+            auto candidate = storyVm::read<uintptr_t>(services + 0x58);
+            for (uintptr_t at = 8; !serves(candidate, charKey) && at < 0x200; at += 8) {
+                candidate = storyVm::read<uintptr_t>(services + at);
+            }
+            if (!serves(candidate, charKey)) continue;
+            if (found && found != candidate) multiple = true;
+            found = candidate;
+        }
+        return multiple ? 0 : found;
+    }
+
+    bool listGarageFor(uint32_t charKey, std::vector<scooter::GarageBinding>& out) const {
+        const uintptr_t mgr = managerFor(charKey);
+        if (!mgr) return false;
+        uint64_t garage = 0, open = 0;
+        if (!call(kVehicles, 0x4C5B7u, {mgr, charKey, reinterpret_cast<uint64_t>(&garage), 0}, &open, 1) ||
+            !uint32_t(open) || !garage) {
+            return false;
+        }
+        uint64_t listed = 0, listObj = 0, size = 0;
+        if (!call(storyVm::kShared, 0x612CD5u, {garage, reinterpret_cast<uint64_t>(&listObj)}, &listed, 1) ||
+            !listObj) {
+            return false;
+        }
+        if (!call(kLists, 0x81050u, {listObj}, &size, 1)) return false;
+        const uint32_t count = uint32_t(size) > 256u ? 256u : uint32_t(size);
+        for (uint32_t n = 0; n < count; ++n) {
+            uint64_t cells[8]{};
+            if (!call(kLists, 0x810A2u, {listObj, n}, cells, 8)) return false;
+            if (!cells[0] && !cells[1]) continue;
+            uint64_t entry = 0, known = 0;
+            if (!call(storyVm::kShared, 0x6F19Fu,
+                      {garage, cells[0], cells[1], reinterpret_cast<uint64_t>(&entry)}, &known, 1) ||
+                !uint32_t(known) || !entry) {
+                continue;
+            }
+            uint64_t vehObj = 0;
+            if (!call(storyVm::kShared, 0x2756B9u, {entry}, &vehObj, 1) || !vehObj) continue;
+            if (!storyVm::isType(vehObj, kItems, 0x972u)) continue;
+
+            const uint32_t owner = storyVm::read<uint32_t>(vehObj + 0x10);
+            const uint32_t serial = storyVm::read<uint32_t>(vehObj + 0x14);
+            const uint32_t saveKey = storyVm::read<uint32_t>(vehObj + 0x20);
+            const uint32_t flags = storyVm::read<uint32_t>(vehObj + 0x24);
+            if (!serial || serial == UINT32_MAX) continue;
+
+            scooter::GarageBinding b;
+            b.owner = owner ? owner : charKey;
+            b.serial = serial;
+            b.saveKey = (saveKey && saveKey != UINT32_MAX) ? saveKey : 0;
+            b.itemA = cells[0];
+            b.itemB = cells[1];
+            b.equipped = (flags & kEquippedBit) != 0;
+            out.push_back(b);
+        }
+        return !storyVm::uncertain();
+    }
+};
+
+bool storyFreeRoamReady() {
+    if (!game::exists(game::me()) || ENTITY::IS_ENTITY_DEAD(game::me())) return false;
+    if (STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() || CAM::IS_SCREEN_FADED_OUT()) return false;
+    return true;
+}
+
+std::vector<scooter::GarageBinding> readAllGarages() {
+    std::vector<scooter::GarageBinding> out;
+    if (storyVm::uncertain() || !storyFreeRoamReady()) return out;
+    const uintptr_t image = reinterpret_cast<uintptr_t>(getGameBase());
+    if (!storyVm::supported(image)) return out;
+    Session s{image, storyVm::current()};
+    if (!s.script.shared) return out;
+    s.listGarageFor(kJason, out);
+    if (!storyVm::uncertain()) {
+        s.script = storyVm::current();
+        if (s.script.shared) s.listGarageFor(kLucia, out);
+    }
+    return out;
+}
+
+// Binds an already-spawned owned vehicle `v` to its existing Story VM garage entry so GTA VI treats it
+// identically to a car summoned through the Scooter Bros app (map blip, trunk, tracking, recovery).
+// Never calls kVehicles:0x3B079C (grant), so existing garage slots are never duplicated or overwritten.
+bool bindPersonalVehicle(const Vehicle& v, uint32_t saveKey, uint32_t phoneSerial,
+                         uint32_t* outOwner, uint32_t* outSerial, bool* outTracked) {
+    if (outOwner) *outOwner = 0;
+    if (outSerial) *outSerial = 0;
+    if (outTracked) *outTracked = false;
+    if (!game::exists(v)) return false;
+
+    const uint32_t lead = activeLeadKey();
+    const std::vector<scooter::GarageBinding> all = readAllGarages();
+    const scooter::GarageBinding* match = scooter::matchGarageBinding(saveKey, phoneSerial, lead, all);
+
+    const uint32_t serial = match ? match->serial : phoneSerial;
+    const uint32_t owner = match ? match->owner : lead;
+    if (outOwner) *outOwner = owner;
+    if (outSerial) *outSerial = serial;
+
+    // 1. Remove any stale duplicate world instance of this exact owned car (same serial decorator).
+    if (serial) {
+        const Vehicle playerVeh = game::vehicle();
+        for (const Vehicle& other : game::nearbyVehicles(120.f, 64)) {
+            if (!game::exists(other) || other == v || other == playerVeh) continue;
+            const int otherSerial = DECORATOR::DECOR_GET_INT(other, kSerialDecor);
+            if (otherSerial != -1 && uint32_t(otherSerial) == serial) {
+                Vehicle del = other;
+                game::deleteEntity(del);
+            }
+        }
+    }
+
+    // 2. Apply engine ownership flags & personal-vehicle decorators directly on the spawned car.
+    VEHICLE::SET_VEHICLE_HAS_BEEN_OWNED_BY_PLAYER(v, TRUE);
+    VEHICLE::SET_VEHICLE_IS_STOLEN(v, FALSE);
+    if (serial) {
+        DECORATOR::DECOR_SET_INT(v, kSerialDecor, int(serial));
+    }
+    DECORATOR::DECOR_SET_BOOL(v, kOwnedBoolDecor, TRUE);
+
+    // 3. Attach the active protagonist's personal-vehicle world blip group when this car is theirs.
+    const bool mine = (lead != 0 && owner == lead);
+    if (mine) {
+        const uint32_t blipGroup = (lead == kJason) ? kJasonBlipGroup : kLuciaBlipGroup;
+        if (game::nativeOk(kSetWorldBlipEntity)) {
+            vh::invoke<void>(kSetWorldBlipEntity, uint64_t(blipGroup), v);
+        }
+        if (game::nativeOk(kClearWorldBlipFlag)) {
+            vh::invoke<void>(kClearWorldBlipFlag, uint64_t(blipGroup), 9);
+            vh::invoke<void>(kClearWorldBlipFlag, uint64_t(blipGroup), 7);
+            vh::invoke<void>(kClearWorldBlipFlag, uint64_t(blipGroup), 8);
+        }
+        if (game::nativeOk(kSetWorldBlipEnabled)) {
+            vh::invoke<void>(kSetWorldBlipEnabled, uint64_t(blipGroup), TRUE);
+        }
+    }
+
+    // 4. Hand the spawned vehicle handle to the Story VM vehicle manager (kVehicles:0x3A1A82) so
+    //    the story scripts track it as the active personal vehicle for this existing garage item.
+    if (mine && match && match->valid() && !storyVm::uncertain() && storyFreeRoamReady()) {
+        const uintptr_t image = reinterpret_cast<uintptr_t>(getGameBase());
+        if (storyVm::supported(image)) {
+            Session s{image, storyVm::current()};
+            const uintptr_t mgr = s.script.shared ? s.managerFor(lead) : 0;
+            if (mgr) {
+                uint64_t prevRaw = UINT32_MAX;
+                uint32_t prevTracked = 0;
+                if (s.call(kVehicles, 0x2373F9u, {mgr, lead}, &prevRaw, 1) && uint32_t(prevRaw) != UINT32_MAX) {
+                    prevTracked = uint32_t(prevRaw);
+                }
+                s.script = storyVm::current();
+                const uintptr_t mgrNow = s.script.shared ? s.managerFor(lead) : 0;
+                if (mgrNow && !storyVm::uncertain()) {
+                    const bool ok = s.call(kVehicles, 0x3A1A82u,
+                                           {mgrNow, v.a, v.b, 1u, match->serial, match->itemA, match->itemB,
+                                            prevTracked, prevTracked ? 1u : 0u});
+                    if (ok && !storyVm::uncertain()) {
+                        WAIT(100);
+                        s.script = storyVm::current();
+                        const uintptr_t mgrVerify = s.script.shared ? s.managerFor(lead) : 0;
+                        uint64_t trackedNow = UINT32_MAX;
+                        if (mgrVerify && s.call(kVehicles, 0x2373F9u, {mgrVerify, lead}, &trackedNow, 1) &&
+                            uint32_t(trackedNow) == match->serial) {
+                            if (outTracked) *outTracked = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    util::log("owned vehicles: ownership bind saveKey=%08X serial=%08X owner=%08X lead=%08X garageMatch=%d tracked=%d",
+              saveKey, serial, owner, lead, match ? 1 : 0, (outTracked && *outTracked) ? 1 : 0);
+    return serial != 0;
+}
+}  // namespace vmGarage
+#endif
+
 // Resolves model key + names for a raw OwnedRecord using 4 independent fallbacks:
 //   1. 64-bit key from the game's kit catalog (already in rec.modelKey)
 //   2. 64-bit key observed when browsing Scooter Bros on the phone
 //   3. Mod kit hash matched against data/vehicle_parts.txt (vshop::kitsOf)
 //   4. 32-bit JOAAT hash matched against Kerosene's vehicle model list
-OwnedCar enrichRecord(const scooter::OwnedRecord& rec) {
+OwnedCar enrichRecord(const scooter::OwnedRecord& rec,
+                      const std::vector<scooter::GarageBinding>& garageItems,
+                      uint32_t preferredOwner) {
     OwnedCar car;
     car.saveKey = rec.saveKey;
     car.kit = rec.kit;
     car.model32 = rec.model32;
     car.modelKey = rec.modelKey;
     car.parts = rec.parts;
+
+    uint32_t phoneSerial = 0;
+    if (const auto sit = g_phoneSerials.find(car.saveKey); sit != g_phoneSerials.end()) {
+        phoneSerial = sit->second;
+    }
+    if (const scooter::GarageBinding* match =
+            scooter::matchGarageBinding(car.saveKey, phoneSerial, preferredOwner, garageItems)) {
+        car.garage = *match;
+    }
 
     const models::Model* matched = nullptr;
     if (car.modelKey) matched = models::find(models::VEHICLES, car.modelKey);
@@ -132,7 +389,7 @@ OwnedCar enrichRecord(const scooter::OwnedRecord& rec) {
     return car;
 }
 
-void scanNow(bool logDetails) {
+void scanNow(bool logDetails, bool readGarageVm = false) {
     g_scannedAt = util::now();
     g_cars.clear();
 
@@ -154,24 +411,35 @@ void scanNow(bool logDetails) {
 #endif
     }
 
+    std::vector<scooter::GarageBinding> garageItems;
+#if defined(_WIN32) && defined(_MSC_VER)
+    if (readGarageVm && !g_simActive && result.status == scooter::ScanStatus::Ok && !result.cars.empty()) {
+        garageItems = vmGarage::readAllGarages();
+    }
+#else
+    (void)readGarageVm;
+#endif
+
+    const uint32_t lead = activeLeadKey();
     g_status = result.status;
     g_cars.reserve(result.cars.size());
     for (const scooter::OwnedRecord& rec : result.cars) {
-        g_cars.push_back(enrichRecord(rec));
+        g_cars.push_back(enrichRecord(rec, garageItems, lead));
     }
 
     if (logDetails) {
-        util::log("owned vehicles: scan status=%d found=%zu (raw=%u skipped=%u)",
-                  int(g_status), g_cars.size(), result.totalRows, result.skippedRows);
+        util::log("owned vehicles: scan status=%d found=%zu (raw=%u skipped=%u garageItems=%zu)",
+                  int(g_status), g_cars.size(), result.totalRows, result.skippedRows, garageItems.size());
     }
 }
 
 void ensureFresh() {
-    if (util::now() - g_scannedAt >= kCountRefreshInterval) scanNow(false);
+    if (util::now() - g_scannedAt >= kCountRefreshInterval) scanNow(false, false);
 }
 
-// Worker fiber: applies an owned Scooter Bros car's kit and every part 1:1 onto `v`.
-void restoreOwned(const Vehicle& v, const OwnedCar& car) {
+// Worker fiber: applies an owned Scooter Bros car's kit and every part 1:1 onto `v`,
+// and when `bindOwnership` is true, registers `v` as the player's live tracked Scooter Bros car.
+void restoreOwned(const Vehicle& v, const OwnedCar& car, bool bindOwnership) {
     if (!game::exists(v)) return;
     for (int i = 0; i < 3 && game::exists(v); ++i) WAIT(0);
     if (!game::exists(v)) return;
@@ -239,15 +507,43 @@ void restoreOwned(const Vehicle& v, const OwnedCar& car) {
         }
     }
 
-    util::log("owned vehicles: %s restored (saveKey %08X, kit %08X -> %08X, %zu slot ops, %d loose parts)",
-              car.displayName.c_str(), car.saveKey, kitNow, car.kit, plan.slotChanges.size(), looseAdded);
+    // 4. Bind real Scooter Bros ownership (personal-vehicle serial, blip, and Story VM vehicle manager)
+    //    so GTA VI treats the delivered car as your actual owned personal vehicle.
+    if (bindOwnership && game::exists(v)) {
+#if defined(_WIN32) && defined(_MSC_VER)
+        uint32_t phoneSerial = car.garage.serial;
+        if (!phoneSerial) {
+            if (const auto sit = g_phoneSerials.find(car.saveKey); sit != g_phoneSerials.end()) {
+                phoneSerial = sit->second;
+            }
+        }
+        uint32_t boundOwner = 0, boundSerial = 0;
+        bool tracked = false;
+        vmGarage::bindPersonalVehicle(v, car.saveKey, phoneSerial, &boundOwner, &boundSerial, &tracked);
+        if (tracked) {
+            util::notify(i18n::tr("%s delivered as your personal vehicle").c_str(), car.displayName.c_str());
+        } else if (boundOwner && activeLeadKey() && boundOwner != activeLeadKey()) {
+            if (const char* who = leadName(boundOwner)) {
+                util::notify(i18n::tr("Spawned %s (%s's personal vehicle)").c_str(), car.displayName.c_str(), who);
+            }
+        }
+#else
+        VEHICLE::SET_VEHICLE_HAS_BEEN_OWNED_BY_PLAYER(v, TRUE);
+        VEHICLE::SET_VEHICLE_IS_STOLEN(v, FALSE);
+#endif
+    }
+
+    util::log("owned vehicles: %s restored (saveKey %08X, kit %08X -> %08X, %zu slot ops, %d loose parts, bind=%d)",
+              car.displayName.c_str(), car.saveKey, kitNow, car.kit, plan.slotChanges.size(), looseAdded,
+              bindOwnership ? 1 : 0);
 }
 
 void spawnCar(const OwnedCar& car) {
     if (!car.modelKey) {
         return util::notify("Can't spawn %s: its model key wasn't found in the catalog", car.displayName.c_str());
     }
-    vehicles::spawnOwned(car.modelKey, car.displayName, g_spawnInside, [car](const Vehicle& v) { restoreOwned(v, car); });
+    vehicles::spawnOwned(car.modelKey, car.displayName, g_spawnInside,
+                         [car](const Vehicle& v) { restoreOwned(v, car, true); });
 }
 
 void putOnCurrent(const OwnedCar& car) {
@@ -259,7 +555,7 @@ void putOnCurrent(const OwnedCar& car) {
     if (game::modelOf(v) != car.modelKey) {
         return util::notify("%s is another model: spawn it instead", car.displayName.c_str());
     }
-    jobs::post(i18n::tr("Applying owned vehicle parts").c_str(), [v, car] { restoreOwned(v, car); });
+    jobs::post(i18n::tr("Applying owned vehicle parts").c_str(), [v, car] { restoreOwned(v, car, false); });
 }
 
 void copyToSaved(const OwnedCar& car) {
@@ -294,19 +590,25 @@ void copyToSaved(const OwnedCar& car) {
 
 std::string describeCar(const OwnedCar& car) {
     std::string detail = car.modelName;
+    if (const char* who = leadName(car.garage.owner)) {
+        detail += util::fmt(" · %s's garage", who);
+    }
+    if (car.garage.equipped) detail += " · Active";
     if (!car.paintName.empty()) detail += " · " + car.paintName;
     if (!car.liveryName.empty()) detail += " · " + car.liveryName;
-    return util::fmt(i18n::tr("%s (%zu parts, key %08X). Select to spawn with all mods; Right: put on the vehicle you're in (same model).").c_str(),
+    return util::fmt(i18n::tr("%s (%zu parts, key %08X). Select to summon as your personal vehicle; Right: put on the vehicle you're in (same model).").c_str(),
                      detail.c_str(), car.parts.size(), car.saveKey);
 }
 
 std::string rowValue(const OwnedCar& car) {
+    if (car.garage.equipped) return i18n::tr("Active");
     if (!car.paintName.empty()) return car.paintName;
+    if (const char* who = leadName(car.garage.owner)) return who;
     return util::fmt(i18n::tr("%zu parts").c_str(), car.parts.size());
 }
 
 void buildPage(ui::Menu& m) {
-    scanNow(true);
+    scanNow(true, true);
 
     m.toggle("Spawn Inside", &g_spawnInside,
              "Puts you in the driver's seat as soon as your owned vehicle spawns. Off: it appears beside you like a Scooter Bros delivery.")
@@ -315,7 +617,7 @@ void buildPage(ui::Menu& m) {
     m.action("Refresh List",
              "Re-reads your owned vehicles from the Scooter Bros garage data (use after registering or modding a car).",
              [] {
-                 scanNow(true);
+                 scanNow(true, true);
                  if (g_status == scooter::ScanStatus::Ok) {
                      util::notify(i18n::tr("Found %zu owned vehicle(s) in Scooter Bros").c_str(), g_cars.size());
                  } else if (g_status == scooter::ScanStatus::Empty) {
@@ -362,7 +664,7 @@ void buildPage(ui::Menu& m) {
     }
 
     m.info("Owned in Scooter Bros",
-           "Read directly from the game's live vehicle records. Spawns as-is like a Scooter Bros delivery (independent of Vehicle Spawner settings).",
+           "Read directly from the game's live vehicle records & garage. Summons as your real personal vehicle (independent of Vehicle Spawner settings).",
            [] { return util::fmt("%zu", g_cars.size()); });
 }
 
@@ -389,9 +691,10 @@ void buildSavePicker(ui::Menu& m) {
 
 }  // namespace
 
-void notePhoneCar(uint32_t saveKey, uint64_t modelKey) {
-    if (saveKey && saveKey != UINT32_MAX && modelKey && modelKey != UINT64_MAX) {
-        g_phoneModels[saveKey] = modelKey;
+void notePhoneCar(uint32_t saveKey, uint64_t modelKey, uint32_t serial) {
+    if (saveKey && saveKey != UINT32_MAX) {
+        if (modelKey && modelKey != UINT64_MAX) g_phoneModels[saveKey] = modelKey;
+        if (serial && serial != UINT32_MAX) g_phoneSerials[saveKey] = serial;
     }
 }
 

@@ -254,6 +254,28 @@ int main() {
         assert(labels[3] == "4. Comet (1988)");
     }
 
-    std::puts("PASS: Scooter Bros owned-vehicle scanner, kit catalog lookup, torn-read checks, restore plan, and labels");
+    // 10. matchGarageBinding prefers active protagonist saveKey, falls back cleanly to other lead or phone serial.
+    {
+        constexpr uint32_t kJason = 0x072B3FF4u, kLucia = 0xD058819Fu;
+        const std::vector<GarageBinding> garage = {
+            {kLucia, 0x1001u, 101u, 11, 22, false},
+            {kJason, 0x2002u, 101u, 33, 44, true},
+            {kLucia, 0x3003u, 202u, 55, 66, false},
+            {kJason, 0x4004u, 0u, 77, 88, false},
+        };
+        const GarageBinding* m1 = matchGarageBinding(101u, 0u, kJason, garage);
+        assert(m1 && m1->owner == kJason && m1->serial == 0x2002u && m1->itemA == 33 && m1->equipped);
+
+        const GarageBinding* m2 = matchGarageBinding(202u, 0u, kJason, garage);
+        assert(m2 && m2->owner == kLucia && m2->serial == 0x3003u);
+
+        const GarageBinding* m3 = matchGarageBinding(999u, 0x4004u, kJason, garage);
+        assert(m3 && m3->owner == kJason && m3->serial == 0x4004u && m3->itemA == 77);
+
+        const GarageBinding* m4 = matchGarageBinding(999u, 0u, kJason, garage);
+        assert(m4 == nullptr);
+    }
+
+    std::puts("PASS: Scooter Bros owned-vehicle scanner, kit catalog lookup, torn-read checks, restore plan, labels, and garage matcher");
     return 0;
 }

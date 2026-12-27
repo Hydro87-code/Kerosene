@@ -326,4 +326,43 @@ inline std::vector<std::string> formatOwnedLabels(const std::vector<std::string>
     return out;
 }
 
+// Story VM garage item metadata used to bind a spawned Scooter Bros vehicle back to its
+// existing personal-vehicle entry (so GTA VI recognizes ownership, blip, trunk, and tracking).
+struct GarageBinding {
+    uint32_t owner = 0;     // kJason (0x072B3FF4) or kLucia (0xD058819F)
+    uint32_t serial = 0;    // personal vehicle serial (decorator 0x45EEBD7D)
+    uint32_t saveKey = 0;   // vehicle save-record key (0x0A4B9C30 table)
+    uint64_t itemA = 0;     // garage ItemId low/first cell
+    uint64_t itemB = 0;     // garage ItemId high/second cell
+    bool equipped = false;
+
+    bool valid() const { return owner != 0 && serial != 0 && (itemA != 0 || itemB != 0); }
+};
+
+// Matches an owned vehicle save record against the Story VM garage items, preferring an exact
+// saveKey match on the active character, then saveKey on the other character, then phone-observed serial.
+inline const GarageBinding* matchGarageBinding(uint32_t saveKey,
+                                               uint32_t phoneSerial,
+                                               uint32_t preferredOwner,
+                                               const std::vector<GarageBinding>& items) {
+    const GarageBinding* fallbackBySaveKey = nullptr;
+    const GarageBinding* fallbackBySerial = nullptr;
+    for (const GarageBinding& b : items) {
+        if (!b.valid()) continue;
+        if (saveKey && b.saveKey == saveKey) {
+            if (preferredOwner && b.owner == preferredOwner) return &b;
+            if (!fallbackBySaveKey) fallbackBySaveKey = &b;
+        }
+        if (phoneSerial && b.serial == phoneSerial) {
+            if (preferredOwner && b.owner == preferredOwner && !fallbackBySaveKey) {
+                fallbackBySerial = &b;
+            } else if (!fallbackBySerial) {
+                fallbackBySerial = &b;
+            }
+        }
+    }
+    return fallbackBySaveKey ? fallbackBySaveKey : fallbackBySerial;
+}
+
 }  // namespace scooter
+

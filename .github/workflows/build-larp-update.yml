@@ -5,6 +5,11 @@ on:
     branches:
       - scooter-bros-spawner
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Upload built update zip to GitHub Release v0.15.0-scooter-bros'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -53,8 +58,9 @@ jobs:
           vehicles_saved.ini, outfits, and themes intact), and tells you when it's done.
 
           New features in this fork (press F4 / RB + D-pad Left in game):
-            - Vehicle > Owned Vehicles (Scooter Bros)
-            - Vehicle > Variants & Presets  (also in Vehicle > Vehicle Modifications)
+            - Vehicle > Owned Vehicles (Scooter Bros) — spawns & binds your real personal vehicle
+            - Vehicle > Variants & Presets — live all-kit discovery, working APC turrets, liveries
+            - PS5 / DualSense menu input blocking (no phone/actions opening while browsing)
           "@ | Set-Content -Encoding UTF8 "$stage/HOW-TO-UPDATE.txt"
 
           Compress-Archive -Path "$stage/*" -DestinationPath "dist/Kerosene-larp-more-better-update.zip" -Force
@@ -71,6 +77,7 @@ jobs:
           retention-days: 30
 
       - name: Publish update zip to GitHub Release
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_release == true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh

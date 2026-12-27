@@ -1034,6 +1034,8 @@ uint32_t currentPresetOf(const Vehicle& v) {
     return 0;
 }
 
+bool g_variantRebuild = true;  // build vehicle whole from preset (working APC turret & secondary-kit bodies)
+
 vvariants::Catalog variantsFor(const Vehicle& v, std::string* outTitle = nullptr) {
     const uint64_t key = game::modelOf(v);
     const models::Model* m = models::find(models::VEHICLES, key);
@@ -1058,14 +1060,115 @@ vvariants::Catalog variantsFor(const Vehicle& v, std::string* outTitle = nullptr
         if (!ps.empty()) extras.push_back({s.name.empty() ? title : s.name, std::move(ps)});
     }
 
+    // Discover EVERY preset for this model across ALL kits from live g_VehiclePresetCatalog + g_ModKitCatalog
+    // (catches offset-0 presets and NOOSE/SWAT/special kits not present in static vehicle_parts.txt).
+    std::vector<vvariants::LivePreset> catalogPresets;
+    std::vector<vmods::PresetRef> liveRefs;
+    if (vmods::allPresetsForModel(key, &liveRefs)) {
+        catalogPresets.reserve(liveRefs.size());
+        for (const vmods::PresetRef& r : liveRefs) {
+            catalogPresets.push_back({r.preset, r.kit});
+        }
+    }
+
     const std::vector<uint32_t> live = vpresets::supported() ? vpresets::possible(v) : std::vector<uint32_t>{};
-    return vvariants::collect(title, kits, extras, live);
+    return vvariants::collect(title, kits, extras, live, catalogPresets);
+}
+
+int playerSeatIn(const Vehicle& v) {
+    const Ped me = game::me();
+    for (int seat = -1; seat < 8; ++seat) {
+        if (VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, seat) == me) return seat;
+    }
+    return -1;
+}
+
+void cleanupReplacedVehicle(Vehicle oldVeh) {
+    if (!game::exists(oldVeh)) return;
+    if (game::deleteEntity(oldVeh)) return;
+    WAIT(0);
+    if (!game::exists(oldVeh) || game::deleteEntity(oldVeh)) return;
+    // Preset-created vehicles without a script-owner extension can ignore DELETE_VEHICLE:
+    // release them to the ambient despawner and move them clear of the spot.
+    ENTITY::SET_ENTITY_COLLISION(oldVeh, FALSE, FALSE, FALSE);
+    ENTITY::SET_ENTITY_VISIBLE(oldVeh, FALSE);
+    ENTITY::FREEZE_ENTITY_POSITION(oldVeh, FALSE);
+    const Vector3 farPos = game::coords(oldVeh);
+    game::teleport(oldVeh, game::vec(farPos.x, farPos.y, farPos.z - 250.0f));
+    Entity ref = oldVeh;
+    ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&ref));
 }
 
 void applyVariantPreset(const Vehicle& v, const vvariants::Entry& entry, int idx, int total) {
     if (!game::exists(v)) return util::notify("Get in a vehicle first");
     if (!vpresets::supported()) return util::notify(i18n::tr("Presets need natives this game build doesn't have").c_str());
     const uint32_t p = entry.preset;
+
+    if (g_variantRebuild && vpresets::canSpawnFromPreset()) {
+        const uint64_t modelKey = game::modelOf(v);
+        jobs::post(i18n::tr("Switching vehicle variant").c_str(), [v, modelKey, entry, p, idx, total] {
+            if (!game::exists(v)) return;
+            const Ped me = game::me();
+            const Vector3 pos = game::coords(v);
+            const float head = game::heading(v);
+            const float speed = ENTITY::GET_ENTITY_SPEED(v);
+            const int seat = playerSeatIn(v);
+            const bool wasSpawned = ours(v);
+
+            // Hold the old vehicle still and non-colliding so the rebuilt preset spawns cleanly on the same spot.
+            ENTITY::FREEZE_ENTITY_POSITION(v, TRUE);
+            ENTITY::SET_ENTITY_COLLISION(v, FALSE, FALSE, FALSE);
+
+            Vehicle fresh;
+            if (vpresets::spawnFromPreset(p, modelKey, pos, head, v, &fresh) && game::exists(fresh)) {
+                game::teleport(fresh, pos);
+                ENTITY::SET_ENTITY_HEADING(fresh, head);
+                VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY(fresh, FALSE, 0, FALSE);
+                if (game::exists(me)) {
+                    PED::SET_PED_INTO_VEHICLE(me, fresh, seat);
+                    for (int i = 0; i < 20 && game::vehicle() != fresh; ++i) WAIT(0);
+                }
+                if (speed > 1.5f && game::vehicle() == fresh) {
+                    VEHICLE::SET_VEHICLE_FORWARD_SPEED(fresh, speed, FALSE);
+                }
+                if (wasSpawned) {
+                    g_spawned.erase(std::remove(g_spawned.begin(), g_spawned.end(), v), g_spawned.end());
+                    g_spawned.push_back(fresh);
+                }
+                if (g_last == v) {
+                    g_last = fresh;
+                    g_lastName = entry.label;
+                }
+                cleanupReplacedVehicle(v);
+                rememberPreset(fresh, p);
+                vshop::forgetCar();
+                if (vtrackers::enabled() && vtrackers::presetHasTracker(p)) vtrackers::watch(fresh, true, entry.label);
+                g_versionText = util::fmt("%d of %d", idx + 1, total);
+                util::log("variants: rebuilt %s whole (preset 0x%08X, kit 0x%08X, %d of %d)",
+                          entry.label.c_str(), p, vpresets::kitOf(fresh), idx + 1, total);
+                util::notify(i18n::tr("Switched to %s (%d of %d)").c_str(), entry.label.c_str(), idx + 1, total);
+                ui::refresh();
+                return;
+            }
+
+            // Fallback: restore collision & apply preset live onto the existing vehicle.
+            if (game::exists(v)) {
+                ENTITY::SET_ENTITY_COLLISION(v, TRUE, TRUE, FALSE);
+                ENTITY::FREEZE_ENTITY_POSITION(v, FALSE);
+                vpresets::applyKeepingBody(v, p);
+                rememberPreset(v, p);
+                vshop::forgetCar();
+                if (vtrackers::enabled() && vtrackers::presetHasTracker(p)) vtrackers::watch(v, true, entry.label);
+                g_versionText = util::fmt("%d of %d", idx + 1, total);
+                util::log("variants: fallback applied %s live (preset 0x%08X, %d of %d)",
+                          entry.label.c_str(), p, idx + 1, total);
+                util::notify(i18n::tr("Applied %s (%d of %d)").c_str(), entry.label.c_str(), idx + 1, total);
+                ui::refresh();
+            }
+        });
+        return;
+    }
+
     if (vpresets::bodyless(p)) {
         jobs::post("Applying a variant", [v, p] {
             vpresets::applyKeepingBody(v, p);
@@ -1099,11 +1202,65 @@ void cycleAllVariants(int dir) {
 }
 
 int g_variantsMenu = -1;
+int g_variantLiveriesMenu = -1;
+
+int buildVariantLiveriesMenu() {
+    if (g_variantLiveriesMenu >= 0) return g_variantLiveriesMenu;
+    g_variantLiveriesMenu = ui::create("Liveries & Factory Paints", "vehicle_variants");
+    ui::get(g_variantLiveriesMenu).remember = false;
+    ui::get(g_variantLiveriesMenu).rebuild = [](ui::Menu& m) {
+        const Vehicle v = game::vehicle();
+        if (!game::exists(v)) {
+            m.info("Get in a Vehicle First", "Sit in a vehicle to browse its liveries and factory paints across all kits.");
+            return;
+        }
+        const uint32_t kSlots[] = {
+            util::joaat("livery"),
+            util::joaat("livery_layer_2"),
+            util::joaat("manufacturer_paint"),
+            util::joaat("manufacturer_paint_type"),
+        };
+        int totalShown = 0;
+        for (uint32_t slot : kSlots) {
+            const std::vector<uint32_t> items = vshop::partsForModelSlot(v, slot);
+            if (items.empty()) continue;
+            const std::string sName = vshop::slotName(slot);
+            const int64_t current = vshop::readSlot(v, slot);
+            m.action(util::fmt("Clear %s", sName.c_str()),
+                     util::fmt("Removes the fitted %s item from your current vehicle.", sName.c_str()),
+                     [slot] {
+                         const Vehicle cur = needVehicle();
+                         if (cur.valid()) vshop::fit(cur, slot, 0, true);
+                     })
+                .val([current] { return current <= 0 ? i18n::tr("None") : std::string(); });
+            for (uint32_t item : items) {
+                const std::string pName = vshop::partName(item);
+                const bool on = (current > 0 && uint32_t(current) == item);
+                m.action(util::fmt("%s: %s", sName.c_str(), pName.c_str()),
+                         util::fmt("Applies %s (%08X) in %s across kits onto your current vehicle.",
+                                   pName.c_str(), item, sName.c_str()),
+                         [slot, item] {
+                             const Vehicle cur = needVehicle();
+                             if (cur.valid()) vshop::fit(cur, slot, item, true);
+                         })
+                    .val([on] { return on ? i18n::tr("Active") : std::string(); });
+                ++totalShown;
+            }
+        }
+        if (totalShown == 0) {
+            m.info("No Liveries Listed",
+                   "This vehicle has no separate livery or factory paint items in its mod slots.");
+        }
+    };
+    return g_variantLiveriesMenu;
+}
+
 int buildVariantsMenu() {
     if (g_variantsMenu >= 0) return g_variantsMenu;
+    const int liveriesPage = buildVariantLiveriesMenu();
     g_variantsMenu = ui::create("Variants & Presets", "vehicle_variants");
     ui::get(g_variantsMenu).remember = false;
-    ui::get(g_variantsMenu).rebuild = [](ui::Menu& m) {
+    ui::get(g_variantsMenu).rebuild = [liveriesPage](ui::Menu& m) {
         const Vehicle v = game::vehicle();
         if (!game::exists(v)) {
             m.title = i18n::tr("Variants & Presets");
@@ -1114,6 +1271,14 @@ int buildVariantsMenu() {
         std::string title;
         const vvariants::Catalog cat = variantsFor(v, &title);
         m.title = util::fmt(i18n::tr("%s — Variants").c_str(), title.c_str());
+
+        m.toggle("Rebuild Vehicle (Working Turrets)", &g_variantRebuild,
+                 "Builds the selected variant fresh in-place from the preset so APC turrets and secondary-kit bodies/lights work properly. Off: applies cosmetically onto the current car.")
+            .saveAs("Variant Rebuild Vehicle");
+
+        m.link("Liveries & Factory Paints...", liveriesPage,
+               "Switch individual liveries, wraps, and factory paints across all kits for this vehicle.");
+
         if (cat.entries.empty()) {
             m.info("No Variants Listed",
                    "The game files list no alternate factory presets or mod kits for this vehicle.");
@@ -1140,9 +1305,9 @@ int buildVariantsMenu() {
             const bool isActive = (curPreset && e.preset == curPreset);
             const bool sameKit = (!isActive && curKit && e.kit && e.kit == curKit);
             const std::string desc = e.kit
-                ? util::fmt(i18n::tr("Preset %d of %d in %s (kit %08X, preset %08X). Switches mod kit, livery, paint, and attachments live on your current vehicle.").c_str(),
+                ? util::fmt(i18n::tr("Preset %d of %d in %s (kit %08X, preset %08X). Rebuilds or applies this variant's mod kit, livery, paint, and turret/attachments.").c_str(),
                             e.indexInGroup, e.groupTotal, e.groupName.c_str(), e.kit, e.preset)
-                : util::fmt(i18n::tr("Preset %d of %d in %s (preset %08X). Applies this variant live onto your current vehicle.").c_str(),
+                : util::fmt(i18n::tr("Preset %d of %d in %s (preset %08X). Rebuilds or applies this variant onto your vehicle.").c_str(),
                             e.indexInGroup, e.groupTotal, e.groupName.c_str(), e.preset);
             m.action(e.label, desc, [e, i, total] {
                 const Vehicle cur = needVehicle();

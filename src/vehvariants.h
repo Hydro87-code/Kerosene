@@ -30,6 +30,11 @@ struct NamedPresetGroup {
     std::vector<uint32_t> presets;
 };
 
+struct LivePreset {
+    uint32_t preset = 0;
+    uint32_t kit = 0;               // mod kit hash from _GET_VEHICLE_PRESET_MAKE_ITEM / g_ModKitCatalog
+};
+
 struct Entry {
     uint32_t preset = 0;
     uint32_t kit = 0;               // 0 when only known from vehicles.txt / live native
@@ -61,7 +66,8 @@ inline std::string fmtFallbackGroup(const std::string& modelTitle, size_t kitInd
 inline Catalog collect(const std::string& modelTitle,
                        const std::vector<KitSource>& kits,
                        const std::vector<NamedPresetGroup>& extraGroups,
-                       const std::vector<uint32_t>& livePresets) {
+                       const std::vector<uint32_t>& livePresets,
+                       const std::vector<LivePreset>& catalogPresets = {}) {
     Catalog out;
     std::unordered_set<uint32_t> seenPresets;
     std::unordered_set<uint32_t> seenKits;
@@ -76,9 +82,35 @@ inline Catalog collect(const std::string& modelTitle,
         }
     }
 
-    // 1. Every mod kit and its presets from data/vehicle_parts.txt.
-    for (size_t k = 0; k < kits.size(); ++k) {
-        const KitSource& kit = kits[k];
+    // Merge live-discovered catalog presets (from g_VehiclePresetCatalog / g_ModKitCatalog) into
+    // matching static kits, and create new kit groups for any kits missing from vehicle_parts.txt.
+    std::vector<KitSource> mergedKits = kits;
+    std::unordered_map<uint32_t, size_t> kitIndexByHash;
+    for (size_t k = 0; k < mergedKits.size(); ++k) {
+        if (mergedKits[k].kit) kitIndexByHash[mergedKits[k].kit] = k;
+    }
+    std::vector<uint32_t> ungroupedCatalog;
+    for (const LivePreset& lp : catalogPresets) {
+        if (!lp.preset) continue;
+        if (lp.kit) {
+            const auto it = kitIndexByHash.find(lp.kit);
+            if (it != kitIndexByHash.end()) {
+                mergedKits[it->second].presets.push_back(lp.preset);
+            } else {
+                kitIndexByHash[lp.kit] = mergedKits.size();
+                KitSource ks;
+                ks.kit = lp.kit;
+                ks.presets.push_back(lp.preset);
+                mergedKits.push_back(std::move(ks));
+            }
+        } else {
+            ungroupedCatalog.push_back(lp.preset);
+        }
+    }
+
+    // 1. Every mod kit and its presets (static vehicle_parts.txt + live g_VehiclePresetCatalog).
+    for (size_t k = 0; k < mergedKits.size(); ++k) {
+        const KitSource& kit = mergedKits[k];
         std::vector<uint32_t> uniqueInKit;
         for (uint32_t p : kit.presets) {
             if (p && seenPresets.insert(p).second) uniqueInKit.push_back(p);
@@ -135,9 +167,12 @@ inline Catalog collect(const std::string& modelTitle,
         }
     }
 
-    // 3. Any additional live presets returned by the game native for the current kit.
+    // 3. Any additional live presets returned by the game native or ungrouped catalog scan.
     std::vector<uint32_t> uniqueLive;
     for (uint32_t p : livePresets) {
+        if (p && seenPresets.insert(p).second) uniqueLive.push_back(p);
+    }
+    for (uint32_t p : ungroupedCatalog) {
         if (p && seenPresets.insert(p).second) uniqueLive.push_back(p);
     }
     if (!uniqueLive.empty()) {
