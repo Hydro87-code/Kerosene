@@ -98,6 +98,39 @@ int main() {
                cat.entries[4].label == "Rhino Tank (Variant 2)");
     }
 
+    // 6. Liveries & Factory Paints > Show: factory-worn items against shop-only ones
+    {
+        assert(isTableName("Livery 37") && isTableName("Paint Type 6") && isTableName("Livery Layer 2 9"));
+        assert(!isTableName("Mystery Paint Job") && !isTableName("Twin Stripe") && !isTableName("Racing 5"));
+        assert(!isTableName("") && !isTableName("Livery") && !isTableName("Livery ") && !isTableName("Livery 3b"));
+
+        PartFacts f;
+        assert(originOf(f) == Origin::Unsure);           // nothing known: never passed off as either
+        f.sold = true;
+        assert(originOf(f) == Origin::Shop);
+        f.onPreset = true;                               // a preset wearing it wins over the shop's name
+        assert(originOf(f) == Origin::Factory);
+        f = PartFacts{};
+        f.allRead = true;                                // every preset read, none wears it: from a kit's list
+        assert(originOf(f) == Origin::Shop);
+        f = PartFacts{};
+        f.listKnown = f.oneKit = true;                   // one kit and it isn't on it: from a preset
+        assert(originOf(f) == Origin::Factory);
+        f.listed = true;
+        assert(originOf(f) == Origin::Unsure);
+        f = PartFacts{};
+        f.listKnown = true;                              // several kits: it may be another kit's
+        assert(originOf(f) == Origin::Unsure);
+
+        assert(originShown(kShowFactory, Origin::Factory, false) && !originShown(kShowFactory, Origin::Shop, false));
+        assert(originShown(kShowShop, Origin::Shop, false) && !originShown(kShowShop, Origin::Factory, false));
+        for (int filter : {int(kShowFactory), int(kShowShop), int(kShowAll), 7, -1}) {
+            assert(originShown(filter, Origin::Unsure, false));
+            assert(originShown(filter, Origin::Shop, true) && originShown(filter, Origin::Factory, true));
+        }
+        assert(originShown(kShowAll, Origin::Factory, false) && originShown(kShowAll, Origin::Shop, false));
+    }
+
     std::puts("PASS: Vehicle Variants & Presets cross-kit collector, live catalog discovery, deduplication, and cycling");
     return 0;
 }

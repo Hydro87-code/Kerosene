@@ -42,6 +42,7 @@
 #include <cstring>
 #include <set>
 #include <unordered_map>
+#include <unordered_set>
 #include "natives.h"  // ViceHook SDK: includes main.h, types.h, nativecaller.h
 #include "../include/kerosene_addon.h"
 
@@ -302,6 +303,9 @@ bool itemColour(uint32_t item, uint8_t* r, uint8_t* g, uint8_t* b);
 struct PresetRef { uint32_t preset = 0, kit = 0; };
 bool modelKits(uint64_t modelKey, std::vector<uint32_t>* out);
 bool allPresetsForModel(uint64_t modelKey, std::vector<PresetRef>* out);
+// Every part on the part lists of the model's presets (what its factory versions wear), read once per model and kept.
+struct PresetParts { std::unordered_set<uint32_t> items; int read = 0, total = 0; bool all() const { return total > 0 && read == total; } };
+const PresetParts& presetPartsOf(uint64_t modelKey);
 }  // namespace vmods
 // Vehicle Mods (vehcustom.cpp, 0.10.2): live custom paint and nitrous through the game's own mod items.
 namespace vcustom {
@@ -319,7 +323,10 @@ std::string partName(uint32_t item);
 struct Kit { uint32_t kit = 0; std::string name; std::vector<uint32_t> presets; };
 const std::vector<Kit>& kitsOf(const std::string& model);  // a model's mod kits (its own first) and their presets
 std::vector<uint32_t> knownSlots();                        // every slot vehicle_parts.txt names
-std::vector<uint32_t> partsForModelSlot(const Vehicle& v, uint32_t slot);  // live + cross-kit parts for a slot
+// The car's kit's parts for a slot, then its model's across all kits and presets. *listKnown: the game gave the kit's own
+// list (listed: on it).
+struct ModelPart { uint32_t item = 0; bool listed = false; };
+std::vector<ModelPart> partsForModelSlot(const Vehicle& v, uint32_t slot, bool* listKnown);
 int64_t readSlot(const Vehicle& v, uint32_t slot);         // the item in a slot (0 empty, -1 unknown)
 // The mod shop's fit: what's in the slot off, the item on (0: just off), checked 0.4 s later; anyPart: the game's add
 // routine first (no kit check), as a part the car's kit doesn't list needs. Fits between beginBatch and endBatch are

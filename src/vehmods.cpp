@@ -685,6 +685,105 @@ bool allPresetsForModel(uint64_t modelKey, std::vector<PresetRef>* out) {
     return g_livePresets.ok;
 }
 
+// ---- the presets' part lists ----
+// Where one is (not yet seen in game, so every read checks itself): a preset's record in vehicleinfo.zmt is {+0x00 preset,
+// +0x08 kit, +0x0C joaat(model), +0x18 part count n, +0x20 list start, +0x30 list end} (research/vehicles/NOTES.md, "the
+// exact preset layout"; exact for every preset of all 304 models). A definition's +0x10 points 8 bytes before its record:
+// a kit's model key is at record +0x10 and read above at meta +0x18, a part's slot at record +0x04 and read at meta
+// +0x0C. A record counts only when it holds this preset, this model (or kit), and a list exactly n long.
+namespace {
+constexpr uint32_t kMostPresetParts = 4096;
+
+// Walks the preset catalog under SEH (no C++ objects here: __try can't unwind them). state[k]: 1 read, -1 found but not as
+// expected (the first one's words go to odd), 0 not in the catalog. Returns the parts written to out, -1 on a fault.
+int guardedPresetParts(const PresetRef* want, int8_t* state, int n, uint32_t model, uint32_t* out, int cap, uint64_t* odd) {
+    __try {
+        const uint64_t cat = *reinterpret_cast<const uint64_t*>(g_base + kVehiclePresetCatalogRva);
+        const uint64_t db = *reinterpret_cast<const uint64_t*>(g_base + kItemDatabaseBaseRva);
+        if (!pointerLike(cat) || !pointerLike(db)) return -1;
+        const uint32_t count = *reinterpret_cast<const uint32_t*>(cat + 0x14);
+        const uint64_t offsetsAt = *reinterpret_cast<const uint64_t*>(cat + 0x18);
+        if (count == 0 || count > 262144 || !pointerLike(offsetsAt)) return -1;
+        const auto* offsets = reinterpret_cast<const uint32_t*>(offsetsAt);
+        int used = 0;
+        for (uint32_t i = 0; i < count; ++i) {
+            if (!offsets[i]) continue;
+            const auto* e = reinterpret_cast<const uint8_t*>(db + offsets[i]);
+            if (!e[0x19]) continue;
+            const uint32_t hash = *reinterpret_cast<const uint32_t*>(e + 0x20);
+            int k = 0;
+            while (k < n && want[k].preset != hash) ++k;
+            if (k == n || state[k]) continue;
+            state[k] = -1;
+            const uint64_t meta = *reinterpret_cast<const uint64_t*>(e + 0x10);
+            if (!pointerLike(meta)) continue;
+            const uint64_t rec = meta + 8;
+            const uint32_t parts = *reinterpret_cast<const uint32_t*>(rec + 0x18);
+            const uint64_t first = *reinterpret_cast<const uint64_t*>(rec + 0x20);
+            const uint64_t last = *reinterpret_cast<const uint64_t*>(rec + 0x30);
+            const bool same = *reinterpret_cast<const uint32_t*>(rec) == hash &&
+                              (*reinterpret_cast<const uint32_t*>(rec + 0x0C) == model ||
+                               *reinterpret_cast<const uint32_t*>(rec + 0x08) == want[k].kit);
+            if (!same || !parts || parts > kMostPresetParts || !pointerLike(first) || !pointerLike(last) || (first & 3) ||
+                last - first != 4ull * parts || used + int(parts) > cap) {
+                if (!odd[0])
+                    for (int q = 0; q < 8; ++q) odd[q] = reinterpret_cast<const uint64_t*>(meta)[q];
+                continue;
+            }
+            for (uint32_t p = 0; p < parts; ++p) out[used++] = reinterpret_cast<const uint32_t*>(first)[p];
+            state[k] = 1;
+        }
+        return used;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+}  // namespace
+
+const PresetParts& presetPartsOf(uint64_t modelKey) {
+    static std::unordered_map<uint64_t, PresetParts> s_byModel;
+    const auto known = s_byModel.find(modelKey);
+    if (known != s_byModel.end()) return known->second;
+    PresetParts& pp = s_byModel[modelKey];
+    std::vector<PresetRef> refs;
+    if (!check() || !allPresetsForModel(modelKey, &refs) || refs.empty()) return pp;
+    const models::Model* m = models::find(models::VEHICLES, modelKey);
+    const std::string name = m ? m->name : std::string("?");
+    pp.total = int(refs.size());
+    std::vector<int8_t> state(refs.size(), 0);
+    std::vector<uint32_t> buf(262144);
+    uint64_t odd[8] = {};
+    const int n = guardedPresetParts(refs.data(), state.data(), int(refs.size()), util::joaat(name.c_str()), buf.data(),
+                                     int(buf.size()), odd);
+    if (n > 0) {
+        for (int i = 0; i < n; ++i)
+            if (buf[size_t(i)]) pp.items.insert(buf[size_t(i)]);
+        // They must be the game's own mod items: a sample looked up in its catalog.
+        std::vector<uint32_t> sample;
+        for (uint32_t h : pp.items) {
+            sample.push_back(h);
+            if (sample.size() == 32) break;
+        }
+        std::vector<uint64_t> defs(sample.size());
+        findItems(sample.data(), int(sample.size()), defs.data());
+        const size_t real = sample.size() - size_t(std::count(defs.begin(), defs.end(), uint64_t(0)));
+        if (real * 10 >= sample.size() * 9 && real) {
+            pp.read = int(std::count(state.begin(), state.end(), int8_t(1)));
+        } else {
+            util::log("vmods: %s: only %zu of %zu parts read from its presets are mod items: not used", name.c_str(), real,
+                      sample.size());
+            pp.items.clear();
+        }
+    }
+    util::log("vmods: %s: part lists of %d of %d presets read, %zu different parts%s", name.c_str(), pp.read, pp.total,
+              pp.items.size(), n < 0 ? " (the read faulted)" : "");
+    if (odd[0])
+        util::log("vmods: a preset record isn't as expected: %016llX %016llX %016llX %016llX %016llX %016llX %016llX %016llX",
+                  (unsigned long long)odd[0], (unsigned long long)odd[1], (unsigned long long)odd[2], (unsigned long long)odd[3],
+                  (unsigned long long)odd[4], (unsigned long long)odd[5], (unsigned long long)odd[6], (unsigned long long)odd[7]);
+    return pp;
+}
+
 #else  // the simulator, and builds that aren't MSVC: nothing, unless a simulator test turns its stand-in on (sim())
 struct SimMods {
     bool on = false;
@@ -775,6 +874,10 @@ bool modelKits(uint64_t, std::vector<uint32_t>* out) {
 bool allPresetsForModel(uint64_t, std::vector<PresetRef>* out) {
     out->clear();
     return false;
+}
+const PresetParts& presetPartsOf(uint64_t) {
+    static const PresetParts s_none;
+    return s_none;
 }
 #endif
 

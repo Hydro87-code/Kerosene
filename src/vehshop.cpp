@@ -1197,17 +1197,18 @@ void tick(double now) {
     }
 }
 
-std::vector<uint32_t> partsForModelSlot(const Vehicle& v, uint32_t slot) {
-    std::vector<uint32_t> out;
+std::vector<ModelPart> partsForModelSlot(const Vehicle& v, uint32_t slot, bool* listKnown) {
+    std::vector<ModelPart> out;
+    *listKnown = false;
     if (!game::exists(v) || !slot) return out;
     load();
     car(false);
-    for (uint32_t h : listed(slot)) {
-        if (h && std::find(out.begin(), out.end(), h) == out.end()) out.push_back(h);
-    }
-    for (uint32_t h : modelParts(slot)) {
-        if (h && std::find(out.begin(), out.end(), h) == out.end()) out.push_back(h);
-    }
+    std::set<uint32_t> seen;
+    for (uint32_t h : listed(slot))
+        if (h && seen.insert(h).second) out.push_back({h, true});
+    *listKnown = !out.empty();  // an empty list may also be one that couldn't be read
+    for (uint32_t h : modelParts(slot))
+        if (h && seen.insert(h).second) out.push_back({h, false});
     return out;
 }
 
