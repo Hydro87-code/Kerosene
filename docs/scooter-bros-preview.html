@@ -1,0 +1,1501 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kerosene Fork — Owned Vehicles (Scooter Bros) Interactive Preview</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    /* Authentic Kerosene in-game menu overlay palettes (matches data/themes/*.ini) */
+    .k-theme-neon {
+      --k-banner-top: #0b1a33;
+      --k-banner-bot: #1c0f35;
+      --k-panel-top: rgba(10, 18, 34, 0.94);
+      --k-panel-bot: rgba(18, 11, 34, 0.94);
+      --k-crumb: rgba(10, 20, 38, 0.95);
+      --k-accent: #2ef2ff;
+      --k-accent2: #b45cff;
+      --k-select-bg: linear-gradient(90deg, rgba(46, 242, 255, 0.32), rgba(180, 92, 255, 0.22));
+      --k-select-border: rgba(46, 242, 255, 0.78);
+      --k-text: #eef7ff;
+      --k-dim: #8fb3cf;
+      --k-border: rgba(255, 255, 255, 0.16);
+      --k-glow: 0 0 24px rgba(46, 242, 255, 0.22);
+    }
+    .k-theme-gold {
+      --k-banner-top: #1c1408;
+      --k-banner-bot: #0a0704;
+      --k-panel-top: rgba(13, 10, 6, 0.96);
+      --k-panel-bot: rgba(11, 8, 5, 0.96);
+      --k-crumb: rgba(22, 17, 10, 0.96);
+      --k-accent: #ffc94a;
+      --k-accent2: #ff7a3d;
+      --k-select-bg: linear-gradient(90deg, rgba(255, 201, 74, 0.30), rgba(255, 122, 61, 0.18));
+      --k-select-border: rgba(255, 201, 74, 0.80);
+      --k-text: #f5eedc;
+      --k-dim: #b8a988;
+      --k-border: rgba(255, 201, 74, 0.45);
+      --k-glow: 0 0 20px rgba(255, 176, 32, 0.20);
+    }
+    .k-theme-vice {
+      --k-banner-top: #260b2c;
+      --k-banner-bot: #0f1630;
+      --k-panel-top: rgba(14, 12, 26, 0.95);
+      --k-panel-bot: rgba(10, 14, 28, 0.95);
+      --k-crumb: rgba(18, 12, 30, 0.96);
+      --k-accent: #ff5ec4;
+      --k-accent2: #38e8ff;
+      --k-select-bg: linear-gradient(90deg, rgba(255, 94, 196, 0.30), rgba(56, 232, 255, 0.20));
+      --k-select-border: rgba(255, 94, 196, 0.80);
+      --k-text: #f9f2ff;
+      --k-dim: #b4a2c8;
+      --k-border: rgba(255, 94, 196, 0.30);
+      --k-glow: 0 0 24px rgba(255, 94, 196, 0.22);
+    }
+    .k-menu {
+      background: linear-gradient(180deg, var(--k-panel-top), var(--k-panel-bot));
+      border: 1px solid var(--k-border);
+      box-shadow: var(--k-glow);
+      color: var(--k-text);
+    }
+    .k-banner {
+      background: linear-gradient(135deg, var(--k-banner-top), var(--k-banner-bot));
+    }
+    .k-crumb {
+      background: var(--k-crumb);
+      color: var(--k-dim);
+    }
+    .k-row-active {
+      background: var(--k-select-bg);
+      border: 1px solid var(--k-select-border);
+      color: #ffffff;
+    }
+    .k-row {
+      border: 1px solid transparent;
+    }
+    .k-row:hover:not(.k-row-active) {
+      background: rgba(255, 255, 255, 0.05);
+    }
+    .k-accent-text {
+      color: var(--k-accent);
+    }
+    .k-dim-text {
+      color: var(--k-dim);
+    }
+    .k-card {
+      background: linear-gradient(180deg, var(--k-panel-top), var(--k-panel-bot));
+      border: 1px solid var(--k-border);
+      box-shadow: var(--k-glow);
+      color: var(--k-text);
+    }
+    .toast-enter {
+      animation: toastSlide 0.22s ease-out;
+    }
+    @keyframes toastSlide {
+      from { opacity: 0; transform: translateY(-6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased p-0 m-0 overflow-x-hidden">
+  <div class="max-w-7xl mx-auto px-3 py-3 sm:px-4 sm:py-5 space-y-4 sm:space-y-5">
+
+    <!-- Top Header -->
+    <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 sm:pb-4 border-b border-[var(--border)]">
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-2">
+          <h1 class="text-base sm:text-lg font-semibold tracking-tight text-[var(--foreground)]">
+            Kerosene Fork — Owned Vehicles (Scooter Bros)
+          </h1>
+          <span class="px-2 py-0.5 text-xs font-mono rounded-full bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)]">
+            v0.15.0-alpha · 1.0.2.1
+          </span>
+        </div>
+        <p class="hidden sm:block text-xs text-[var(--muted-foreground)] mt-1">
+          Interactive menu simulator matching <span class="font-mono">src/vehowned.cpp</span> &amp; <span class="font-mono">src/scooter_owned.h</span>.
+          Use <kbd class="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] font-mono">↑</kbd>
+          <kbd class="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] font-mono">↓</kbd>
+          <kbd class="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] font-mono">Enter</kbd>
+          <kbd class="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] font-mono">→</kbd>
+          <kbd class="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] font-mono">Backspace</kbd>
+          or click any row.
+        </p>
+        <p class="sm:hidden text-xs text-[var(--muted-foreground)] mt-1">
+          Tap a car to preview it, tap again (or press Spawn) to spawn. Use the touch bar below to go back or apply to your current car.
+        </p>
+      </div>
+      <div class="flex items-center gap-2 text-xs shrink-0">
+        <label class="text-[var(--muted-foreground)] flex items-center gap-1.5 min-w-0">
+          <span class="hidden sm:inline">Theme</span>
+          <select id="themeSelect" aria-label="Menu Theme" class="px-2.5 py-2 sm:py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)] text-xs focus:outline-none">
+            <option value="k-theme-neon">Neon Glass</option>
+            <option value="k-theme-gold">Midnight Gold</option>
+            <option value="k-theme-vice">Vice Classic</option>
+          </select>
+        </label>
+        <button id="jumpOwnedBtn" class="flex-1 sm:flex-none px-3 py-2 sm:py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium hover:opacity-90 transition cursor-pointer whitespace-nowrap">
+          Owned Cars
+        </button>
+        <button id="jumpVariantsBtn" class="flex-1 sm:flex-none px-3 py-2 sm:py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)] font-medium hover:border-[var(--primary)] transition cursor-pointer whitespace-nowrap">
+          Variants
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Workspace Grid -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start">
+
+      <!-- Left: Simulated Game Viewport with Kerosene Menu + Vehicle Preview Card + Toast -->
+      <section class="lg:col-span-7 space-y-3 min-w-0">
+        <div id="gameViewport" class="k-theme-neon relative rounded-2xl border border-[var(--border)] overflow-hidden p-3 sm:p-5"
+             style="background: radial-gradient(circle at 80% 15%, rgba(46,242,255,0.14), transparent 45%), radial-gradient(circle at 20% 85%, rgba(180,92,255,0.16), transparent 50%), #090d16;">
+
+          <!-- Top HUD Status Bar inside simulated game -->
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3 sm:mb-4 pb-2.5 border-b border-white/10 text-xs">
+            <div class="flex items-center gap-2 text-slate-300 min-w-0">
+              <span class="inline-block w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
+              <span id="hudDriverState" class="font-medium truncate">Sitting in: '70 Ganado (Driver)</span>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span id="hudBuildBadge" class="px-2 py-0.5 rounded bg-white/10 text-slate-200 font-mono">1.0.2.1 (1794606036)</span>
+            </div>
+          </div>
+
+          <!-- Notification Toast Stack -->
+          <div id="toastArea" class="min-h-[34px] mb-3 flex flex-col gap-1.5"></div>
+
+          <!-- Menu + Preview Card side-by-side on md+, stacked cleanly on mobile -->
+          <div class="flex flex-col md:flex-row gap-3 sm:gap-4 items-start">
+
+            <!-- Authentic Kerosene Menu Box -->
+            <div class="w-full md:w-[340px] shrink-0 space-y-2.5">
+              <div class="k-menu w-full rounded-2xl overflow-hidden select-none">
+                <!-- Banner -->
+                <div class="k-banner px-3.5 sm:px-4 py-3 flex items-center justify-between gap-2 border-b border-white/10">
+                  <div class="min-w-0">
+                    <div class="text-base font-black tracking-wider uppercase k-accent-text">KEROSENE</div>
+                    <div id="menuTitle" class="text-xs font-semibold tracking-wide text-white/90 mt-0.5 truncate">Owned Vehicles (Scooter Bros)</div>
+                  </div>
+                  <div id="menuCounter" class="text-xs font-mono k-dim-text shrink-0">1 / 7</div>
+                </div>
+
+                <!-- Breadcrumb -->
+                <div id="menuCrumb" class="k-crumb px-3.5 sm:px-4 py-1.5 text-xs uppercase tracking-wider font-medium border-b border-white/10 truncate">
+                  MAIN › VEHICLE › OWNED VEHICLES (SCOOTER BROS)
+                </div>
+
+                <!-- Menu Rows -->
+                <div id="menuRows" class="p-2 space-y-1"></div>
+
+                <!-- Description Footer -->
+                <div class="px-3.5 py-2.5 border-t border-white/10 bg-black/35">
+                  <p id="menuDesc" class="text-xs leading-relaxed k-dim-text min-h-[36px]"></p>
+                </div>
+
+                <!-- Desktop Key Hints Bar -->
+                <div id="menuHints" class="hidden sm:flex px-3.5 py-2 border-t border-white/10 bg-black/55 flex-wrap items-center justify-between gap-2 text-xs k-dim-text font-mono">
+                  <span>Enter: Select</span>
+                  <span id="rightHint" class="k-accent-text">→ Put On This Vehicle</span>
+                  <span>Bksp: Back</span>
+                </div>
+              </div>
+
+              <!-- Mobile Touch Controller Bar (always accessible on narrow screens) -->
+              <div class="md:hidden grid grid-cols-5 gap-1.5 text-xs">
+                <button id="mobBack" type="button" class="min-h-[42px] px-2 rounded-xl bg-white/10 border border-white/15 text-white font-medium active:scale-95 transition cursor-pointer">
+                  ← Back
+                </button>
+                <button id="mobUp" type="button" aria-label="Up" class="min-h-[42px] px-2 rounded-xl bg-white/10 border border-white/15 text-white font-semibold active:scale-95 transition cursor-pointer">
+                  ↑
+                </button>
+                <button id="mobDown" type="button" aria-label="Down" class="min-h-[42px] px-2 rounded-xl bg-white/10 border border-white/15 text-white font-semibold active:scale-95 transition cursor-pointer">
+                  ↓
+                </button>
+                <button id="mobRight" type="button" class="min-h-[42px] px-2 rounded-xl bg-white/10 border border-white/15 text-white font-medium active:scale-95 transition cursor-pointer">
+                  → Apply
+                </button>
+                <button id="mobSelect" type="button" class="min-h-[42px] px-2 rounded-xl text-slate-950 font-semibold active:scale-95 transition cursor-pointer" style="background: var(--k-accent);">
+                  Select
+                </button>
+              </div>
+            </div>
+
+            <!-- Kerosene Vehicle Picture Preview Card (mirrors vpreview.cpp) -->
+            <div class="flex-1 w-full space-y-3 min-w-0">
+              <div id="previewCard" class="k-card rounded-2xl p-3.5 sm:p-4 hidden">
+                <div class="flex items-center justify-between gap-2 mb-2.5">
+                  <span class="text-xs uppercase tracking-wider font-semibold k-accent-text">Vehicle Preview</span>
+                  <span id="cardSaveKey" class="text-xs font-mono k-dim-text"></span>
+                </div>
+                <!-- Stylized Studio Vehicle SVG Preview tinted with the owned car's paint -->
+                <div class="rounded-xl overflow-hidden border border-white/10 bg-gradient-to-b from-slate-900/90 to-slate-950/95 p-3 sm:p-4 flex flex-col items-center justify-center relative">
+                  <svg id="carSvg" viewBox="0 0 320 120" class="w-full max-w-[260px] h-auto" aria-label="Vehicle preview">
+                    <defs>
+                      <linearGradient id="carBodyGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop id="paintStop1" offset="0%" stop-color="#3b82f6" />
+                        <stop id="paintStop2" offset="100%" stop-color="#1e3a8a" />
+                      </linearGradient>
+                    </defs>
+                    <ellipse cx="160" cy="102" rx="122" ry="9" fill="rgba(0,0,0,0.55)" />
+                    <!-- Spoiler (toggled dynamically) -->
+                    <path id="svgSpoiler" d="M44 58 L30 42 L52 44 L58 58 Z" fill="#1e293b" stroke="rgba(255,255,255,0.25)" stroke-width="1" />
+                    <!-- Body -->
+                    <path d="M42 84 L48 60 L96 44 L182 40 L236 56 L278 64 L286 82 L278 90 L44 90 Z"
+                          fill="url(#carBodyGrad)" stroke="rgba(255,255,255,0.3)" stroke-width="1.5" />
+                    <!-- Livery stripe (toggled dynamically) -->
+                    <path id="svgStripe" d="M52 72 L276 72 L280 78 L48 78 Z" fill="#f8fafc" opacity="0.85" />
+                    <!-- Cabin glass -->
+                    <path d="M102 48 L178 45 L218 58 L94 58 Z" fill="#0f172a" stroke="rgba(255,255,255,0.2)" stroke-width="1" />
+                    <!-- Headlight & taillight -->
+                    <rect x="268" y="67" width="12" height="5" rx="2" fill="#e0f2fe" />
+                    <rect x="44" y="65" width="9" height="6" rx="1.5" fill="#ef4444" />
+                    <!-- Wheels -->
+                    <g>
+                      <circle cx="92" cy="88" r="18" fill="#111827" stroke="#334155" stroke-width="2" />
+                      <circle id="svgRim1" cx="92" cy="88" r="10" fill="none" stroke="#cbd5e1" stroke-width="2.5" />
+                      <circle cx="92" cy="88" r="3" fill="#cbd5e1" />
+                    </g>
+                    <g>
+                      <circle cx="232" cy="88" r="18" fill="#111827" stroke="#334155" stroke-width="2" />
+                      <circle id="svgRim2" cx="232" cy="88" r="10" fill="none" stroke="#cbd5e1" stroke-width="2.5" />
+                      <circle cx="232" cy="88" r="3" fill="#cbd5e1" />
+                    </g>
+                  </svg>
+                  <div class="mt-2 flex flex-wrap items-center justify-center gap-1.5">
+                    <span id="cardPaintBadge" class="px-2 py-0.5 rounded-full text-xs bg-white/10 text-white"></span>
+                    <span id="cardPartsBadge" class="px-2 py-0.5 rounded-full text-xs bg-white/10 k-dim-text"></span>
+                  </div>
+                </div>
+                <div class="mt-3 space-y-1.5 text-xs">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="k-dim-text shrink-0">Model</span>
+                    <span id="cardModel" class="font-medium text-white truncate"></span>
+                  </div>
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="k-dim-text shrink-0">Mod Kit</span>
+                    <span id="cardKit" class="font-mono text-white/90"></span>
+                  </div>
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="k-dim-text shrink-0">Livery / Mods</span>
+                    <span id="cardLivery" class="text-white/90 truncate"></span>
+                  </div>
+                </div>
+                <div class="mt-3 pt-2.5 border-t border-white/10 grid grid-cols-2 gap-2">
+                  <button id="quickSpawnBtn" class="min-h-[40px] px-2.5 py-2 rounded-xl text-xs font-semibold text-slate-950 cursor-pointer transition hover:opacity-90"
+                          style="background: var(--k-accent);">
+                    Spawn Now
+                  </button>
+                  <button id="quickApplyBtn" class="min-h-[40px] px-2.5 py-2 rounded-xl text-xs font-medium bg-white/10 text-white hover:bg-white/20 cursor-pointer transition">
+                    Put On Current
+                  </button>
+                </div>
+              </div>
+
+              <!-- Spawned World Output Card -->
+              <div class="k-card rounded-2xl p-3.5 sm:p-4 space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs uppercase tracking-wider font-semibold k-accent-text">Live World &amp; Restore Log</span>
+                  <span id="worldSpawnCount" class="text-xs font-mono k-dim-text">0 spawned</span>
+                </div>
+                <div id="worldStateBox" class="rounded-xl bg-black/35 border border-white/10 p-3 text-xs space-y-1.5">
+                  <div class="k-dim-text">Select any owned car in the menu to test spawning and 1:1 part restoration.</div>
+                </div>
+              </div>
+            </div>
+
+          </div>
+        </div>
+      </section>
+
+      <!-- Right: Delivery Behavior, Test Scenarios & C++ Record Inspector (collapsible on mobile) -->
+      <aside class="lg:col-span-5 space-y-3 sm:space-y-4 min-w-0">
+
+        <!-- Standalone Owned Vehicle Spawn Behavior -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 sm:p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-sm font-semibold text-[var(--foreground)]">Scooter Bros Delivery Behavior</h2>
+            <span class="px-2 py-0.5 rounded-full text-xs font-mono bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)]">
+              vehicles::spawnOwned()
+            </span>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)]">
+            Spawns directly like calling your car from the Scooter Bros app — Vehicle Spawner overrides
+            (<span class="font-mono">Despawn Previous</span>, <span class="font-mono">Spawn Limit</span>,
+            <span class="font-mono">Placement</span>, <span class="font-mono">No Trackers</span>,
+            <span class="font-mono">No Key Needed</span>, <span class="font-mono">My License Plate</span>) are bypassed.
+          </p>
+          <label class="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-[var(--background)] border border-[var(--border)] text-xs cursor-pointer min-h-[48px]">
+            <div class="min-w-0">
+              <div class="font-medium text-[var(--foreground)]">Spawn Inside</div>
+              <div class="text-[var(--muted-foreground)] mt-0.5">Only toggle on Owned Vehicles (Off = appears beside you)</div>
+            </div>
+            <input id="optInside" type="checkbox" class="accent-[var(--primary)] w-5 h-5 shrink-0" />
+          </label>
+          <div class="grid grid-cols-2 gap-2 text-xs text-[var(--muted-foreground)]">
+            <div class="px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)]">
+              Plate: <span class="text-[var(--foreground)] font-medium">Car's Own</span>
+            </div>
+            <div class="px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)]">
+              Locks: <span class="text-[var(--foreground)] font-medium">Unlocked</span>
+            </div>
+            <div class="px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)]">
+              Parts: <span class="text-[var(--foreground)] font-medium">Exact 1:1</span>
+            </div>
+            <div class="px-2.5 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)]">
+              Spawns: <span class="text-[var(--foreground)] font-medium">Kept Intact</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Test Scenario Simulator (collapsible on mobile, open on desktop) -->
+        <details class="mobile-accordion bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 sm:p-4 group" open>
+          <summary class="flex items-center justify-between gap-2 cursor-pointer list-none select-none">
+            <h2 class="text-sm font-semibold text-[var(--foreground)]">Test Scenarios &amp; Game State</h2>
+            <span class="text-xs text-[var(--muted-foreground)] lg:hidden">Tap to toggle ▾</span>
+          </summary>
+          <div class="mt-3 space-y-3">
+            <div class="flex items-center justify-between gap-2 text-xs">
+              <p class="text-[var(--muted-foreground)]">Simulate different in-game states before launching GTA VI.</p>
+              <button id="resetSimBtn" class="text-xs text-[var(--link)] hover:underline cursor-pointer shrink-0">Reset</button>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+              <button id="addCarBtn" class="min-h-[48px] px-3 py-2 rounded-xl bg-[var(--background)] border border-[var(--border)] hover:border-[var(--primary)] text-left transition cursor-pointer">
+                <div class="font-medium text-[var(--foreground)]">+ Register Car in Scooter Bros</div>
+                <div class="text-[var(--muted-foreground)] mt-0.5">Adds a car; test Refresh List</div>
+              </button>
+              <button id="toggleSeatedBtn" class="min-h-[48px] px-3 py-2 rounded-xl bg-[var(--background)] border border-[var(--border)] hover:border-[var(--primary)] text-left transition cursor-pointer">
+                <div class="font-medium text-[var(--foreground)]">Switch Seated Vehicle</div>
+                <div id="seatedSub" class="text-[var(--muted-foreground)] mt-0.5">Currently in: '70 Ganado</div>
+              </button>
+              <button id="emptyGarageBtn" class="min-h-[48px] px-3 py-2 rounded-xl bg-[var(--background)] border border-[var(--border)] hover:border-[var(--warning)] text-left transition cursor-pointer">
+                <div class="font-medium text-[var(--foreground)]">Test Empty Garage</div>
+                <div class="text-[var(--muted-foreground)] mt-0.5">0 registered cars in table</div>
+              </button>
+              <button id="badBuildBtn" class="min-h-[48px] px-3 py-2 rounded-xl bg-[var(--background)] border border-[var(--border)] hover:border-[var(--error)] text-left transition cursor-pointer">
+                <div class="font-medium text-[var(--foreground)]">Test Unsupported Build</div>
+                <div class="text-[var(--muted-foreground)] mt-0.5">Verify fail-closed signature guard</div>
+              </button>
+            </div>
+          </div>
+        </details>
+
+        <!-- Live C++ Record & Restore Plan Inspector (collapsible on mobile, open on desktop) -->
+        <details class="mobile-accordion bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 sm:p-4" open>
+          <summary class="flex items-center justify-between gap-2 cursor-pointer list-none select-none">
+            <h2 class="text-sm font-semibold text-[var(--foreground)]">Live Record &amp; Restore Plan Inspector</h2>
+            <span class="text-xs font-mono text-[var(--muted-foreground)]">0x0A4B9C2C ▾</span>
+          </summary>
+          <pre id="recordInspector" class="mt-3 text-xs font-mono bg-[var(--background)] border border-[var(--border)] rounded-xl p-3 overflow-x-auto leading-relaxed text-[var(--foreground)]"></pre>
+        </details>
+
+      </aside>
+    </div>
+  </div>
+
+  <!-- Rename Modal for Copy to Saved Vehicles -->
+  <div id="renameModal" class="fixed inset-0 bg-black/60 backdrop-blur-xs hidden items-center justify-center p-4 z-50">
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 w-full max-w-sm space-y-3 shadow-xl">
+      <div class="text-sm font-semibold text-[var(--foreground)]">Copy to Saved Vehicles</div>
+      <p class="text-xs text-[var(--muted-foreground)]">Name it for <span class="font-mono">Kerosene\vehicles_saved.ini</span>:</p>
+      <input id="renameInput" type="text" class="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--border)] text-sm text-[var(--foreground)] focus:outline-none" />
+      <div class="flex justify-end gap-2 text-xs">
+        <button id="renameCancel" class="px-3 py-1.5 rounded-lg bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] cursor-pointer">Cancel</button>
+        <button id="renameConfirm" class="px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium cursor-pointer">Save Slot</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ---- Simulated Scooter Bros Garage Data (mirrors scooter::OwnedRecord & vowned::OwnedCar) ----
+    const INITIAL_OWNED = [
+      {
+        saveKey: 0x1A2B3C4D,
+        kit: 0x4D91E210,
+        model32: 0x39B7E412,
+        modelKey: '0x2B94D1E28C11A044',
+        modelName: 'ganado',
+        displayName: "'70 Ganado",
+        paintName: 'Metallic Midnight Blue',
+        paintHex: ['#2563eb', '#1e3a8a'],
+        liveryName: 'Classic Twin Racing Stripe',
+        hasStripe: true,
+        hasSpoiler: false,
+        rimColor: '#e2e8f0',
+        partsCount: 142,
+        slotOps: 11,
+        looseParts: 2,
+        hasTracker: true,
+        highlights: ['Engine Stage 3', 'Race Brakes', 'Twin Racing Stripe', 'Classic 5-Spoke Rims']
+      },
+      {
+        saveKey: 0x2B4C6D8E,
+        kit: 0x8F120A31,
+        model32: 0xD14A9821,
+        modelKey: '0x71E8A44B20C39102',
+        modelName: 'elegy',
+        displayName: 'Elegy (1990)',
+        paintName: 'Pearl Vice Pink',
+        paintHex: ['#ec4899', '#831843'],
+        liveryName: 'Street Drift Wrap',
+        hasStripe: true,
+        hasSpoiler: true,
+        rimColor: '#fde047',
+        partsCount: 158,
+        slotOps: 16,
+        looseParts: 1,
+        hasTracker: true,
+        highlights: ['Twin Turbo Induction', 'Carbon GT Wing', 'Widebody Fender Kit', 'Gold Drift Rims']
+      },
+      {
+        saveKey: 0x3F881122,
+        kit: 0x8F120A31,
+        model32: 0xD14A9821,
+        modelKey: '0x71E8A44B20C39102',
+        modelName: 'elegy',
+        displayName: 'Elegy (1990)',
+        paintName: 'Frost White',
+        paintHex: ['#f8fafc', '#94a3b8'],
+        liveryName: 'Clean Sleeper (No Livery)',
+        hasStripe: false,
+        hasSpoiler: false,
+        rimColor: '#cbd5e1',
+        partsCount: 136,
+        slotOps: 9,
+        looseParts: 0,
+        hasTracker: false,
+        highlights: ['Stage 4 Engine Tune', 'Street Suspension', 'Spoiler Removed (Slot -> 0)', 'Sleeper Exhaust']
+      },
+      {
+        saveKey: 0x4E99AA10,
+        kit: 0x5C33B701,
+        model32: 0x62C9F011,
+        modelKey: '0x19F03A884D62E711',
+        modelName: 'comet',
+        displayName: 'Comet (1988)',
+        paintName: 'Sunset Orange',
+        paintHex: ['#f97316', '#9a3412'],
+        liveryName: 'Retro Side Decals',
+        hasStripe: true,
+        hasSpoiler: true,
+        rimColor: '#e5e7eb',
+        partsCount: 149,
+        slotOps: 14,
+        looseParts: 1,
+        hasTracker: true,
+        highlights: ['Whale Tail Wing', 'Race Transmission', 'Lowered Ride Height', 'Retro Side Decals']
+      },
+      {
+        saveKey: 0x551290BC,
+        kit: 0x71AA40E2,
+        model32: 0x8F3A2210,
+        modelKey: '0x4A107770FE63D53A',
+        modelName: 'buffalo',
+        displayName: 'Buffalo',
+        paintName: 'Matte Graphite',
+        paintHex: ['#475569', '#0f172a'],
+        liveryName: 'None',
+        hasStripe: false,
+        hasSpoiler: true,
+        rimColor: '#94a3b8',
+        partsCount: 133,
+        slotOps: 7,
+        looseParts: 0,
+        hasTracker: false,
+        highlights: ['Supercharger', 'Bulletproof Tires', 'Dark Smoke Tint', 'Ducktail Spoiler']
+      }
+    ];
+
+    const EXTRA_CARS = [
+      {
+        saveKey: 0x6C4412FF,
+        kit: 0x9921CC04,
+        model32: 0x7B19D442,
+        modelKey: '0x8831C094AB712F55',
+        modelName: 'banshee',
+        displayName: 'Banshee',
+        paintName: 'Emerald Green',
+        paintHex: ['#10b981', '#065f46'],
+        liveryName: 'Center Stripe',
+        hasStripe: true,
+        hasSpoiler: true,
+        rimColor: '#f8fafc',
+        partsCount: 151,
+        slotOps: 13,
+        looseParts: 1,
+        hasTracker: true,
+        highlights: ['Race Prep', 'Top Mounted Wing', 'Nitrous Stage 2', 'Carbon Hood']
+      },
+      {
+        saveKey: 0x7D9033AA,
+        kit: 0x3340FE18,
+        model32: 0x1145A98C,
+        modelKey: '0x62C84019E422B901',
+        modelName: 'tulip2',
+        displayName: 'Tulip (1972)',
+        paintName: 'Candy Crimson',
+        paintHex: ['#ef4444', '#7f1d1d'],
+        liveryName: 'Pinstripe Trim',
+        hasStripe: false,
+        hasSpoiler: false,
+        rimColor: '#fcd34d',
+        partsCount: 139,
+        slotOps: 8,
+        looseParts: 0,
+        hasTracker: false,
+        highlights: ['V8 Camshafts', 'Chrome Deep Dish Rims', 'Dual Exhaust', 'Lowrider Hydraulics']
+      }
+    ];
+
+    // Real GTA VI mod kits & factory presets from data/vehicle_parts.txt, data/vehicles.txt & live g_VehiclePresetCatalog
+    let variantRebuildEnabled = true;
+    const VEHICLE_VARIANTS = {
+      rhino: {
+        title: 'Rhino Tank',
+        kits: [
+          {
+            kit: 0x44A336BF,
+            name: 'Rhino Tank',
+            presets: [
+              { hash: 0x74D01722, label: 'Rhino Tank 1', note: 'Military Olive Variant', paintHex: ['#4d5d3b', '#2b3621'], hasStripe: false, hasSpoiler: true, rimColor: '#64748b' },
+              { hash: 0xB8EEA7C8, label: 'Rhino Tank 2', note: 'News / Media Variant', paintHex: ['#e2e8f0', '#94a3b8'], hasStripe: true, hasSpoiler: true, rimColor: '#f8fafc' },
+              { hash: 0xAA278A3A, label: 'Rhino Tank 3', note: 'Alternate Military Camo', paintHex: ['#78716c', '#44403c'], hasStripe: false, hasSpoiler: true, rimColor: '#a8a29e' },
+              { hash: 0x4E4F4F53, label: 'Rhino Tank 4 (NOOSE Black)', note: 'NOOSE Black Livery (discovered live from g_VehiclePresetCatalog)', paintHex: ['#111827', '#020617'], hasStripe: true, hasSpoiler: true, rimColor: '#475569' }
+            ]
+          }
+        ]
+      },
+      apc: {
+        title: 'APC',
+        kits: [
+          {
+            kit: 0xCF29880C,
+            name: 'APC',
+            presets: [
+              { hash: 0x823F16EE, label: 'APC 1 (Working Turret)', note: 'Armed Turret Variant — rebuilt whole from preset so turret fires!', paintHex: ['#475569', '#1e293b'], hasStripe: false, hasSpoiler: true, rimColor: '#94a3b8' },
+              { hash: 0xACE2C9DF, label: 'APC 2 (No Turret)', note: 'No-Turret Transport Variant', paintHex: ['#64748b', '#334155'], hasStripe: false, hasSpoiler: false, rimColor: '#94a3b8' }
+            ]
+          },
+          {
+            kit: 0,
+            name: 'Police & NOOSE APC',
+            presets: [
+              { hash: 0xC1445B20, label: 'Police APC', note: 'Tactical Police Kit (vehicles.txt)', paintHex: ['#1e293b', '#020617'], hasStripe: true, hasSpoiler: true, rimColor: '#e2e8f0' },
+              { hash: 0x4E4F4F41, label: 'NOOSE APC (Live Catalog)', note: 'NOOSE Tactical APC (discovered live from g_VehiclePresetCatalog)', paintHex: ['#0f172a', '#020617'], hasStripe: true, hasSpoiler: true, rimColor: '#64748b' }
+            ]
+          }
+        ]
+      },
+      lowline: {
+        title: 'Lowline',
+        kits: [
+          {
+            kit: 0xA547B790,
+            name: 'Lowline',
+            presets: [
+              { hash: 0xFC1EFAC3, label: 'Lowline 1', note: 'Civilian Factory Paint 1', paintHex: ['#94a3b8', '#475569'], hasStripe: false, hasSpoiler: false, rimColor: '#cbd5e1' },
+              { hash: 0x06540D01, label: 'Lowline 2', note: 'Civilian Factory Paint 2', paintHex: ['#991b1b', '#450a0a'], hasStripe: false, hasSpoiler: false, rimColor: '#cbd5e1' }
+            ]
+          },
+          {
+            kit: 0x5542604E,
+            name: 'Police Lowline',
+            presets: [
+              { hash: 0x25A217E7, label: 'Police Lowline 1', note: 'Vice City PD (switches kit → 5542604E)', paintHex: ['#0f172a', '#020617'], hasStripe: true, hasSpoiler: true, rimColor: '#e2e8f0' },
+              { hash: 0xFEB8CA15, label: 'Police Lowline 2', note: 'County Sheriff Dept 1', paintHex: ['#f8fafc', '#cbd5e1'], hasStripe: true, hasSpoiler: true, rimColor: '#94a3b8' },
+              { hash: 0xF8C7DE61, label: 'Police Lowline 3', note: 'County Sheriff Dept 2', paintHex: ['#14532d', '#052e16'], hasStripe: true, hasSpoiler: true, rimColor: '#d1d5db' },
+              { hash: 0xA8CE1EF9, label: 'Police Lowline 4', note: 'State Highway Patrol', paintHex: ['#1e3a8a', '#0f172a'], hasStripe: true, hasSpoiler: true, rimColor: '#e2e8f0' },
+              { hash: 0x8FAD92A8, label: 'Police Lowline 5', note: 'Port / Coastal Patrol', paintHex: ['#e2e8f0', '#64748b'], hasStripe: true, hasSpoiler: true, rimColor: '#cbd5e1' },
+              { hash: 0xAA183385, label: 'Police Lowline 6', note: 'Unmarked / Tactical Unit', paintHex: ['#334155', '#0f172a'], hasStripe: false, hasSpoiler: true, rimColor: '#64748b' }
+            ]
+          }
+        ]
+      },
+      stanierg2: {
+        title: 'Stanier G2',
+        kits: [
+          {
+            kit: 0x4F76927A,
+            name: 'Stanier G2',
+            presets: [
+              { hash: 0x463FFAD6, label: 'Stanier G2 1', note: 'Civilian Trim', paintHex: ['#64748b', '#334155'], hasStripe: false, hasSpoiler: false, rimColor: '#cbd5e1' }
+            ]
+          },
+          {
+            kit: 0xE94C8542,
+            name: 'Police Stanier G2',
+            presets: [
+              { hash: 0x8BDE041C, label: 'Police Stanier G2 1', note: 'Department Livery 1', paintHex: ['#0f172a', '#020617'], hasStripe: true, hasSpoiler: true, rimColor: '#e2e8f0' },
+              { hash: 0x2CA274DE, label: 'Police Stanier G2 2', note: 'Department Livery 2', paintHex: ['#f1f5f9', '#94a3b8'], hasStripe: true, hasSpoiler: true, rimColor: '#94a3b8' },
+              { hash: 0x7F8AE636, label: 'Police Stanier G2 3', note: 'Department Livery 3', paintHex: ['#14532d', '#052e16'], hasStripe: true, hasSpoiler: true, rimColor: '#cbd5e1' },
+              { hash: 0xD75192A7, label: 'Police Stanier G2 4', note: 'Department Livery 4', paintHex: ['#1e3a8a', '#172554'], hasStripe: true, hasSpoiler: true, rimColor: '#e2e8f0' }
+            ]
+          },
+          {
+            kit: 0xC9034744,
+            name: 'Stanier G2 Taxi',
+            presets: [
+              { hash: 0x56C55834, label: 'Stanier G2 Taxi 1', note: 'Vice Cab Co.', paintHex: ['#facc15', '#ca8a04'], hasStripe: true, hasSpoiler: false, rimColor: '#e2e8f0' },
+              { hash: 0x9B0D3072, label: 'Stanier G2 Taxi 2', note: 'Metro Cab', paintHex: ['#fb923c', '#c2410c'], hasStripe: true, hasSpoiler: false, rimColor: '#cbd5e1' }
+            ]
+          }
+        ]
+      }
+    };
+
+    const SEATED_OPTIONS = [
+      { modelName: 'rhino', displayName: 'Rhino Tank' },
+      { modelName: 'apc', displayName: 'APC' },
+      { modelName: 'lowline', displayName: 'Lowline' },
+      { modelName: 'stanierg2', displayName: 'Stanier G2' },
+      { modelName: 'ganado', displayName: "'70 Ganado" },
+      { modelName: 'elegy', displayName: 'Elegy (1990)' },
+      { modelName: null, displayName: 'On Foot' }
+    ];
+
+    // Tracks currently applied preset hash per seated vehicle model
+    let activePresetByModel = {
+      rhino: 0x74D01722,
+      apc: 0x823F16EE,
+      lowline: 0xFC1EFAC3,
+      stanierg2: 0x463FFAD6
+    };
+
+    // ---- App State ----
+    let liveTableCars = structuredClone(INITIAL_OWNED);   // What's in the game's live 0x0A4B9C2C table
+    let cachedMenuCars = structuredClone(INITIAL_OWNED);  // What the menu last scanned
+    let savedSlots = [
+      { slot: 1, name: 'Street Banshee', modelName: 'banshee', displayName: 'Banshee', partsCount: 144 }
+    ];
+    let buildSupported = true;
+    let extraIdx = 0;
+    let seatedIdx = 0;
+    let spawnedHistory = [];
+    let pendingCopyCar = null;
+
+    // Navigation stack
+    let stack = [
+      { page: 'main', sel: 1 },
+      { page: 'vehicle', sel: 4 },
+      { page: 'owned', sel: 2 }
+    ];
+
+    // Exact formatOwnedLabels port from src/scooter_owned.h
+    function formatOwnedLabels(cars) {
+      const totals = {};
+      for (const c of cars) totals[c.displayName] = (totals[c.displayName] || 0) + 1;
+      const seen = {};
+      return cars.map((c, idx) => {
+        if (totals[c.displayName] > 1) {
+          seen[c.displayName] = (seen[c.displayName] || 0) + 1;
+          return `${idx + 1}. ${c.displayName} (#${seen[c.displayName]})`;
+        }
+        return `${idx + 1}. ${c.displayName}`;
+      });
+    }
+
+    function hex32(n) {
+      return (n >>> 0).toString(16).toUpperCase().padStart(8, '0');
+    }
+
+    function getSpawnInside() {
+      return document.getElementById('optInside').checked;
+    }
+
+    function setSpawnInside(v) {
+      document.getElementById('optInside').checked = v;
+      render();
+    }
+
+    function notify(msg, tone = 'info') {
+      const area = document.getElementById('toastArea');
+      const colors = {
+        info: 'border-cyan-400/50 bg-cyan-950/80 text-cyan-100',
+        success: 'border-emerald-400/50 bg-emerald-950/80 text-emerald-100',
+        warn: 'border-amber-400/50 bg-amber-950/80 text-amber-100'
+      };
+      const div = document.createElement('div');
+      div.className = `toast-enter px-3 py-1.5 rounded-lg border text-xs font-medium ${colors[tone] || colors.info}`;
+      div.textContent = msg;
+      area.prepend(div);
+      while (area.children.length > 2) area.lastChild.remove();
+      setTimeout(() => { if (div.parentNode) div.remove(); }, 4500);
+    }
+
+    function spawnOwnedCar(car) {
+      const inside = getSpawnInside();
+      spawnedHistory.push(car);
+      if (inside) {
+        const idx = SEATED_OPTIONS.findIndex(x => x.modelName === car.modelName);
+        if (idx >= 0) seatedIdx = idx;
+        else {
+          SEATED_OPTIONS.unshift({ modelName: car.modelName, displayName: car.displayName });
+          seatedIdx = 0;
+        }
+      }
+
+      notify(`${car.displayName} delivered as your personal vehicle (${car.partsCount} parts, 1:1)`, 'success');
+
+      document.getElementById('worldSpawnCount').textContent = `${spawnedHistory.length} in world`;
+      document.getElementById('worldStateBox').innerHTML = `
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-semibold text-white">${car.displayName}</span>
+          <span class="font-mono text-emerald-300">PERSONAL VEHICLE</span>
+        </div>
+        <div class="k-dim-text">Paint: <span class="text-white">${car.paintName}</span> · Kit <span class="font-mono">${hex32(car.kit)}</span></div>
+        <div class="k-dim-text">Ownership: <span class="text-emerald-300">Decor 0x45EEBD7D + Blip Group + Story VM kVehicles:0x3A1A82</span> (no garage duplicate)</div>
+        <div class="k-dim-text">Restore plan: <span class="text-white">${car.slotOps} slot ops</span> + <span class="text-white">${car.looseParts} loose parts</span> (exact 1:1, no spawner overrides)</div>
+        <div class="k-dim-text">Delivery: <span class="text-white">${inside ? 'Placed in driver seat (Spawn Inside ON)' : 'Delivered right beside you (Spawn Inside OFF)'}</span></div>
+      `;
+      updateHud();
+    }
+
+    function applyToCurrent(car) {
+      const seated = SEATED_OPTIONS[seatedIdx];
+      if (!seated.modelName) {
+        notify('Get in a vehicle first', 'warn');
+        return;
+      }
+      if (seated.modelName !== car.modelName) {
+        notify(`${car.displayName} is another model: spawn it instead`, 'warn');
+        return;
+      }
+      notify(`Applied ${car.displayName} (${car.paintName}, ${car.slotOps} slot ops) onto your current car`, 'success');
+      document.getElementById('worldStateBox').innerHTML = `
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-semibold text-white">Put On Current ${car.displayName}</span>
+          <span class="font-mono text-cyan-300">APPLIED</span>
+        </div>
+        <div class="k-dim-text">Applied Scooter Bros record <span class="font-mono">0x${hex32(car.saveKey)}</span> directly onto the vehicle you're driving.</div>
+        <div class="k-dim-text">Parts synced: ${car.highlights.join(', ')}</div>
+      `;
+    }
+
+    function openCopyModal(car) {
+      pendingCopyCar = car;
+      const input = document.getElementById('renameInput');
+      input.value = `${car.displayName} (${car.paintName})`;
+      const modal = document.getElementById('renameModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      input.focus();
+      input.select();
+    }
+
+    function closeCopyModal() {
+      pendingCopyCar = null;
+      const modal = document.getElementById('renameModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function scanLiveTable(loud = false) {
+      if (!buildSupported) {
+        cachedMenuCars = [];
+        if (loud) notify('Owned Vehicles (Scooter Bros): unsupported game build', 'warn');
+        return;
+      }
+      cachedMenuCars = structuredClone(liveTableCars);
+      if (loud) {
+        if (cachedMenuCars.length > 0) notify(`Found ${cachedMenuCars.length} owned vehicle(s) in Scooter Bros`, 'info');
+        else notify('No owned vehicles found in Scooter Bros', 'warn');
+      }
+    }
+
+    // ---- Menu Definitions (1:1 with src/vehicles.cpp, src/vehowned.cpp, src/vehsaved.cpp) ----
+    function buildPages() {
+      const ownedCount = buildSupported ? String(cachedMenuCars.length || '') : '';
+      const labels = formatOwnedLabels(cachedMenuCars);
+      const inside = getSpawnInside();
+
+      const ownedRows = [
+        {
+          label: 'Spawn Inside',
+          type: 'toggle',
+          val: inside ? 'On' : 'Off',
+          desc: "Puts you in the driver's seat as soon as your owned vehicle spawns. Off: it appears beside you like a Scooter Bros delivery.",
+          onSelect: () => { setSpawnInside(!inside); notify(`Owned Vehicles · Spawn Inside: ${!inside ? 'On' : 'Off'}`, 'info'); }
+        },
+        {
+          label: 'Refresh List',
+          type: 'action',
+          desc: 'Re-reads your owned vehicles from the Scooter Bros garage data (use after registering or modding a car).',
+          onSelect: () => { scanLiveTable(true); render(); }
+        }
+      ];
+
+      if (!buildSupported) {
+        ownedRows.push({
+          label: 'Unsupported Game Build',
+          type: 'info',
+          desc: 'Reading Scooter Bros owned vehicles requires GTA VI Xbox Series 1.0.2.1 (build 1794606036).'
+        });
+      } else if (cachedMenuCars.length === 0) {
+        ownedRows.push({
+          label: 'No Owned Vehicles Found',
+          type: 'info',
+          desc: "Register a vehicle at Moses's garage or Pay 'n' Spray so it appears in the Scooter Bros app, then press Refresh List."
+        });
+      } else {
+        cachedMenuCars.forEach((car, i) => {
+          ownedRows.push({
+            label: labels[i],
+            type: 'action',
+            val: car.paintName || `${car.partsCount} parts`,
+            car,
+            rightLabel: 'Put On This Vehicle',
+            desc: `${car.modelName} · ${car.paintName} · ${car.liveryName} (${car.partsCount} parts, key ${hex32(car.saveKey)}). Select to spawn with all mods; Right: put on the vehicle you're in (same model).`,
+            onSelect: () => spawnOwnedCar(car),
+            onRight: () => applyToCurrent(car)
+          });
+        });
+        ownedRows.push({
+          label: 'Copy to Saved Vehicles...',
+          type: 'link',
+          to: 'copy_saved',
+          desc: 'Copy any of your Scooter Bros owned vehicles into a Kerosene Saved Vehicles slot.'
+        });
+      }
+
+      ownedRows.push({
+        label: 'Owned in Scooter Bros',
+        type: 'info',
+        val: String(buildSupported ? cachedMenuCars.length : 0),
+        desc: "Read directly from the game's live vehicle records. Spawns as-is like a Scooter Bros delivery (independent of Vehicle Spawner settings)."
+      });
+
+      const copyRows = cachedMenuCars.length === 0
+        ? [{ label: 'No Owned Vehicles Found', type: 'info', desc: 'Open Owned Vehicles (Scooter Bros) and press Refresh List first.' }]
+        : cachedMenuCars.map((car, i) => ({
+            label: labels[i],
+            type: 'action',
+            val: car.paintName,
+            car,
+            desc: "Saves this Scooter Bros vehicle's model, kit, and parts into the next free Saved Vehicles slot.",
+            onSelect: () => openCopyModal(car)
+          }));
+
+      const savedRows = [
+        {
+          label: 'Save Current Vehicle',
+          type: 'action',
+          desc: 'Saves the vehicle you are in into the first free Saved Vehicles slot.',
+          onSelect: () => notify('Use Copy to Saved Vehicles inside Owned Vehicles to snapshot a Scooter Bros car!', 'info')
+        },
+        ...savedSlots.map(s => ({
+          label: `${s.slot}. ${s.name}`,
+          type: 'action',
+          val: `${s.partsCount} parts`,
+          desc: `${s.modelName}: saved in Kerosene\\vehicles_saved.ini. Select to spawn it.`,
+          onSelect: () => notify(`Spawned Saved Vehicle "${s.name}" (${s.partsCount} parts)`, 'success')
+        })),
+        {
+          label: 'Slots Used',
+          type: 'info',
+          val: `${savedSlots.length} / 10`,
+          desc: 'Saved vehicles are kept between game sessions (Kerosene\\vehicles_saved.ini).'
+        }
+      ];
+
+      function flatVariantsFor(modelName) {
+        const spec = VEHICLE_VARIANTS[modelName];
+        if (!spec) return [];
+        const list = [];
+        for (const k of spec.kits) {
+          for (let i = 0; i < k.presets.length; i++) {
+            list.push({
+              ...k.presets[i],
+              kit: k.kit,
+              groupName: k.name,
+              indexInGroup: i + 1,
+              groupTotal: k.presets.length,
+              modelName,
+              displayName: spec.title
+            });
+          }
+        }
+        return list;
+      }
+
+      function applyVariant(vEntry, idx, total) {
+        activePresetByModel[vEntry.modelName] = vEntry.hash;
+        notify(`Applied ${vEntry.label} (${idx + 1} of ${total})`, 'success');
+        document.getElementById('worldStateBox').innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-semibold text-white">${vEntry.label}</span>
+            <span class="font-mono text-emerald-300">${variantRebuildEnabled ? 'REBUILT WHOLE' : 'PRESET APPLIED'}</span>
+          </div>
+          <div class="k-dim-text">${vEntry.note}</div>
+          <div class="k-dim-text">Method: <span class="font-mono text-white">${variantRebuildEnabled ? 'PresetCreateRequest (+0x46=1, working turret & body)' : '_APPLY_VEHICLE_PRESET_BY_HASH(veh, 0x' + hex32(vEntry.hash) + ')'}</span></div>
+          <div class="k-dim-text">Mod Kit: <span class="font-mono text-white">${vEntry.kit ? '0x' + hex32(vEntry.kit) : 'switched by preset'}</span> · Mod Shop cache refreshed</div>
+        `;
+        render();
+      }
+
+      const seated = SEATED_OPTIONS[seatedIdx];
+      const curVariants = seated.modelName ? flatVariantsFor(seated.modelName) : [];
+      const curActiveHash = seated.modelName ? activePresetByModel[seated.modelName] : 0;
+      const curActiveIdx = curVariants.findIndex(x => x.hash === curActiveHash);
+      const curActiveKit = curActiveIdx >= 0 ? curVariants[curActiveIdx].kit : 0;
+
+      const variantRows = !seated.modelName
+        ? [{
+            label: 'Get in a Vehicle First',
+            type: 'info',
+            desc: 'Sit in any vehicle (use "Switch Seated Vehicle" in Test Scenarios to try Rhino Tank, APC, Lowline, or Stanier G2).'
+          }]
+        : curVariants.length === 0
+          ? [{
+              label: 'Switch to Rhino, APC, Lowline or Stanier G2',
+              type: 'action',
+              desc: `${seated.displayName} has plain paint presets in-game; click here to jump into the Rhino Tank to test multi-variant switching!`,
+              onSelect: () => { seatedIdx = 0; notify('Switched to Rhino Tank', 'info'); render(); }
+            }]
+          : [
+              {
+                label: 'Rebuild Vehicle (Working Turrets)',
+                type: 'toggle',
+                val: variantRebuildEnabled ? 'On' : 'Off',
+                desc: 'Builds the selected variant fresh in-place from the preset so APC turrets and secondary-kit bodies/lights work properly.',
+                onSelect: () => { variantRebuildEnabled = !variantRebuildEnabled; notify(`Rebuild Vehicle (Working Turrets): ${variantRebuildEnabled ? 'On' : 'Off'}`, 'info'); render(); }
+              },
+              {
+                label: 'Liveries & Factory Paints...',
+                type: 'action',
+                val: 'All Kits',
+                desc: 'Switch individual liveries, wraps, and factory paints across all kits for this vehicle (including NOOSE black / department liveries).',
+                onSelect: () => { notify('Opened Liveries & Factory Paints (cross-kit Livery / Factory Paint slots)', 'info'); }
+              },
+              {
+                label: 'Next Variant (All Kits)',
+                type: 'action',
+                val: curActiveIdx >= 0 ? `${curActiveIdx + 1} / ${curVariants.length}` : `${curVariants.length} total`,
+                desc: 'Cycles through every factory variant, mod kit, and department preset for this vehicle.',
+                onSelect: () => {
+                  const next = (curActiveIdx + 1 + curVariants.length) % curVariants.length;
+                  applyVariant(curVariants[next], next, curVariants.length);
+                }
+              },
+              {
+                label: 'Previous Variant (All Kits)',
+                type: 'action',
+                desc: 'Switches to the previous variant across all kits for this vehicle.',
+                onSelect: () => {
+                  const prev = (curActiveIdx - 1 + curVariants.length) % curVariants.length;
+                  applyVariant(curVariants[prev], prev, curVariants.length);
+                }
+              },
+              ...curVariants.map((v, i) => {
+                const isActive = v.hash === curActiveHash;
+                const sameKit = !isActive && curActiveKit && v.kit === curActiveKit;
+                return {
+                  label: v.label,
+                  type: 'action',
+                  val: isActive ? 'Active' : (sameKit ? 'Current Kit' : (v.kit ? `Kit ${hex32(v.kit)}` : v.groupName)),
+                  variant: v,
+                  desc: `${v.note} — Preset ${v.indexInGroup} of ${v.groupTotal} in ${v.groupName} (preset 0x${hex32(v.hash)}).`,
+                  onSelect: () => applyVariant(v, i, curVariants.length)
+                };
+              }),
+              {
+                label: 'Current Mod Kit',
+                type: 'info',
+                val: curActiveKit ? hex32(curActiveKit) : '(preset kit)',
+                desc: `${curVariants.length} variant(s) across ${VEHICLE_VARIANTS[seated.modelName].kits.length} mod kit(s) for ${seated.displayName}.`
+              }
+            ];
+
+      return {
+        main: {
+          title: 'Main Menu',
+          crumb: 'MAIN',
+          rows: [
+            { label: 'Player', type: 'info', desc: 'God mode, wardrobe, character model, animations...' },
+            { label: 'Vehicle', type: 'link', to: 'vehicle', desc: 'Vehicle Spawner, Variants & Presets, Owned Vehicles (Scooter Bros), Saved Vehicles, Mod Shop...' },
+            { label: 'Weapons', type: 'info', desc: 'Weapon spawner, saved loadouts, mods...' },
+            { label: 'World', type: 'info', desc: 'Weather, time, traffic density, peds...' },
+            { label: 'Settings', type: 'info', desc: 'Appearance, ScooterBros Preview, hotkeys, themes...' }
+          ]
+        },
+        vehicle: {
+          title: 'Vehicle',
+          crumb: 'MAIN › VEHICLE',
+          rows: [
+            { label: 'Vehicle Spawner', type: 'link', to: 'spawner', desc: 'Spawn any vehicle in the game, search by name, or open Owned Vehicles (Scooter Bros).' },
+            { label: 'Repair Vehicle', type: 'action', desc: 'Fixes body, engine and tyres.', onSelect: () => notify('Vehicle repaired', 'success') },
+            { label: 'Mod Shop', type: 'info', desc: 'Every slot and part the game lists for the vehicle you are in.' },
+            { label: 'Wheels & Tires', type: 'info', desc: 'Rims, tires, wheel size, width, camber, ride height...' },
+            {
+              label: 'Variants & Presets',
+              type: 'link',
+              to: 'variants',
+              val: curVariants.length ? `${curVariants.length}` : '',
+              badge: 'NEW',
+              desc: "Switch the vehicle you're in between all of its factory variants, mod kits, and department liveries (Rhino military/news, APC turret/no-turret/police, police counties, taxi)."
+            },
+            {
+              label: 'Owned Vehicles (Scooter Bros)',
+              type: 'link',
+              to: 'owned',
+              val: ownedCount,
+              badge: 'NEW',
+              desc: 'Spawn any of your owned cars from the Scooter Bros app straight from the menu, with all their saved paint, wheels, and mods.'
+            },
+            {
+              label: 'Saved Vehicles',
+              type: 'link',
+              to: 'saved',
+              val: `${savedSlots.length} / 10`,
+              desc: 'Save the vehicle you are in exactly as it is (paint, parts, wheels...) and spawn it again any time.'
+            },
+            {
+              label: 'Vehicle Modifications',
+              type: 'link',
+              to: 'vehmods',
+              desc: "Custom paint, Variants & Presets (all kits), Next/Previous Preset, tracker removal, police siren and nitrous."
+            }
+          ]
+        },
+        vehmods: {
+          title: 'Vehicle Modifications',
+          crumb: 'MAIN › VEHICLE › VEHICLE MODIFICATIONS',
+          rows: [
+            {
+              label: 'Variants & Presets',
+              type: 'link',
+              to: 'variants',
+              val: curVariants.length ? `${curVariants.length}` : '',
+              badge: 'NEW',
+              desc: "Switch the vehicle you're in between all of its factory variants, mod kits, and department liveries."
+            },
+            { label: 'Next Preset', type: 'info', desc: 'Cycles presets within the current mod kit only.' },
+            { label: 'Previous Preset', type: 'info', desc: 'Previous preset within the current mod kit.' },
+            { label: 'Remove Tracker', type: 'info', desc: 'Takes the tracker off the car you are in.' },
+            { label: 'Police Siren', type: 'info', desc: 'Adds police siren and flashing lights.' }
+          ]
+        },
+        variants: {
+          title: seated.modelName ? `${seated.displayName} — Variants` : 'Variants & Presets',
+          crumb: 'MAIN › VEHICLE › VARIANTS & PRESETS',
+          rows: variantRows
+        },
+        spawner: {
+          title: 'Vehicle Spawner',
+          crumb: 'MAIN › VEHICLE › VEHICLE SPAWNER',
+          rows: [
+            { label: 'Spawn Inside', type: 'info', val: 'On', desc: '(Regular Vehicle Spawner setting — not inherited by Owned Vehicles.)' },
+            { label: 'Despawn Previous', type: 'info', val: 'On', desc: '(Regular Vehicle Spawner setting — not inherited by Owned Vehicles.)' },
+            { label: 'No Trackers', type: 'info', val: 'On', desc: '(Regular Vehicle Spawner setting — not inherited by Owned Vehicles.)' },
+            { label: 'My License Plate', type: 'info', val: 'VICE  6', desc: '(Regular Vehicle Spawner setting — not inherited by Owned Vehicles.)' },
+            {
+              label: 'Owned Vehicles (Scooter Bros)',
+              type: 'link',
+              to: 'owned',
+              val: ownedCount,
+              badge: 'NEW',
+              desc: 'Spawn any of your owned cars from the Scooter Bros app straight from the menu, with all their saved paint, wheels, and mods.'
+            },
+            { label: 'Search All Vehicles', type: 'info', desc: 'Find any vehicle by name.' },
+            { label: 'Sports', type: 'info', val: '48', desc: '48 vehicles. Select one to spawn it.' },
+            { label: 'Muscle', type: 'info', val: '36', desc: '36 vehicles. Select one to spawn it.' }
+          ]
+        },
+        owned: {
+          title: 'Owned Vehicles (Scooter Bros)',
+          crumb: 'MAIN › VEHICLE › OWNED VEHICLES (SCOOTER BROS)',
+          rows: ownedRows
+        },
+        copy_saved: {
+          title: 'Copy to Saved Vehicles...',
+          crumb: 'MAIN › VEHICLE › OWNED VEHICLES › COPY TO SAVED',
+          rows: copyRows
+        },
+        saved: {
+          title: 'Saved Vehicles',
+          crumb: 'MAIN › VEHICLE › SAVED VEHICLES',
+          rows: savedRows
+        }
+      };
+    }
+
+    function currentFrame() {
+      return stack[stack.length - 1];
+    }
+
+    function updateHud() {
+      const seated = SEATED_OPTIONS[seatedIdx];
+      document.getElementById('hudDriverState').textContent = seated.modelName
+        ? `Sitting in: ${seated.displayName} (Driver)`
+        : 'Status: On Foot';
+      document.getElementById('seatedSub').textContent = seated.modelName
+        ? `Currently in: ${seated.displayName}`
+        : 'Currently: On Foot';
+      const badge = document.getElementById('hudBuildBadge');
+      badge.textContent = buildSupported ? '1.0.2.1 (1794606036)' : 'Unknown Build (999999)';
+      badge.className = buildSupported
+        ? 'px-2 py-0.5 rounded bg-white/10 text-slate-200 font-mono'
+        : 'px-2 py-0.5 rounded bg-rose-500/25 text-rose-200 font-mono';
+    }
+
+    function render() {
+      const pages = buildPages();
+      const frame = currentFrame();
+      const page = pages[frame.page];
+      if (frame.sel >= page.rows.length) frame.sel = Math.max(0, page.rows.length - 1);
+
+      document.getElementById('menuTitle').textContent = page.title;
+      document.getElementById('menuCrumb').textContent = page.crumb;
+      document.getElementById('menuCounter').textContent = `${frame.sel + 1} / ${page.rows.length}`;
+
+      const rowsEl = document.getElementById('menuRows');
+      rowsEl.innerHTML = '';
+
+      const isTouch = window.matchMedia && window.matchMedia('(hover: none)').matches;
+
+      page.rows.forEach((row, idx) => {
+        const active = idx === frame.sel;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `w-full min-h-[40px] px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs transition cursor-pointer ${
+          active ? 'k-row-active font-semibold' : 'k-row'
+        }`;
+        const left = document.createElement('span');
+        left.className = 'flex items-center gap-1.5 min-w-0 truncate';
+        left.innerHTML = `<span class="truncate">${row.label}</span>` +
+          (row.badge ? `<span class="px-1.5 py-0.5 rounded text-xs font-bold tracking-wider uppercase shrink-0" style="background: var(--k-accent); color: #050a14;">${row.badge}</span>` : '');
+
+        const right = document.createElement('span');
+        right.className = `shrink-0 text-xs ${active ? 'text-white' : 'k-dim-text'}`;
+        if (row.type === 'link') {
+          right.innerHTML = `${row.val ? `<span class="mr-1.5 font-mono">${row.val}</span>` : ''}<span>›</span>`;
+        } else if (row.type === 'toggle') {
+          const isOn = row.val === 'On';
+          right.innerHTML = `<span class="px-2 py-0.5 rounded-full text-xs font-semibold ${isOn ? 'bg-emerald-400/25 text-emerald-200 border border-emerald-400/40' : 'bg-white/10 text-slate-300'}">${row.val}</span>`;
+        } else if (row.val) {
+          right.textContent = row.val;
+        }
+
+        btn.append(left, right);
+        btn.addEventListener('mouseenter', () => {
+          if (!isTouch && frame.sel !== idx) {
+            frame.sel = idx;
+            render();
+          }
+        });
+        btn.addEventListener('click', () => {
+          // On touch screens, first tap on an unselected car or variant previews it; second tap activates it.
+          if (isTouch && (row.car || row.variant) && frame.sel !== idx) {
+            frame.sel = idx;
+            render();
+            return;
+          }
+          frame.sel = idx;
+          activateSelected();
+        });
+        rowsEl.appendChild(btn);
+      });
+
+      const activeRow = page.rows[frame.sel];
+      document.getElementById('menuDesc').textContent = activeRow ? activeRow.desc : '';
+      const rightHint = document.getElementById('rightHint');
+      if (activeRow && activeRow.onRight) {
+        rightHint.textContent = `→ ${activeRow.rightLabel}`;
+        rightHint.classList.remove('opacity-30');
+      } else {
+        rightHint.textContent = '';
+        rightHint.classList.add('opacity-30');
+      }
+
+      // Update mobile touch bar button states
+      const mobBack = document.getElementById('mobBack');
+      const mobRight = document.getElementById('mobRight');
+      const mobSelect = document.getElementById('mobSelect');
+      if (mobBack) {
+        mobBack.disabled = stack.length <= 1;
+        mobBack.style.opacity = stack.length <= 1 ? '0.4' : '1';
+      }
+      if (mobRight) {
+        const hasRight = Boolean(activeRow && activeRow.onRight);
+        mobRight.disabled = !hasRight;
+        mobRight.style.opacity = hasRight ? '1' : '0.35';
+      }
+      if (mobSelect) {
+        mobSelect.textContent = activeRow && activeRow.car
+          ? 'Spawn'
+          : (activeRow && activeRow.variant ? 'Apply' : (activeRow && activeRow.type === 'toggle' ? 'Toggle' : 'Select'));
+      }
+
+      // Preview Card & Record Inspector
+      const card = document.getElementById('previewCard');
+      const inspector = document.getElementById('recordInspector');
+      if (activeRow && activeRow.car) {
+        const c = activeRow.car;
+        card.classList.remove('hidden');
+        document.getElementById('cardSaveKey').textContent = `key 0x${hex32(c.saveKey)}`;
+        document.getElementById('cardModel').textContent = `${c.displayName} (${c.modelName})`;
+        document.getElementById('cardKit').textContent = `0x${hex32(c.kit)}`;
+        document.getElementById('cardLivery').textContent = c.liveryName;
+        document.getElementById('cardPaintBadge').textContent = c.paintName;
+        document.getElementById('cardPartsBadge').textContent = `${c.partsCount} parts`;
+        document.getElementById('paintStop1').setAttribute('stop-color', c.paintHex[0]);
+        document.getElementById('paintStop2').setAttribute('stop-color', c.paintHex[1]);
+        document.getElementById('svgStripe').style.display = c.hasStripe ? '' : 'none';
+        document.getElementById('svgSpoiler').style.display = c.hasSpoiler ? '' : 'none';
+        document.getElementById('svgRim1').setAttribute('stroke', c.rimColor);
+        document.getElementById('svgRim2').setAttribute('stroke', c.rimColor);
+        document.getElementById('quickSpawnBtn').textContent = 'Spawn Now';
+        document.getElementById('quickApplyBtn').style.display = '';
+        document.getElementById('quickSpawnBtn').onclick = () => spawnOwnedCar(c);
+        document.getElementById('quickApplyBtn').onclick = () => applyToCurrent(c);
+
+        inspector.textContent = JSON.stringify({
+          source: 'image + 0x0A4B9C2C (ReadProcessMemory, torn-read checked)',
+          spawnPath: 'vehicles::spawnOwned() — no Vehicle Spawner overrides',
+          spawnInside: getSpawnInside(),
+          saveKey: '0x' + hex32(c.saveKey),
+          kit: '0x' + hex32(c.kit),
+          model32: '0x' + hex32(c.model32),
+          modelKey: c.modelKey,
+          partsCount: c.partsCount,
+          primaryPaint: c.paintName,
+          restorePlan: {
+            skipTracker: false,
+            slotOperations: c.slotOps,
+            looseParts: c.looseParts,
+            highlights: c.highlights
+          }
+        }, null, 2);
+      } else if (activeRow && activeRow.variant) {
+        const v = activeRow.variant;
+        card.classList.remove('hidden');
+        document.getElementById('cardSaveKey').textContent = `preset 0x${hex32(v.hash)}`;
+        document.getElementById('cardModel').textContent = `${v.displayName} (${v.modelName})`;
+        document.getElementById('cardKit').textContent = v.kit ? `0x${hex32(v.kit)}` : 'Preset Kit';
+        document.getElementById('cardLivery').textContent = v.note;
+        document.getElementById('cardPaintBadge').textContent = v.groupName;
+        document.getElementById('cardPartsBadge').textContent = `${v.indexInGroup} of ${v.groupTotal}`;
+        document.getElementById('paintStop1').setAttribute('stop-color', v.paintHex[0]);
+        document.getElementById('paintStop2').setAttribute('stop-color', v.paintHex[1]);
+        document.getElementById('svgStripe').style.display = v.hasStripe ? '' : 'none';
+        document.getElementById('svgSpoiler').style.display = v.hasSpoiler ? '' : 'none';
+        document.getElementById('svgRim1').setAttribute('stroke', v.rimColor);
+        document.getElementById('svgRim2').setAttribute('stroke', v.rimColor);
+        document.getElementById('quickSpawnBtn').textContent = 'Apply Variant Now';
+        document.getElementById('quickApplyBtn').style.display = 'none';
+        document.getElementById('quickSpawnBtn').onclick = () => activeRow.onSelect();
+
+        inspector.textContent = JSON.stringify({
+          feature: 'Vehicle > Variants & Presets (src/vehvariants.h)',
+          native: '_APPLY_VEHICLE_PRESET_BY_HASH (0x6641A3E95C5A9BCF)',
+          model: v.modelName,
+          variantLabel: v.label,
+          group: v.groupName,
+          presetHash: '0x' + hex32(v.hash),
+          modKitHash: v.kit ? '0x' + hex32(v.kit) : 'switched automatically by preset',
+          notes: v.note
+        }, null, 2);
+      } else {
+        card.classList.add('hidden');
+        inspector.textContent = JSON.stringify({
+          tableRva: '0x0A4B9C2C / 0x0A4B9C30',
+          signatures: ['0x024EF550 (16B)', '0x024EF562 (16B)'],
+          spawnPath: 'vehicles::spawnOwned() — standalone Scooter Bros delivery',
+          spawnInside: getSpawnInside(),
+          status: !buildSupported
+            ? 'ScanStatus::UnsupportedBuild (fail-closed)'
+            : cachedMenuCars.length === 0
+              ? 'ScanStatus::Empty'
+              : 'ScanStatus::Ok',
+          ownedVehiclesInMenu: buildSupported ? cachedMenuCars.length : 0,
+          liveVehiclesInTable: buildSupported ? liveTableCars.length : 0,
+          tip: 'Highlight any owned car row to inspect its Scooter Bros record & restore plan.'
+        }, null, 2);
+      }
+
+      updateHud();
+    }
+
+    function activateSelected() {
+      const pages = buildPages();
+      const frame = currentFrame();
+      const row = pages[frame.page].rows[frame.sel];
+      if (!row) return;
+      if (row.type === 'link') {
+        if (row.to === 'owned') scanLiveTable(false);
+        stack.push({ page: row.to, sel: row.to === 'owned' && cachedMenuCars.length > 0 ? 2 : 0 });
+        render();
+      } else if (row.onSelect) {
+        row.onSelect();
+      }
+    }
+
+    function goBack() {
+      if (stack.length > 1) {
+        stack.pop();
+        render();
+      }
+    }
+
+    // ---- Keyboard controls (mirrors Kerosene's real menu navigation) ----
+    window.addEventListener('keydown', (e) => {
+      if (document.activeElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) {
+        if (e.key === 'Escape') closeCopyModal();
+        if (e.key === 'Enter' && pendingCopyCar) document.getElementById('renameConfirm').click();
+        return;
+      }
+      const pages = buildPages();
+      const frame = currentFrame();
+      const rows = pages[frame.page].rows;
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        frame.sel = (frame.sel + 1) % rows.length;
+        render();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        frame.sel = (frame.sel - 1 + rows.length) % rows.length;
+        render();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        activateSelected();
+      } else if (e.key === 'ArrowRight') {
+        const row = rows[frame.sel];
+        if (row && row.onRight) {
+          e.preventDefault();
+          row.onRight();
+        }
+      } else if (e.key === 'Backspace' || e.key === 'Escape') {
+        e.preventDefault();
+        goBack();
+      }
+    });
+
+    // ---- UI Button Wiring ----
+    document.getElementById('themeSelect').addEventListener('change', (e) => {
+      const vp = document.getElementById('gameViewport');
+      vp.classList.remove('k-theme-neon', 'k-theme-gold', 'k-theme-vice');
+      vp.classList.add(e.target.value);
+    });
+
+    document.getElementById('jumpOwnedBtn').addEventListener('click', () => {
+      scanLiveTable(false);
+      stack = [
+        { page: 'main', sel: 1 },
+        { page: 'vehicle', sel: 5 },
+        { page: 'owned', sel: cachedMenuCars.length > 0 ? 2 : 0 }
+      ];
+      render();
+    });
+
+    document.getElementById('jumpVariantsBtn').addEventListener('click', () => {
+      if (!SEATED_OPTIONS[seatedIdx].modelName || !VEHICLE_VARIANTS[SEATED_OPTIONS[seatedIdx].modelName]) {
+        seatedIdx = 0; // Rhino Tank
+      }
+      stack = [
+        { page: 'main', sel: 1 },
+        { page: 'vehicle', sel: 4 },
+        { page: 'variants', sel: 2 }
+      ];
+      render();
+    });
+
+    document.getElementById('addCarBtn').addEventListener('click', () => {
+      buildSupported = true;
+      const car = structuredClone(EXTRA_CARS[extraIdx % EXTRA_CARS.length]);
+      car.saveKey = (car.saveKey + extraIdx * 0x101) >>> 0;
+      extraIdx++;
+      liveTableCars.push(car);
+      notify(`Registered ${car.displayName} in Scooter Bros — click "Refresh List" in the menu to pull it in!`, 'info');
+      render();
+    });
+
+    document.getElementById('toggleSeatedBtn').addEventListener('click', () => {
+      seatedIdx = (seatedIdx + 1) % SEATED_OPTIONS.length;
+      render();
+    });
+
+    document.getElementById('emptyGarageBtn').addEventListener('click', () => {
+      buildSupported = true;
+      liveTableCars = [];
+      scanLiveTable(false);
+      stack = [{ page: 'main', sel: 1 }, { page: 'vehicle', sel: 4 }, { page: 'owned', sel: 2 }];
+      render();
+    });
+
+    document.getElementById('badBuildBtn').addEventListener('click', () => {
+      buildSupported = !buildSupported;
+      scanLiveTable(false);
+      stack = [{ page: 'main', sel: 1 }, { page: 'vehicle', sel: 4 }, { page: 'owned', sel: 2 }];
+      render();
+    });
+
+    document.getElementById('resetSimBtn').addEventListener('click', () => {
+      buildSupported = true;
+      liveTableCars = structuredClone(INITIAL_OWNED);
+      cachedMenuCars = structuredClone(INITIAL_OWNED);
+      spawnedHistory = [];
+      seatedIdx = 0;
+      document.getElementById('optInside').checked = false;
+      document.getElementById('worldSpawnCount').textContent = '0 spawned';
+      document.getElementById('worldStateBox').innerHTML = '<div class="k-dim-text">Select any owned car in the menu to test spawning and 1:1 part restoration.</div>';
+      stack = [{ page: 'main', sel: 1 }, { page: 'vehicle', sel: 4 }, { page: 'owned', sel: 2 }];
+      notify('Simulator reset to default Scooter Bros garage', 'info');
+      render();
+    });
+
+    document.getElementById('optInside').addEventListener('change', render);
+
+    // Mobile touch controller buttons
+    document.getElementById('mobBack').addEventListener('click', goBack);
+    document.getElementById('mobUp').addEventListener('click', () => {
+      const pages = buildPages();
+      const frame = currentFrame();
+      const rows = pages[frame.page].rows;
+      frame.sel = (frame.sel - 1 + rows.length) % rows.length;
+      render();
+    });
+    document.getElementById('mobDown').addEventListener('click', () => {
+      const pages = buildPages();
+      const frame = currentFrame();
+      const rows = pages[frame.page].rows;
+      frame.sel = (frame.sel + 1) % rows.length;
+      render();
+    });
+    document.getElementById('mobRight').addEventListener('click', () => {
+      const pages = buildPages();
+      const frame = currentFrame();
+      const row = pages[frame.page].rows[frame.sel];
+      if (row && row.onRight) row.onRight();
+    });
+    document.getElementById('mobSelect').addEventListener('click', activateSelected);
+
+    // Collapse secondary accordions by default on narrow/mobile screens; keep open on desktop
+    const desktopMq = window.matchMedia('(min-width: 1024px)');
+    function syncAccordions() {
+      document.querySelectorAll('details.mobile-accordion').forEach(d => {
+        d.open = desktopMq.matches;
+      });
+    }
+    syncAccordions();
+    if (desktopMq.addEventListener) desktopMq.addEventListener('change', syncAccordions);
+
+    document.getElementById('renameCancel').addEventListener('click', closeCopyModal);
+    document.getElementById('renameConfirm').addEventListener('click', () => {
+      if (!pendingCopyCar) return;
+      const name = document.getElementById('renameInput').value.trim() || pendingCopyCar.displayName;
+      const slot = savedSlots.length + 1;
+      savedSlots.push({
+        slot,
+        name,
+        modelName: pendingCopyCar.modelName,
+        displayName: pendingCopyCar.displayName,
+        partsCount: pendingCopyCar.partsCount
+      });
+      notify(`Saved ${name} in slot ${slot}: ${pendingCopyCar.partsCount} parts, 1:1`, 'success');
+      closeCopyModal();
+      render();
+    });
+
+    // Initial render
+    render();
+  </script>
+</body>
+</html>

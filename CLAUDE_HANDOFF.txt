@@ -1,0 +1,225 @@
+================================================================================
+KEROSENE FORK — CLAUDE CODE HANDOFF (ALL USER REQUESTS & CURRENT STATE)
+================================================================================
+
+1. REPOSITORY & BRANCH
+----------------------
+- Upstream:  https://github.com/ACDevkit/Kerosene (v0.15.0-alpha, commit b811081)
+- Fork:      https://github.com/Hydro87-code/Kerosene
+- Branch:    scooter-bros-spawner
+- Latest commit pushed: 4418bd7 ("Keep menu input blocked alongside JF PC Native Controls (native_input.dll)")
+- Latest Windows MSVC GitHub Actions build:
+    Run #52168261372 — https://github.com/Hydro87-code/Kerosene/actions/runs/52168261372
+    Status: SUCCESS (artifact: Kerosene-larp-more-better-update, ~12.4 MB)
+    NOTE: GitHub Release v0.15.0-scooter-bros was NOT updated for cc29eb6 / 4418bd7 (see constraint below).
+- Interactive menu preview website (mobile-friendly): docs/scooter-bros-preview.html
+
+
+2. USER'S ENVIRONMENT & MOD SETUP
+---------------------------------
+- Game:       GTA VI Xbox Series 1.0.2.1 (build 1794606036)
+- Launcher:   larp-more-better (LMB)
+- Controller: PS5 DualSense controller
+- Also installed: JF PC Native Controls (native_input.dll)
+    Repo: https://git.gtahub.st/jfmmm/jf-pc-native-controls
+    lmb.toml [overrides]:
+      LARP_CONTROLS = "pad"
+      LARP_NATIVE_KBM_PASSTHROUGH = "1"
+      LARP_PROMPTS = "xbox"
+- User updates their existing Kerosene install in larp-more-better via the one-click
+  batch file inside the Actions zip: update-larp-more-better.bat.
+
+
+3. EVERYTHING THE USER ASKED FOR (CHRONOLOGICAL ORDER)
+------------------------------------------------------
+1. Fork https://github.com/ACDevkit/Kerosene (latest version) to add the ability to
+   spawn owned cars straight from the Kerosene menu — specifically the cars owned in
+   the in-game Scooter Bros app.
+
+2. Build a mini interactive website showcasing the menu so the user can test how the
+   menu looks/feels without having to jump in the game.
+
+3. Owned Vehicles (Scooter Bros) settings requirement:
+   - Do NOT use/inherit Vehicle Spawner settings (no Despawn Previous, Spawn Limit,
+     Placement, No Trackers, No Key Needed, My License Plate, etc.).
+   - The ONLY setting toggle should be "Spawn Inside" (on/off).
+   - Owned vehicles should already be owned without needing tracker removal or spawner
+     overrides, and should spawn in game exactly as if ordered from the Scooter Bros app.
+
+4. Make the interactive preview website mobile friendly.
+
+5. Add a "Variants & Presets" menu option to switch a vehicle's factory look/variant live:
+   - Examples given by user:
+     * Rhino tank: switch between news variant, military variant, NOOSE black livery, etc.
+     * APC: switch between variant with a turret and variant without a turret, plus NOOSE variant.
+     * Police cars: switch between variants of different counties, etc.
+
+6. Since Kerosene is already installed on larp-more-better, provide update files for an
+   existing installation rather than requiring a full reinstall.
+
+7. Make the updater a one-click .bat file (`update-larp-more-better.bat`) so the user
+   only has to double-click to update (preserving settings.ini, vehicles_saved.ini,
+   outfits, themes).
+
+8. Build Kerosene.asi in the fork (via GitHub Actions Windows MSVC) and publish to
+   GitHub Releases (initial release tag: v0.15.0-scooter-bros).
+
+9. Make the update file easy to find/download (the user didn't see how to download
+   from the release initially).
+
+10. Bug reports after testing the first release in-game:
+    a) Owned Vehicles (Scooter Bros): the game did NOT register the spawned car as the
+       user's own personal vehicle like it does when ordering through the official
+       Scooter Bros app.
+    b) Variants & Presets: variants were missing in the Variants menu — for example,
+       the Rhino tank did NOT have the NOOSE black livery, and the APC was also missing
+       its NOOSE variant.
+    c) APC Turret: when switching the APC to the turret variant, the user could NOT
+       actually use the turret.
+
+11. Controller input bug report:
+    - When opening/browsing the menu with their PS5 DualSense controller, it stopped
+      blocking other in-game actions (e.g., pressing D-Pad Up opens the in-game phone
+      and triggers other game actions while browsing the menu).
+
+12. CRITICAL RELEASE CONSTRAINT:
+    - Do NOT push/update the GitHub Release yet — ONLY trigger the GitHub Actions build
+      artifact on the branch until the user tests and approves the fixes.
+
+13. Follow-up discovery on controller/menu input priority:
+    - User realized input priority stopped working after installing JF PC Native Controls
+      (https://git.gtahub.st/jfmmm/jf-pc-native-controls) with these lmb.toml overrides:
+      "LARP_CONTROLS = "pad" keeps LMB's built-in keyboard and mouse path off,
+      LARP_NATIVE_KBM_PASSTHROUGH = "1" gives native-mod input ownership to JF PC Native
+      Controls, and LARP_PROMPTS = "xbox" prevents LMB from selecting another prompt style
+      for the native-mod prompt integration."
+    - Asked to check why that broke menu input priority and fix it.
+
+
+4. WHAT HAS BEEN IMPLEMENTED SO FAR (ON BRANCH scooter-bros-spawner)
+--------------------------------------------------------------------
+Commit history (newest first):
+  4418bd7 Keep menu input blocked alongside JF PC Native Controls (native_input.dll)
+  cc29eb6 Bind Scooter Bros ownership, discover all presets & working turrets, block DualSense menu actions
+  021bf99 CI: publish Kerosene-larp-more-better-update.zip to GitHub Releases
+  bddf4e0 Release: add one-click update-larp-more-better.bat updater to build zip
+  4ae86a3 CI: build Windows Kerosene.asi and larp-more-better update zip
+  3ac330c Vehicle: add Variants & Presets menu to switch mod kits and presets live
+  e94b00f Owned Vehicles: isolate from Vehicle Spawner settings with standalone Spawn Inside toggle
+  a00de45 Vehicle: add Owned Vehicles (Scooter Bros) spawner straight from menu
+
+Summary of the 4 latest fixes (commits cc29eb6 + 4418bd7, NOT YET IN-GAME TESTED BY USER):
+
+A. Scooter Bros Real Ownership Registration
+   - Files: src/story_vm.h, src/story_vm.cpp, src/scooter_owned.h, src/vehowned.cpp,
+            src/vpreview.cpp, tests/scooter_owned_test.cpp
+   - Guarded Story VM caller (build 1794606036, RVA 0x3DE1F10, 21-byte prologue check,
+     SEH-guarded with uncertain() latch).
+   - Reads Jason (0x072B3FF4) & Lucia (0xD058819F) Story VM garages to match each owned
+     car's saveKey / phone serial to its existing garage ItemId & serial.
+   - On spawn: removes stale duplicate world car with same serial decorator (0x45EEBD7D),
+     sets SET_VEHICLE_HAS_BEEN_OWNED_BY_PLAYER(v, TRUE), SET_VEHICLE_IS_STOLEN(v, FALSE),
+     DECOR_SET_INT(v, 0x45EEBD7D, serial), DECOR_SET_BOOL(v, 0x05C88851, TRUE), binds the
+     active protagonist's personal-vehicle world blip group (0x0D37D8C8 Jason / 0xD283E361
+     Lucia), and calls Story VM kVehicles:0x3A1A82 to bind `v` to the EXISTING garage item
+     (never calling 0x3B079C so garage slots are never duplicated).
+   - Isolated from Vehicle Spawner overrides; only has standalone "Spawn Inside" toggle.
+
+B. Missing Variants (NOOSE Rhino, NOOSE APC, Cross-Kit Presets & Liveries)
+   - Files: src/vehmods.cpp, src/kerosene.h, src/vehvariants.h, src/vehshop.cpp,
+            src/vehicles.cpp, tests/vehvariants_test.cpp
+   - Root cause: static data/vehicle_parts.txt only had 1 kit each for rhino & apc, and
+     tools/re/gen_vehicle_data.py dropped presets at pool offset 0 (q20 & 0xfff00000).
+   - Added live runtime catalog scan: vmods::modelKits() and vmods::allPresetsForModel()
+     scanning g_VehiclePresetCatalog (0x0A922F18) + g_ModKitCatalog (0x0A922F20) +
+     _GET_VEHICLE_PRESET_MAKE_ITEM (0xB5F440FBEDEBC47E) + _GET_VEHICLE_MODEL_FROM_ITEM
+     (0x745232A5EAF4CDBF) + vpresets::possibleForItem(kit) (0x5E7295BC62A9C0D7).
+   - Added "Liveries & Factory Paints..." submenu inside Variants & Presets exposing
+     cross-kit livery, livery_layer_2, manufacturer_paint, and manufacturer_paint_type parts.
+
+C. Working APC Turret on Variant Switch
+   - Files: src/vehpresets.cpp, src/vehicles.cpp, data/locales/en-US.ini
+   - Root cause: _APPLY_VEHICLE_PRESET_BY_HASH only swaps visual parts and does not
+     initialize turret weapon/seat components on a vehicle spawned without them.
+   - Added vpresets::spawnFromPreset() calling GTA VI 1.0.2.1's internal vehicle-create
+     submit at RVA 0x04ABE250 (21-byte prologue verified, SEH-guarded, PresetCreateRequest
+     with +0x46 = 1, preset hash at +0x00, heading in radians) to build the variant whole.
+   - Added "Rebuild Vehicle (Working Turrets)" toggle (default ON, saved as
+     "Variant Rebuild Vehicle") in Variants & Presets. Warps player into the same seat,
+     preserves velocity, cleans up old vehicle, and falls back to applyKeepingBody if
+     preset-create is unavailable or refused.
+
+D. PS5 DualSense + JF PC Native Controls (native_input.dll) Menu Input Blocking
+   - Files: src/ui.cpp, src/pads.cpp
+   - Root cause found in native_input.dll source:
+     1) native_input.dll replaces GTA VI's GameInputCreate IAT slot (base + 0x6793F10),
+        copies LMB's raw IGameInputReading vtable pointers (launcher.rs: Methods::copy),
+        polls the unfiltered PS5 DualSense on its own thread, and feeds `real_pad` into
+        larp_hle::native::set_pad_buttons() BEFORE IGameInputReading::GetGamepadState
+        (where Kerosene's pad filter sits).
+     2) Its per-frame input_update hook (0x2232ff0) replays controller buttons (D-Pad,
+        Cross/A, Circle/B, etc.) onto GTA VI's internal KBM sources (0xA75A50), bypassing
+        Kerosene's GetGamepadState stub.
+     3) For keyboard navigation, native_input.dll polls GetAsyncKeyState directly from
+        mods\native_input.dll, which pads.cpp's patchable() skipped if larp.exe runs
+        from a different folder than mods\.
+   - Fix implemented:
+     1) Added padGuard closed-button withhold (g_menuTook / g_heldPrev in src/ui.cpp).
+     2) Added universal disableMenuControlActions() in src/ui.cpp calling
+        PAD::DISABLE_CONTROL_ACTION(0, hash, FALSE) while the menu/text/hotkey capture is
+        open plus a 0.30s closing tail across ~170 conflicting game actions (phone, phone
+        camera, radar, camera, interact, weapon/radio swaps, jump/sprint/duck/exit,
+        handbrake, frontend/game-menu nav & tabs) while leaving movement, steering,
+        pedals, camera look, aiming, and firing intact. Opt-out via menu_control_actions=0
+        in settings.ini. Logs one-time activation line in ViceHook.log.
+     3) Updated src/pads.cpp (isNativeInputMod + patchLayer + patchModuleImports) to patch
+        keyboard-only imports (GetAsyncKeyState/GetKeyState/GetKeyboardState/GetRawInputData,
+        never XInput and excluded from hidPatchLayer) on native_input.dll / TrueKeys /
+        tkc-controls.dll even when outside exeDir.
+
+E. CI Workflow & Release Gating
+   - File: .github/workflows/build-larp-update.yml
+   - Pushing to scooter-bros-spawner builds Kerosene.asi with MSVC (build.bat), runs
+     validate_locales.py and check_vicehook_calls.py, packages Kerosene-larp-more-better-update.zip
+     (including update-larp-more-better.bat), and uploads it ONLY as a GitHub Actions artifact.
+   - "Publish update zip to GitHub Release" step only runs on manual workflow_dispatch
+     with inputs.publish_release == true (default false).
+
+
+5. CONSTRAINTS & REPO HYGIENE RULES TO KEEP FOLLOWING
+-----------------------------------------------------
+- Do NOT publish or update the GitHub Release until the user explicitly tells you to.
+  Push to scooter-bros-spawner so Actions builds a test artifact zip instead.
+- Do NOT make Owned Vehicles (Scooter Bros) inherit Vehicle Spawner overrides. Keep only
+  its standalone "Spawn Inside" toggle.
+- Do NOT edit CHANGELOG.md or src/version.h.
+- Keep release/update-larp-more-better.bat with Windows CRLF line endings.
+- Any new UI text strings must have matching FNV-1a keys in data/locales/en-US.ini
+  (verify with `python3 tools/validate_locales.py` and `python3 tools/check_vicehook_calls.py`).
+- Keep all code original MIT (do not copy GPL-3.0 code from other projects).
+- Remind user: if they ever enable JF PC Native Controls' LAB speed limiter, set
+  `keyboard_driving=0` in mods\Kerosene\settings.ini.
+
+
+6. PENDING / NEXT STEPS AFTER USER TESTS BUILD #52168261372 IN-GAME
+-------------------------------------------------------------------
+- User has not yet tested Actions artifact from run #52168261372 (commit 4418bd7) in game.
+- Things to check with the user's feedback (and ViceHook.log if any issue remains):
+  1) Does a Scooter Bros car spawned from Owned Vehicles now register as their real
+     personal vehicle (map blip, serial, Story VM tracking)?
+     (Look in ViceHook.log for: `owned vehicles: ownership bind ... garageMatch=... tracked=...`)
+  2) Do the NOOSE Rhino and NOOSE APC variants now appear in Variants & Presets (or under
+     Liveries & Factory Paints...)?
+     (Look in ViceHook.log for: `vmods: live preset catalog: ... kits, ... presets scanned`)
+  3) Does switching an APC to the turret variant with "Rebuild Vehicle (Working Turrets)"
+     ON now give a working, usable turret?
+     (Look in ViceHook.log for: `presets: spawned preset 0x... whole in ... frame(s)`)
+  4) With PS5 DualSense + JF PC Native Controls (native_input.dll), does browsing the
+     Kerosene menu now stop the phone and other game actions from triggering?
+     (Look in ViceHook.log for: `ui: menu_control_actions=1: disabling ... game control actions`)
+     Note: If any specific DualSense/native_input.dll action still slips through, either
+     add its INPUT_* hash to disableMenuControlActions() or inspect ViceHook.log to see if
+     native_input.dll is hooking/replaying an action outside PAD::DISABLE_CONTROL_ACTION.
+  5) Once the user confirms everything works, trigger workflow_dispatch with
+     publish_release=true (or update GitHub Release v0.15.0-scooter-bros) ONLY when asked.
+================================================================================
