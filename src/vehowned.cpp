@@ -522,10 +522,12 @@ void restoreOwned(const Vehicle& v, const OwnedCar& car, bool bindOwnership) {
         vmGarage::bindPersonalVehicle(v, car.saveKey, phoneSerial, &boundOwner, &boundSerial, &tracked);
         if (tracked) {
             util::notify(i18n::tr("%s delivered as your personal vehicle").c_str(), car.displayName.c_str());
-        } else if (boundOwner && activeLeadKey() && boundOwner != activeLeadKey()) {
-            if (const char* who = leadName(boundOwner)) {
-                util::notify(i18n::tr("Spawned %s (%s's personal vehicle)").c_str(), car.displayName.c_str(), who);
-            }
+        } else if (const char* who = boundOwner && activeLeadKey() && boundOwner != activeLeadKey()
+                                         ? leadName(boundOwner) : nullptr) {
+            util::notify(i18n::tr("Spawned %s (%s's personal vehicle)").c_str(), car.displayName.c_str(), who);
+        } else if (game::exists(v)) {
+            util::notify(i18n::tr("Spawned %s, but couldn't confirm it as your personal vehicle").c_str(),
+                         car.displayName.c_str());
         }
 #else
         VEHICLE::SET_VEHICLE_HAS_BEEN_OWNED_BY_PLAYER(v, TRUE);
