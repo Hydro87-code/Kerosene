@@ -12,6 +12,10 @@
 //     garage entry (serial decorator 0x45EEBD7D, personal-vehicle decorator 0x05C88851, owned/not-stolen flags,
 //     character personal-vehicle world blip group, and Story VM vehicle-manager tracking kVehicles:0x3A1A82) so
 //     the game recognizes it as your real owned car without creating duplicate garage records.
+//   - Like the app, one owned car per character is out: once the new one is there, the previous one goes (found by the
+//     serial the story's vehicle manager tracked, or because this menu delivered it). A car somebody sits in goes when
+//     it's empty. The old one fades out and the new one fades in: Kerosene's own effect, not the game's (the app's own
+//     delivery animation isn't identified in this build).
 //   - Right-arrow applies that owned car's exact look/mods to the vehicle you're currently sitting in (same model).
 //   - "Copy to Saved Vehicles..." copies any owned Scooter Bros vehicle into a Kerosene Saved Vehicles slot.
 #include "kerosene.h"
@@ -59,6 +63,28 @@ bool g_spawnInside = false;
 std::unordered_map<uint32_t, uint64_t> g_phoneModels;
 std::unordered_map<uint32_t, uint32_t> g_phoneSerials;
 
+// The car this menu last delivered for each character (by owner key).
+struct Delivered {
+    Vehicle v;
+    uint64_t model = 0;
+    uint32_t serial = 0;
+};
+std::unordered_map<uint32_t, Delivered> g_delivered;
+
+// Cars on their way out (from `start` < 0 until nobody sits in them, then a fade), and the new one's fade in. tick() runs them.
+constexpr double kFade = 0.7;
+constexpr double kRevealAnyway = 8.0;  // a new car never stays invisible, whatever happened to its delivery
+struct Leaving {
+    Vehicle v;
+    double start = -1;
+};
+struct Arriving {
+    Vehicle v;
+    double start = 0;
+};
+std::vector<Leaving> g_leaving;
+std::vector<Arriving> g_arriving;
+
 // Simulator / test injection (used by tests/sim/sim.cpp on Linux).
 bool g_simActive = false;
 scooter::ScanStatus g_simStatus = scooter::ScanStatus::Empty;
@@ -84,6 +110,63 @@ const char* leadName(uint32_t key) {
     if (key == kJason) return "Jason";
     if (key == kLucia) return "Lucia";
     return nullptr;
+}
+
+uint32_t serialOn(const Vehicle& v) {
+    if (!DECORATOR::DECOR_EXIST_ON(v, kSerialDecor)) return 0;
+    const uint32_t s = uint32_t(DECORATOR::DECOR_GET_INT(v, kSerialDecor));
+    return scooter::realSerial(s) ? s : 0;
+}
+
+bool missionCar(const Vehicle& v) { return ENTITY::GET_ENTITY_POPULATION_TYPE(v) == 7; }  // ePopulationType: mission (world.cpp)
+
+bool occupied(const Vehicle& v) {
+    if (game::vehicle() == v) return true;
+    for (int seat = -1; seat < 8; ++seat)
+        if (game::exists(VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, seat))) return true;
+    return false;
+}
+
+// Puts the lead's previous owned car on its way out, now that `fresh` is there, and remembers `fresh` as the one out.
+void replacePrevious(const Vehicle& fresh, const scooter::Order& order, const std::vector<scooter::GarageBinding>& garages) {
+    if (!game::exists(fresh)) return;
+    Delivered before;
+    if (const auto it = g_delivered.find(order.lead); order.lead && it != g_delivered.end()) {
+        const Delivered& d = it->second;
+        // Still that car: its serial, or its model when it never had one.
+        if (game::exists(d.v) && (d.serial ? serialOn(d.v) == d.serial : game::modelOf(d.v) == d.model)) before = d;
+    }
+
+    std::vector<Vehicle> look = game::nearbyVehicles(300.f, 128);
+    look.push_back(game::vehicle());
+    look.push_back(PLAYER::GET_PLAYERS_LAST_VEHICLE());
+    look.push_back(before.v);
+    int going = 0, waiting = 0;
+    for (const Vehicle& v : look) {
+        if (!v.valid() || !game::exists(v)) continue;
+        scooter::OutCar car;
+        car.serial = serialOn(v);
+        car.delivered = before.v.valid() && v == before.v;
+        car.isNew = v == fresh;
+        car.mission = missionCar(v);
+        if (!scooter::replacedByOrder(order, car, garages)) continue;
+        if (std::any_of(g_leaving.begin(), g_leaving.end(), [&](const Leaving& l) { return l.v == v; })) continue;
+        g_leaving.push_back({v, -1});
+        ++going;
+        waiting += occupied(v) ? 1 : 0;
+    }
+    if (order.owner) g_delivered[order.owner] = {fresh, game::modelOf(fresh), order.serial};
+    util::log("owned vehicles: previous car: tracked=%08X delivered=%08X, %d going (%d once empty)",
+              order.trackedBefore, before.serial, going, waiting);
+}
+
+void hideArriving(const Vehicle& v) {
+    ENTITY::SET_ENTITY_ALPHA(v, 0, FALSE);
+    g_arriving.push_back({v, util::now() + kRevealAnyway});
+}
+void revealArriving(const Vehicle& v) {
+    for (Arriving& a : g_arriving)
+        if (a.v == v) a.start = std::min(a.start, util::now());
 }
 
 #ifdef _WIN32
@@ -211,7 +294,9 @@ std::vector<scooter::GarageBinding> readAllGarages() {
 // identically to a car summoned through the Scooter Bros app (map blip, trunk, tracking, recovery).
 // Never calls kVehicles:0x3B079C (grant), so existing garage slots are never duplicated or overwritten.
 bool bindPersonalVehicle(const Vehicle& v, uint32_t saveKey, uint32_t phoneSerial,
-                         uint32_t* outOwner, uint32_t* outSerial, bool* outTracked) {
+                         uint32_t* outOwner, uint32_t* outSerial, bool* outTracked,
+                         uint32_t* outTrackedBefore, std::vector<scooter::GarageBinding>* outGarages) {
+    if (outTrackedBefore) *outTrackedBefore = 0;
     if (outOwner) *outOwner = 0;
     if (outSerial) *outSerial = 0;
     if (outTracked) *outTracked = false;
@@ -219,6 +304,7 @@ bool bindPersonalVehicle(const Vehicle& v, uint32_t saveKey, uint32_t phoneSeria
 
     const uint32_t lead = activeLeadKey();
     const std::vector<scooter::GarageBinding> all = readAllGarages();
+    if (outGarages) *outGarages = all;
     const scooter::GarageBinding* match = scooter::matchGarageBinding(saveKey, phoneSerial, lead, all);
 
     const uint32_t serial = match ? match->serial : phoneSerial;
@@ -276,6 +362,7 @@ bool bindPersonalVehicle(const Vehicle& v, uint32_t saveKey, uint32_t phoneSeria
                 uint32_t prevTracked = 0;
                 if (s.call(kVehicles, 0x2373F9u, {mgr, lead}, &prevRaw, 1) && uint32_t(prevRaw) != UINT32_MAX) {
                     prevTracked = uint32_t(prevRaw);
+                    if (outTrackedBefore) *outTrackedBefore = prevTracked;
                 }
                 s.script = storyVm::current();
                 const uintptr_t mgrNow = s.script.shared ? s.managerFor(lead) : 0;
@@ -441,6 +528,7 @@ void ensureFresh() {
 // and when `bindOwnership` is true, registers `v` as the player's live tracked Scooter Bros car.
 void restoreOwned(const Vehicle& v, const OwnedCar& car, bool bindOwnership) {
     if (!game::exists(v)) return;
+    if (bindOwnership) hideArriving(v);  // it fades in once it's whole
     for (int i = 0; i < 3 && game::exists(v); ++i) WAIT(0);
     if (!game::exists(v)) return;
 
@@ -510,6 +598,8 @@ void restoreOwned(const Vehicle& v, const OwnedCar& car, bool bindOwnership) {
     // 4. Bind real Scooter Bros ownership (personal-vehicle serial, blip, and Story VM vehicle manager)
     //    so GTA VI treats the delivered car as your actual owned personal vehicle.
     if (bindOwnership && game::exists(v)) {
+        scooter::Order order;
+        std::vector<scooter::GarageBinding> garages;
 #if defined(_WIN32) && defined(_MSC_VER)
         uint32_t phoneSerial = car.garage.serial;
         if (!phoneSerial) {
@@ -519,7 +609,10 @@ void restoreOwned(const Vehicle& v, const OwnedCar& car, bool bindOwnership) {
         }
         uint32_t boundOwner = 0, boundSerial = 0;
         bool tracked = false;
-        vmGarage::bindPersonalVehicle(v, car.saveKey, phoneSerial, &boundOwner, &boundSerial, &tracked);
+        vmGarage::bindPersonalVehicle(v, car.saveKey, phoneSerial, &boundOwner, &boundSerial, &tracked,
+                                      &order.trackedBefore, &garages);
+        order.serial = boundSerial;
+        order.owner = boundOwner;
         if (tracked) {
             util::notify(i18n::tr("%s delivered as your personal vehicle").c_str(), car.displayName.c_str());
         } else if (const char* who = boundOwner && activeLeadKey() && boundOwner != activeLeadKey()
@@ -532,7 +625,12 @@ void restoreOwned(const Vehicle& v, const OwnedCar& car, bool bindOwnership) {
 #else
         VEHICLE::SET_VEHICLE_HAS_BEEN_OWNED_BY_PLAYER(v, TRUE);
         VEHICLE::SET_VEHICLE_IS_STOLEN(v, FALSE);
+        order.owner = activeLeadKey();
 #endif
+        // 5. The previous owned car goes, as with the app, and the new one shows itself.
+        order.lead = activeLeadKey();
+        replacePrevious(v, order, garages);
+        revealArriving(v);
     }
 
     util::log("owned vehicles: %s restored (saveKey %08X, kit %08X -> %08X, %zu slot ops, %d loose parts, bind=%d)",
@@ -697,6 +795,43 @@ void notePhoneCar(uint32_t saveKey, uint64_t modelKey, uint32_t serial) {
     if (saveKey && saveKey != UINT32_MAX) {
         if (modelKey && modelKey != UINT64_MAX) g_phoneModels[saveKey] = modelKey;
         if (serial && serial != UINT32_MAX) g_phoneSerials[saveKey] = serial;
+    }
+}
+
+// UI fiber, every frame (vehicles::tick): the previous owned car fades out and goes, the new one fades in.
+void tick(double now) {
+    for (size_t i = 0; i < g_arriving.size();) {
+        const Arriving a = g_arriving[i];
+        bool done = !game::exists(a.v);
+        if (!done && now >= a.start) {
+            done = now >= a.start + kFade;
+            if (done) ENTITY::RESET_ENTITY_ALPHA(a.v);
+            else ENTITY::SET_ENTITY_ALPHA(a.v, scooter::fadeAlpha(now - a.start, kFade, true), FALSE);
+        }
+        if (done) g_arriving.erase(g_arriving.begin() + long(i));
+        else ++i;
+    }
+    for (size_t i = 0; i < g_leaving.size();) {
+        Leaving& l = g_leaving[i];
+        bool done = !game::exists(l.v);
+        if (!done && (occupied(l.v) || missionCar(l.v))) {  // never from under anyone, nor from a mission
+            if (l.start >= 0) ENTITY::RESET_ENTITY_ALPHA(l.v);
+            l.start = -1;
+        } else if (!done) {
+            if (l.start < 0) l.start = now;
+            if (now < l.start + kFade) {
+                ENTITY::SET_ENTITY_ALPHA(l.v, scooter::fadeAlpha(now - l.start, kFade, false), FALSE);
+            } else {
+                Vehicle gone = l.v;
+                if (!game::deleteEntity(gone)) {
+                    ENTITY::RESET_ENTITY_ALPHA(l.v);
+                    util::log("owned vehicles: the previous car couldn't be removed");
+                }
+                done = true;
+            }
+        }
+        if (done) g_leaving.erase(g_leaving.begin() + long(i));
+        else ++i;
     }
 }
 

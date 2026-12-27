@@ -17,6 +17,8 @@
 
 #include <map>
 
+namespace vowned { void tick(double now); }  // vehowned.cpp: the previous owned car goes, the new one fades in
+
 namespace vehicles {
 namespace {
 // ---- spawner state ----
@@ -1756,6 +1758,7 @@ int buildOptions() {
 }
 
 void tick(double now) {
+    vowned::tick(now);
     vtrackers::tick(now);
     vnokey::tick(now);
     vfuel::tick(now);
