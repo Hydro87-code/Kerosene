@@ -320,6 +320,7 @@ int wheelsMenu();  // Vehicle > Wheels & Tires
 void tick(double now);
 std::string slotName(uint32_t slot);
 std::string partName(uint32_t item);
+bool lookSlot(uint32_t slot);  // Paint & Wraps: paints, liveries, stickers, signs
 struct Kit { uint32_t kit = 0; std::string name; std::vector<uint32_t> presets; };
 const std::vector<Kit>& kitsOf(const std::string& model);  // a model's mod kits (its own first) and their presets
 std::vector<uint32_t> knownSlots();                        // every slot vehicle_parts.txt names

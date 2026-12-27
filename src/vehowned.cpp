@@ -15,7 +15,8 @@
 //   - Like the app, one owned car per character is out: once the new one is there, the previous one goes (found by the
 //     serial the story's vehicle manager tracked, or because this menu delivered it). A car somebody sits in goes when
 //     it's empty. The old one fades out and the new one fades in: Kerosene's own effect, not the game's (the app's own
-//     delivery animation isn't identified in this build).
+//     delivery script isn't identified in this build). With Spawn Inside off a Scooter Bros employee drives the car up and
+//     leaves on a scooter (Courier).
 //   - Right-arrow applies that owned car's exact look/mods to the vehicle you're currently sitting in (same model).
 //   - "Copy to Saved Vehicles..." copies any owned Scooter Bros vehicle into a Kerosene Saved Vehicles slot.
 #include "kerosene.h"
@@ -24,6 +25,8 @@
 #include "story_vm.h"
 
 #include <algorithm>
+#include <cmath>
+#include <memory>
 #include <unordered_map>
 
 namespace vowned {
@@ -77,12 +80,26 @@ constexpr double kRevealAnyway = 8.0;  // a new car never stays invisible, whate
 struct Leaving {
     Vehicle v;
     double start = -1;
+    double giveUp = 0;  // the delete is tried again until then
 };
 struct Arriving {
     Vehicle v;
     double start = 0;
 };
+// The app's delivery, as Kerosene plays it with Spawn Inside off: a Scooter Bros employee drives the car up from a road
+// nearby, gets out and leaves on a scooter. The app's own script isn't identified, so this is made from the game's own
+// models and tasks. Whatever goes wrong, the car ends up on the spot next to you.
+struct Courier {
+    enum Step { Waiting, Starting, Driving, GettingOut, Mounting, Riding } step = Waiting;
+    Vehicle car, scooter;
+    Ped ped;
+    Vector3 spot{};        // where the spawner put the car, next to you
+    float heading = 0;
+    double until = 0;      // when this step ends, whatever happened
+    std::string name;
+};
 std::vector<Leaving> g_leaving;
+std::vector<std::shared_ptr<Courier>> g_couriers;
 std::vector<Arriving> g_arriving;
 
 // Simulator / test injection (used by tests/sim/sim.cpp on Linux).
@@ -118,7 +135,9 @@ uint32_t serialOn(const Vehicle& v) {
     return scooter::realSerial(s) ? s : 0;
 }
 
-bool missionCar(const Vehicle& v) { return ENTITY::GET_ENTITY_POPULATION_TYPE(v) == 7; }  // ePopulationType: mission (world.cpp)
+// A story mission's (ePopulationType 7, world.cpp). What Kerosene made counts as script-made too, so a car this menu
+// delivered reads 7 as well: it's never a mission's.
+bool missionCar(const Vehicle& v) { return ENTITY::GET_ENTITY_POPULATION_TYPE(v) == 7 && !game::spawnedByKerosene(v); }
 
 bool occupied(const Vehicle& v) {
     if (game::vehicle() == v) return true;
@@ -137,7 +156,7 @@ void replacePrevious(const Vehicle& fresh, const scooter::Order& order, const st
         if (game::exists(d.v) && (d.serial ? serialOn(d.v) == d.serial : game::modelOf(d.v) == d.model)) before = d;
     }
 
-    std::vector<Vehicle> look = game::nearbyVehicles(300.f, 128);
+    std::vector<Vehicle> look = game::nearbyVehicles(3000.f, 512);
     look.push_back(game::vehicle());
     look.push_back(PLAYER::GET_PLAYERS_LAST_VEHICLE());
     look.push_back(before.v);
@@ -149,7 +168,11 @@ void replacePrevious(const Vehicle& fresh, const scooter::Order& order, const st
         car.delivered = before.v.valid() && v == before.v;
         car.isNew = v == fresh;
         car.mission = missionCar(v);
-        if (!scooter::replacedByOrder(order, car, garages)) continue;
+        const bool goes = scooter::replacedByOrder(order, car, garages);
+        if (!car.isNew && (car.serial || car.delivered))
+            util::log("owned vehicles: also out: serial=%08X delivered=%d population=%d mission=%d: %s", car.serial,
+                      car.delivered ? 1 : 0, int(ENTITY::GET_ENTITY_POPULATION_TYPE(v)), car.mission ? 1 : 0, goes ? "goes" : "stays");
+        if (!goes) continue;
         if (std::any_of(g_leaving.begin(), g_leaving.end(), [&](const Leaving& l) { return l.v == v; })) continue;
         g_leaving.push_back({v, -1});
         ++going;
@@ -167,6 +190,87 @@ void hideArriving(const Vehicle& v) {
 void revealArriving(const Vehicle& v) {
     for (Arriving& a : g_arriving)
         if (a.v == v) a.start = std::min(a.start, util::now());
+}
+
+const models::Model* modelNamed(models::Kind kind, const char* name) {
+    for (const models::Model& m : models::list(kind))
+        if (m.name == name && m.setup.empty()) return &m;
+    return nullptr;
+}
+
+float flat(const Vector3& a, const Vector3& b) { return std::hypot(a.x - b.x, a.y - b.y); }
+
+// A road point 35 to 95 m from you, on your level: the farthest one found, facing the way that road runs.
+bool courierStart(const Vector3& at, Vector3* pos, float* heading) {
+    if (!game::nativeOk(0x34DBCCABDC3002B3ull)) return false;  // GET_CLOSEST_VEHICLE_NODE_WITH_HEADING
+    float best = 0;
+    for (float reach : {80.f, 55.f})
+        for (int k = 0; k < 8; ++k) {
+            alignas(16) float p[8] = {};
+            alignas(16) float h[4] = {};
+            const Vector3 probe = game::vec(at.x + reach * std::cos(k * 0.785398f), at.y + reach * std::sin(k * 0.785398f), at.z);
+            if (!PATHFIND::GET_CLOSEST_VEHICLE_NODE_WITH_HEADING(probe, reinterpret_cast<Any>(p), reinterpret_cast<Any>(h), 1, 3.0f, FALSE))
+                continue;
+            if (!std::isfinite(p[0]) || !std::isfinite(p[1]) || !std::isfinite(p[2]) || !std::isfinite(h[0])) continue;
+            const Vector3 node = game::vec(p[0], p[1], p[2]);
+            const float d = flat(node, at);
+            if (d < 35.f || d > 95.f || std::fabs(node.z - at.z) > 8.f || d <= best) continue;
+            bool blocked = false;
+            for (const Vehicle& o : game::nearbyVehicles(110.f, 64)) blocked = blocked || game::dist(game::coords(o), node) < 6.f;
+            if (blocked) continue;
+            best = d;
+            *pos = node;
+            *heading = std::fabs(h[0]) > 6.3f ? h[0] * 0.0174533f : h[0];  // degrees, as in GTA V
+        }
+    return best > 0;
+}
+
+void placeCar(const Vehicle& v, const Vector3& at, float heading) {
+    game::teleport(v, game::vec(at.x, at.y, at.z + 0.6f));
+    ENTITY::SET_ENTITY_HEADING(v, heading);
+    VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY(v, FALSE, 0, FALSE);
+}
+
+// Worker fiber: the courier at the wheel of the car, on a road nearby. False: nothing was moved.
+bool startCourier(Courier& c) {
+    const models::Model* who = modelNamed(models::PEDS, "s_m_x_aa_scooterbros_00");
+    const Vector3 at = game::coords(game::me());
+    Vector3 from{};
+    float heading = 0;
+    if (!who || !courierStart(at, &from, &heading) || !game::loadModel(who->key, 4000)) return false;
+    const bool made = game::createHelperPed(who->key, game::vec(from.x, from.y, from.z + 1.0f), heading, &c.ped);
+    game::releaseModel(who->key);
+    if (!made || !game::exists(c.ped)) return false;
+    if (!game::exists(c.car) || game::vehicle() == c.car) return false;
+    ENTITY::SET_ENTITY_AS_MISSION_ENTITY(c.ped, TRUE, TRUE);
+    PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(c.ped, TRUE);
+    PED::SET_PED_KEEP_TASK(c.ped, TRUE);
+    placeCar(c.car, from, heading);
+    PED::SET_PED_INTO_VEHICLE(c.ped, c.car, -1);
+    for (int i = 0; i < 20 && VEHICLE::GET_PED_IN_VEHICLE_SEAT(c.car, -1) != c.ped; ++i) WAIT(0);
+    if (VEHICLE::GET_PED_IN_VEHICLE_SEAT(c.car, -1) != c.ped) {
+        placeCar(c.car, c.spot, c.heading);
+        return false;
+    }
+    VEHICLE::SET_VEHICLE_ENGINE_ON(c.car, TRUE, TRUE, FALSE);
+    TASK::TASK_VEHICLE_DRIVE_TO_COORD(c.ped, c.car, c.spot, 13.f, 1, 0, 786468, 4.f, -1.f);  // autodrive.cpp's Fast (avoids traffic)
+    util::log("owned vehicles: courier: bringing %s from %.0f m", c.name.c_str(), flat(from, at));
+    return true;
+}
+
+// Worker fiber: the scooter next to the courier, and off they go.
+bool startScooter(Courier& c) {
+    const models::Model* ride = modelNamed(models::VEHICLES, "mobilityscooter");
+    if (!ride || !game::exists(c.ped) || ENTITY::IS_ENTITY_DEAD(c.ped) || !game::loadModel(ride->key, 4000)) return false;
+    const float h = game::heading(c.ped);
+    const bool made = game::createVehicle(ride->key, game::offset(c.ped, 0.f, 1.8f, 0.2f), h, &c.scooter);
+    game::releaseModel(ride->key);
+    if (!made || !game::exists(c.scooter) || !game::exists(c.ped)) return false;
+    vnokey::unlock(c.scooter);
+    PED::SET_PED_INTO_VEHICLE(c.ped, c.scooter, -1);
+    VEHICLE::SET_VEHICLE_ENGINE_ON(c.scooter, TRUE, TRUE, FALSE);
+    TASK::TASK_VEHICLE_DRIVE_WANDER(c.ped, c.scooter, 9.f, Hash(786468), FALSE);
+    return true;
 }
 
 #ifdef _WIN32
@@ -629,8 +733,22 @@ void restoreOwned(const Vehicle& v, const OwnedCar& car, bool bindOwnership) {
 #endif
         // 5. The previous owned car goes, as with the app, and the new one shows itself.
         order.lead = activeLeadKey();
-        replacePrevious(v, order, garages);
-        revealArriving(v);
+        static std::vector<scooter::GarageBinding> s_garages;  // the last ones read, for an order whose read fails
+        if (!garages.empty()) s_garages = garages;
+        replacePrevious(v, order, s_garages);
+        if (g_spawnInside || game::exists(game::vehicle())) {
+            revealArriving(v);  // you get in, or you're driving: no courier
+        } else {
+            auto c = std::make_shared<Courier>();
+            c->car = v;
+            c->spot = game::coords(v);
+            c->heading = game::heading(v);
+            c->name = car.displayName;
+            c->until = util::now() + 1.5;  // the spawner watches a new car's first second and would put it back
+            g_couriers.push_back(c);
+            for (Arriving& a : g_arriving)
+                if (a.v == v) a.start = util::now() + 20.0;  // the courier shows it
+        }
     }
 
     util::log("owned vehicles: %s restored (saveKey %08X, kit %08X -> %08X, %zu slot ops, %d loose parts, bind=%d)",
@@ -711,7 +829,7 @@ void buildPage(ui::Menu& m) {
     scanNow(true, true);
 
     m.toggle("Spawn Inside", &g_spawnInside,
-             "Puts you in the driver's seat as soon as your owned vehicle spawns. Off: it appears beside you like a Scooter Bros delivery.")
+             "Puts you in the driver's seat as soon as your owned vehicle spawns. Off: a Scooter Bros courier drives it up to you and leaves on a scooter.")
         .saveAs("Owned Spawn Inside");
 
     m.action("Refresh List",
@@ -798,8 +916,72 @@ void notePhoneCar(uint32_t saveKey, uint64_t modelKey, uint32_t serial) {
     }
 }
 
+// UI fiber: a delivery's steps. The worker makes what has to be waited for.
+void tickCourier(const std::shared_ptr<Courier>& c, double now, bool* done) {
+    const auto to = [&](Courier::Step s, double seconds) { c->step = s; c->until = now + seconds; };
+    const auto leave = [&] {
+        if (game::exists(c->ped)) TASK::TASK_LEAVE_ANY_VEHICLE(c->ped, 0, 0);
+        to(Courier::GettingOut, 6.0);
+    };
+    switch (c->step) {
+        case Courier::Waiting:
+            if (now < c->until) return;
+            to(Courier::Starting, 30.0);
+            if (!jobs::post("Scooter Bros delivery", [c] {
+                    const bool ok = startCourier(*c);
+                    if (!ok) util::log("owned vehicles: courier: no road, driver or room here: the car is next to you");
+                    revealArriving(c->car);
+                    c->step = ok ? Courier::Driving : Courier::Riding;
+                    c->until = util::now() + (ok ? 28.0 : 0.0);
+                })) {
+                revealArriving(c->car);
+                *done = true;
+            }
+            return;
+        case Courier::Starting:
+        case Courier::Mounting:
+            return;  // the worker moves it on
+        case Courier::Driving: {
+            if (!game::exists(c->car)) return to(Courier::Riding, 0);
+            const Vector3 at = game::coords(c->car);
+            const bool here = std::min(flat(at, c->spot), flat(at, game::coords(game::me()))) < 8.f;
+            const bool lost = now >= c->until || !game::exists(c->ped) || ENTITY::IS_ENTITY_DEAD(c->ped) ||
+                              VEHICLE::GET_PED_IN_VEHICLE_SEAT(c->car, -1) != c->ped;
+            if (!here && !lost) return;
+            if (!here && game::vehicle() != c->car) placeCar(c->car, c->spot, c->heading);
+            if (game::vehicle() != c->car) VEHICLE::SET_VEHICLE_FORWARD_SPEED(c->car, 0.f, FALSE);
+            util::log("owned vehicles: courier: %s", here ? "arrived" : "didn't get through: the car is put next to you");
+            return leave();
+        }
+        case Courier::GettingOut:
+            if (now < c->until && game::exists(c->ped) && PED::IS_PED_IN_ANY_VEHICLE(c->ped, FALSE, FALSE, FALSE)) return;
+            to(Courier::Mounting, 0);
+            if (!jobs::post("Scooter Bros delivery", [c] {
+                    const bool ok = startScooter(*c);
+                    if (!ok) util::log("owned vehicles: courier: no scooter: they just go");
+                    c->step = Courier::Riding;
+                    c->until = util::now() + (ok ? 25.0 : 1.0);
+                }))
+                to(Courier::Riding, 1.0);
+            return;
+        case Courier::Riding:
+            if (now < c->until && game::exists(c->ped) && flat(game::coords(c->ped), game::coords(game::me())) < 90.f) return;
+            if (game::exists(c->ped)) game::deleteEntity(c->ped);
+            if (game::exists(c->scooter) && game::vehicle() != c->scooter) game::deleteEntity(c->scooter);
+            *done = true;
+            return;
+    }
+}
+
 // UI fiber, every frame (vehicles::tick): the previous owned car fades out and goes, the new one fades in.
 void tick(double now) {
+    for (size_t i = 0; i < g_couriers.size();) {
+        const std::shared_ptr<Courier> c = g_couriers[i];
+        bool done = false;
+        tickCourier(c, now, &done);
+        if (done) g_couriers.erase(g_couriers.begin() + long(i));
+        else ++i;
+    }
     for (size_t i = 0; i < g_arriving.size();) {
         const Arriving a = g_arriving[i];
         bool done = !game::exists(a.v);
@@ -822,12 +1004,15 @@ void tick(double now) {
             if (now < l.start + kFade) {
                 ENTITY::SET_ENTITY_ALPHA(l.v, scooter::fadeAlpha(now - l.start, kFade, false), FALSE);
             } else {
+                // A car another script owns can shrug off a delete for some frames: try until it's gone.
+                if (!l.giveUp) l.giveUp = now + 5.0;
                 Vehicle gone = l.v;
-                if (!game::deleteEntity(gone)) {
+                done = game::deleteEntity(gone);
+                if (!done && now >= l.giveUp) {
                     ENTITY::RESET_ENTITY_ALPHA(l.v);
                     util::log("owned vehicles: the previous car couldn't be removed");
+                    done = true;
                 }
-                done = true;
             }
         }
         if (done) g_leaving.erase(g_leaving.begin() + long(i));

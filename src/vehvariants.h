@@ -199,7 +199,7 @@ inline Catalog collect(const std::string& modelTitle,
 enum class Origin {
     Factory,  // on the part list of one of the model's presets: some version of it leaves the factory (or spawns) with it
     Shop,     // the model's kits accept it, but no preset wears it
-    Unsure,   // the presets' part lists couldn't all be read and nothing else tells: shown in both lists, marked
+    Unsure,   // the presets' part lists couldn't all be read and nothing else tells: listed with the shop ones, marked
 };
 
 // A name tools/re/gen_vehicle_data.py made from a table and a number ("Livery 37"), for an item the game's catalog has no
@@ -242,7 +242,7 @@ enum OriginFilter { kShowFactory = 0, kShowShop = 1, kShowAll = 2 };
 
 // The fitted item always shows, so there's no list on which the car seems to wear nothing.
 inline bool originShown(int filter, Origin o, bool fitted) {
-    if (fitted || o == Origin::Unsure || (filter != kShowFactory && filter != kShowShop)) return true;
+    if (fitted || (filter != kShowFactory && filter != kShowShop)) return true;
     return (o == Origin::Factory) == (filter == kShowFactory);
 }
 

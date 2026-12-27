@@ -16,6 +16,7 @@
 #include "vhx.h"
 
 #include <map>
+#include <set>
 
 namespace vowned { void tick(double now); }  // vehowned.cpp: the previous owned car goes, the new one fades in
 
@@ -1203,6 +1204,71 @@ void cycleAllVariants(int dir) {
     applyVariantPreset(v, cat.entries[size_t(nextIdx)], nextIdx, int(cat.entries.size()));
 }
 
+// Factory Looks: a factory version's paint, livery, stickers and signs, on the vehicle you're in. A look like the APC's
+// NOOSE one is no single livery: it's several paints and a second livery layer that only its preset puts together. What a
+// preset wears is read off a vehicle the game builds from it, out of sight for a moment, once per preset.
+std::unordered_map<uint32_t, std::vector<uint32_t>> g_lookItems;
+
+bool readLook(const Vehicle& v, uint32_t preset) {  // worker fiber
+    if (g_lookItems.count(preset)) return true;
+    const Vector3 at = game::coords(v);
+    Vehicle temp;
+    if (!vpresets::spawnFromPreset(preset, game::modelOf(v), game::vec(at.x, at.y, at.z + 18.f), game::heading(v), v, &temp))
+        return false;
+    ENTITY::SET_ENTITY_VISIBLE(temp, FALSE);
+    ENTITY::SET_ENTITY_COLLISION(temp, FALSE, FALSE, FALSE);
+    ENTITY::FREEZE_ENTITY_POSITION(temp, TRUE);
+    std::vector<uint32_t> items;
+    int same = 0;
+    for (int f = 0; f < 90 && same < 10 && game::exists(temp); ++f) {  // until its list stops growing
+        WAIT(0);
+        vmods::Info in;
+        std::vector<vmods::Part> parts;
+        if (!vmods::inspect(Entity(temp), &in) || !vmods::parts(in, &parts) || parts.empty()) continue;
+        same = parts.size() == items.size() ? same + 1 : 0;
+        items.clear();
+        for (const vmods::Part& p : parts) items.push_back(p.hash);
+    }
+    cleanupReplacedVehicle(temp);
+    if (items.empty()) return false;
+    g_lookItems[preset] = std::move(items);
+    return true;
+}
+
+void applyLook(const Vehicle& v, const vvariants::Entry& e) {
+    jobs::post("Applying a factory look", [v, e] {
+        if (!game::exists(v)) return;
+        if (!readLook(v, e.preset)) {
+            util::log("variants: look of preset 0x%08X couldn't be read", e.preset);
+            return util::notify(i18n::tr("Couldn't read the look of %s").c_str(), e.label.c_str());
+        }
+        if (!game::exists(v)) return;
+        std::vector<std::pair<uint32_t, uint32_t>> want;  // slot, item; the preset's own order
+        std::set<uint32_t> slots;
+        for (uint32_t item : g_lookItems[e.preset]) {
+            const uint32_t slot = vshop::slotOf(item);
+            if (slot && vshop::lookSlot(slot) && slots.insert(slot).second) want.push_back({slot, item});
+        }
+        if (want.empty()) return util::notify(i18n::tr("%s has no paint or livery of its own").c_str(), e.label.c_str());
+        std::string list;
+        for (const auto& w : want) list += util::fmt(" %s=%s(%08X)", vshop::slotName(w.first).c_str(), vshop::partName(w.second).c_str(), w.second);
+        util::log("variants: look of %s (preset 0x%08X):%s", e.label.c_str(), e.preset, list.c_str());
+        // Off first: what this look doesn't have. Then its own, twice: a factory paint can set the colours under it.
+        for (uint32_t slot : vshop::knownSlots())
+            if (vshop::lookSlot(slot) && !slots.count(slot) && vshop::readSlot(v, slot) > 0) vshop::fit(v, slot, 0, true);
+        for (int pass = 0; pass < 2; ++pass) {
+            for (const auto& w : want) vshop::fit(v, w.first, w.second, true);
+            for (int f = 0; f < 15 && game::exists(v); ++f) WAIT(0);
+            if (!game::exists(v)) return;
+        }
+        int on = 0;
+        for (const auto& w : want) on += vshop::readSlot(v, w.first) == int64_t(w.second) ? 1 : 0;
+        util::log("variants: look of %s: %d of %zu parts on", e.label.c_str(), on, want.size());
+        util::notify(i18n::tr("%s look: %d of %d parts on").c_str(), e.label.c_str(), on, int(want.size()));
+        ui::refresh();
+    });
+}
+
 int g_variantsMenu = -1;
 int g_variantLiveriesMenu = -1;
 int g_liveryShow = vvariants::kShowFactory;  // Liveries & Factory Paints > Show
@@ -1260,10 +1326,25 @@ int buildVariantLiveriesMenu() {
             }
             if (!s.rows.empty()) sections.push_back(std::move(s));
         }
+        int looks = 0;
+        if (g_liveryShow != vvariants::kShowShop && vpresets::canSpawnFromPreset()) {
+            const vvariants::Catalog cat = variantsFor(v);
+            for (const vvariants::Entry& e : cat.entries) {
+                m.action(util::fmt(i18n::tr("Look: %s").c_str(), e.label.c_str()),
+                         "The whole look this version leaves the factory with (paint, livery, stickers, signs), put on the vehicle "
+                         "you're in. Its body, turret and other parts stay.",
+                         [e] {
+                             const Vehicle cur = needVehicle();
+                             if (cur.valid()) applyLook(cur, e);
+                         })
+                    .val([] { return i18n::tr("Factory"); });
+                ++looks;
+            }
+        }
         if (unsure)
             m.info("Some Couldn't Be Sorted",
-                   "The game's factory lists for this vehicle couldn't all be read. Items marked Not Sure may be factory or "
-                   "shop ones, so they show in both lists.",
+                   "The game's factory lists for this vehicle couldn't all be read. Items marked Not Sure may be factory "
+                   "ones too.",
                    [unsure] { return util::fmt("%d", unsure); });
 
         for (const Section& s : sections) {
@@ -1295,7 +1376,9 @@ int buildVariantLiveriesMenu() {
                     .val([tag] { return *tag ? i18n::tr(tag) : std::string(); });
             }
         }
-        if (!found) {
+        if (looks) {
+            // the looks are the list
+        } else if (!found) {
             m.info("No Liveries Listed",
                    "This vehicle has no separate livery or factory paint items in its mod slots.");
         } else if (!shown) {

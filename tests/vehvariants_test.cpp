@@ -125,7 +125,7 @@ int main() {
         assert(originShown(kShowFactory, Origin::Factory, false) && !originShown(kShowFactory, Origin::Shop, false));
         assert(originShown(kShowShop, Origin::Shop, false) && !originShown(kShowShop, Origin::Factory, false));
         for (int filter : {int(kShowFactory), int(kShowShop), int(kShowAll), 7, -1}) {
-            assert(originShown(filter, Origin::Unsure, false));
+            assert(originShown(filter, Origin::Unsure, false) == (filter != kShowFactory));  // Factory: only what's certain
             assert(originShown(filter, Origin::Shop, true) && originShown(filter, Origin::Factory, true));
         }
         assert(originShown(kShowAll, Origin::Factory, false) && originShown(kShowAll, Origin::Shop, false));

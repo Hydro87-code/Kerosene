@@ -1197,6 +1197,12 @@ void tick(double now) {
     }
 }
 
+bool lookSlot(uint32_t slot) {
+    load();
+    const auto it = g_slotIndex.find(slot);
+    return it != g_slotIndex.end() && g_slots[it->second].group == "Paint & Wraps";
+}
+
 std::vector<ModelPart> partsForModelSlot(const Vehicle& v, uint32_t slot, bool* listKnown) {
     std::vector<ModelPart> out;
     *listKnown = false;

@@ -289,7 +289,10 @@ int main() {
         assert(replacedByOrder(o, car(0u, true), garage));      // delivered here, no serial
         assert(!replacedByOrder(o, car(0u), garage));           // traffic
         assert(!replacedByOrder(o, car(UINT32_MAX), garage));   // no decorator
-        assert(!replacedByOrder(o, car(0x40u), garage));        // another owned car that isn't the one out
+        assert(!replacedByOrder(o, car(0x40u), garage));        // a serial no garage has
+        const Order untracked{kJason, kJason, 0x20u, 0u};
+        assert(replacedByOrder(untracked, car(0x10u), garage)); // his, though the story didn't say which was out
+        assert(!replacedByOrder(untracked, car(0x10u), {}));
         assert(!replacedByOrder(o, car(0x30u), garage));        // Lucia's
         assert(!replacedByOrder(o, car(0x30u, true), garage));  // Lucia's, even if delivered here
         OutCar fresh = car(0x20u); fresh.isNew = true;

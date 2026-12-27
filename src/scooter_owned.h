@@ -381,8 +381,8 @@ struct OutCar {
     bool mission = false;     // a story mission's vehicle now
 };
 
-// True: this car is the lead's previous owned car (or another copy of the one just ordered), so it goes. Any other car
-// stays: no serial and not delivered here, another serial, the other character's, or a mission's.
+// True: this car is an owned car of the lead's that's still out (or another copy of the one just ordered), so it goes. Any
+// other car stays: no serial and not delivered here, a serial no garage of the lead's has, the other character's, or a mission's.
 inline bool replacedByOrder(const Order& o, const OutCar& car, const std::vector<GarageBinding>& garages) {
     if (car.isNew || car.mission) return false;
     if (realSerial(car.serial) && car.serial == o.serial) return true;
@@ -394,6 +394,7 @@ inline bool replacedByOrder(const Order& o, const OutCar& car, const std::vector
             (b.owner == o.lead ? leads : others) = true;
         }
         if (others && !leads) return false;
+        if (leads) return true;  // one owned car is out at a time, whichever way the last one was ordered
     }
     return car.delivered || (realSerial(car.serial) && car.serial == o.trackedBefore);
 }
