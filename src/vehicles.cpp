@@ -571,6 +571,33 @@ bool findSpot(const Footprint& fp, bool sideFirst, Spot* out, bool allowRoad = t
     return bestRank < 3;
 }
 
+// Vehicles the Variants page built whole from a preset. The game can ignore a delete of one: it has no script owner.
+std::vector<Vehicle> g_rebuilt;
+
+// Deletes a vehicle. A rebuilt one that won't go is taken out of the world's sight and left to the game to clear. True: it's
+// gone for you, and off the spawner's lists.
+bool discard(const Vehicle& v) {
+    Vehicle d = v;
+    if (game::deleteEntity(d)) {
+        g_rebuilt.erase(std::remove(g_rebuilt.begin(), g_rebuilt.end(), v), g_rebuilt.end());
+        return true;
+    }
+    const auto it = std::find(g_rebuilt.begin(), g_rebuilt.end(), v);
+    if (it == g_rebuilt.end() || game::vehicle() == v) return false;
+    g_rebuilt.erase(it);
+    ENTITY::SET_ENTITY_COLLISION(v, FALSE, FALSE, FALSE);
+    ENTITY::SET_ENTITY_VISIBLE(v, FALSE);
+    ENTITY::FREEZE_ENTITY_POSITION(v, FALSE);
+    const Vector3 at = game::coords(v);
+    game::teleport(v, game::vec(at.x, at.y, at.z - 250.0f));
+    Entity ref = v;
+    ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&ref));
+    g_spawned.erase(std::remove(g_spawned.begin(), g_spawned.end(), v), g_spawned.end());
+    if (g_last == v) g_last = Vehicle{};
+    util::log("vehicles: a rebuilt variant ignored the delete: moved away and released");
+    return true;
+}
+
 // Deletes vehicles this spawner made, never one you sit in (that one is returned, with any that wouldn't go).
 std::vector<Vehicle> removeNow(const std::vector<Vehicle>& which) {
     std::vector<Vehicle> left, tried;
@@ -586,8 +613,7 @@ std::vector<Vehicle> removeNow(const std::vector<Vehicle>& which) {
     WAIT(0);  // the physics world lets go of the deleted bodies before anything takes their place
     for (Vehicle v : tried) {
         if (!game::exists(v)) continue;
-        Vehicle d = v;  // once more, then it stays (and counts as an obstacle)
-        if (!game::deleteEntity(d)) left.push_back(v);
+        if (!discard(v)) left.push_back(v);  // once more, then it stays (and counts as an obstacle)
     }
     return left;
 }
@@ -730,6 +756,10 @@ void spawnNow(const Request& req) {
     if (inOld && game::exists(cur) && game::vehicle() != cur) {
         Vehicle d = cur;
         oldGone = game::deleteEntity(d);
+        if (!oldGone) {
+            WAIT(0);
+            oldGone = discard(cur);
+        }
         if (oldGone) g_spawned.erase(std::remove(g_spawned.begin(), g_spawned.end(), cur), g_spawned.end());
         removed += oldGone ? 1 : 0;
     }
@@ -792,7 +822,7 @@ void deleteVehicleJob(Vehicle v, std::string name) {
         bool gone = false;
         while (!gone && tries < 10) {
             ++tries;
-            gone = game::deleteEntity(v);
+            gone = tries < 3 ? game::deleteEntity(v) : discard(v);
             if (!gone) WAIT(100);
         }
         prune();
@@ -811,9 +841,9 @@ void deleteVehicleJob(Vehicle v, std::string name) {
 void deleteAllSpawned() {
     prune();
     int n = 0;
-    for (Vehicle v : g_spawned) {
+    for (const Vehicle& v : std::vector<Vehicle>(g_spawned)) {  // a copy: discard takes them off the list
         if (game::vehicle() == v) TASK::CLEAR_PED_TASKS_IMMEDIATELY(game::me(), FALSE, FALSE);
-        if (game::deleteEntity(v)) ++n;
+        if (discard(v)) ++n;
     }
     prune();
     if (!n) util::notify("Nothing to delete");
@@ -1104,7 +1134,6 @@ void applyVariantPreset(const Vehicle& v, const vvariants::Entry& entry, int idx
             const float head = game::heading(v);
             const float speed = ENTITY::GET_ENTITY_SPEED(v);
             const int seat = playerSeatIn(v);
-            const bool wasSpawned = ours(v);
 
             // Hold the old vehicle still and non-colliding so the rebuilt preset spawns cleanly on the same spot.
             ENTITY::FREEZE_ENTITY_POSITION(v, TRUE);
@@ -1122,10 +1151,12 @@ void applyVariantPreset(const Vehicle& v, const vvariants::Entry& entry, int idx
                 if (speed > 1.5f && game::vehicle() == fresh) {
                     VEHICLE::SET_VEHICLE_FORWARD_SPEED(fresh, speed, FALSE);
                 }
-                if (wasSpawned) {
-                    g_spawned.erase(std::remove(g_spawned.begin(), g_spawned.end(), v), g_spawned.end());
-                    g_spawned.push_back(fresh);
-                }
+                // Kerosene made the new one, whatever the old one was: Despawn Previous and the Spawn Limit count it.
+                g_spawned.erase(std::remove(g_spawned.begin(), g_spawned.end(), v), g_spawned.end());
+                g_spawned.push_back(fresh);
+                g_rebuilt.erase(std::remove_if(g_rebuilt.begin(), g_rebuilt.end(), [](const Vehicle& o) { return !game::exists(o); }),
+                                g_rebuilt.end());
+                g_rebuilt.push_back(fresh);
                 if (g_last == v) {
                     g_last = fresh;
                     g_lastName = entry.label;
