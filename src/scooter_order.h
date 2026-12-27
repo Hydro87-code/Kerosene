@@ -26,14 +26,16 @@ struct PhoneState {
     View app;                      // ScooterBros, when it's what's open
 };
 
+struct PhonePress {
+    Button button = Button::None;
+    int family = 0;
+};
+
 class PhoneOrder {
   public:
     enum class Step { Idle, Opening, Home, Launching, AskPlayer, List, Requesting, Ready, Failed };
     enum class Why { None, NoPhone, NoTile, Closed, NotListed, NoSelect, TimedOut };
-    struct Press {
-        Button button = Button::None;
-        int family = 0;
-    };
+    using Press = PhonePress;
     static constexpr double kHold = 0.10, kSettle = 0.30, kNoEffect = 0.80, kLaunch = 8.0, kOpen = 3.0;
     static constexpr double kPlayer = 45.0, kLimit = 90.0, kClosed = 1.5;
 
@@ -85,7 +87,11 @@ class PhoneOrder {
         }
         switch (step_) {
         case Step::Opening:
-            if (there) return to(Step::Home, now), settled_ = now + 0.7, Press{};  // it's still coming up
+            if (there) {
+                to(Step::Home, now);
+                settled_ = now + 0.7;  // it's still coming up
+                return Press();
+            }
             if (stuck_ == Button::OpenPhone) return ask(Why::NoPhone, now);
             return press(Button::OpenPhone, 0, s, now);
         case Step::Home: return home(s, now);
@@ -99,7 +105,7 @@ class PhoneOrder {
         case Step::List: return list(s, now);
         case Step::Requesting:
             if (s.app.page == View::Page::Service && s.app.car.saveKey == saveKey_) return ready(s);
-            return now - since_ > kLaunch ? fail(Why::NoSelect) : Press{};  // never a second press: this may be the next screen
+            return now - since_ > kLaunch ? fail(Why::NoSelect) : Press();  // never a second press: this may be the next screen
         default: return {};
         }
     }
@@ -121,11 +127,23 @@ class PhoneOrder {
         step_ = step, since_ = now, steps_ = 0, moved_ = stuck_ = Button::None;
         ways_.clear(), rows_.clear(), turned_ = 0, down_ = Button::Down;
     }
-    Press fail(Why w) { return step_ = Step::Failed, why_ = w, pressed_ = Button::None, Press{}; }
+    // (Plain statements here: MSVC gave an internal error on "return a, b, Press{};".)
+    Press fail(Why w) {
+        step_ = Step::Failed;
+        why_ = w;
+        pressed_ = Button::None;
+        return Press();
+    }
     // The player opens it, and we go on from there.
-    Press ask(Why w, double now) { return to(Step::AskPlayer, now), why_ = w, Press{}; }
+    Press ask(Why w, double now) {
+        to(Step::AskPlayer, now);
+        why_ = w;
+        return Press();
+    }
     Press ready(const PhoneState& s) {
-        return s.app.car.saveKey == saveKey_ ? (step_ = Step::Ready, Press{}) : fail(Why::NotListed);
+        if (s.app.car.saveKey != saveKey_) return fail(Why::NotListed);
+        step_ = Step::Ready;
+        return Press();
     }
     Press press(Button b, int family, const PhoneState& s, double now) {
         pressed_ = b, tried_ = family, pressedAt_ = now, before_ = lookOf(s), moved_ = stuck_ = Button::None;
@@ -136,9 +154,9 @@ class PhoneOrder {
     // The home screen is a grid whose width isn't known. Where each direction led from each tile is kept, and the way to the
     // app's tile, or to the nearest direction not tried yet, is worked out from that.
     Press home(const PhoneState& s, double now) {
-        if (!s.tile) return now - since_ > kOpen ? ask(Why::NoTile, now) : Press{};
+        if (!s.tile) return now - since_ > kOpen ? ask(Why::NoTile, now) : Press();
         if (!tile_ || std::find(s.home.begin(), s.home.end(), tile_) == s.home.end())
-            return now - since_ > 1.0 ? ask(Why::NoTile, now) : Press{};  // the home list can come a moment late
+            return now - since_ > 1.0 ? ask(Why::NoTile, now) : Press();  // the home list can come a moment late
         const Button moved = std::exchange(moved_, Button::None), stuck = std::exchange(stuck_, Button::None);
         if (isDirection(moved) && before_.tile) {
             ways_[before_.tile][at(moved)] = s.tile;
@@ -177,7 +195,7 @@ class PhoneOrder {
 
     Press list(const PhoneState& s, double now) {
         if (s.app.page == View::Page::Service) return ready(s);  // the player opened a car's own screen
-        if (!s.app.open()) return now - since_ > kLaunch ? fail(Why::Closed) : Press{};
+        if (!s.app.open()) return now - since_ > kLaunch ? fail(Why::Closed) : Press();
         if (s.app.car.saveKey == saveKey_) {
             if (!sure_) {  // as on the home screen: a step off the row and back tells which inputs are the phone's
                 if (stuck_ != Button::None && ++turned_ >= 2) return fail(Why::NoSelect);
