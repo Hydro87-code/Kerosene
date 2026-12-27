@@ -28,6 +28,12 @@ scooter_test=$(mktemp)
 trap 'rm -f -- "$scooter_test"' 0
 g++ -std=c++17 -O2 -Wall -Wextra -Werror ../scooter_focus_test.cpp -o "$scooter_test" && "$scooter_test"
 )
+# Owned Vehicles (Scooter Bros): record scanner, kit catalog lookup, torn-read checks, restore planner, and labels.
+(
+owned_test=$(mktemp)
+trap 'rm -f -- "$owned_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../scooter_owned_test.cpp -o "$owned_test" && "$owned_test"
+)
 # Mod Shop (0.14.2, #363, #146): Back to Stock's plan and part names without the game's text markup.
 (
 shop_test=$(mktemp)

@@ -334,7 +334,19 @@ std::vector<std::pair<uint32_t, std::string>> findParts(const std::string& text,
 namespace vsaved {
 int buildMenu();
 std::string usedText();  // "3 / 10"
+bool saveSnapshot(const std::string& name, const std::string& model, uint64_t key, uint32_t kit,
+                  const std::vector<std::pair<uint32_t, uint32_t>>& slots, const std::vector<uint32_t>& parts,
+                  int* outSlot);
 }  // namespace vsaved
+// Owned Vehicles (Scooter Bros) (vehowned.cpp): spawn your owned cars from the Scooter Bros app straight from the menu.
+namespace scooter { struct OwnedRecord; }
+namespace vowned {
+int buildMenu();
+std::string countText();  // "4" when owned vehicles are found
+void notePhoneCar(uint32_t saveKey, uint64_t modelKey);
+void setSimRecords(const std::vector<scooter::OwnedRecord>& records);
+void clearSimRecords();
+}  // namespace vowned
 // Vehicle presets (vehpresets.cpp, 0.9.2): a police / taxi / news car is the plain model with one of the game's
 // police (taxi, news) presets applied, which puts it on that kit with its parts and livery.
 namespace vpresets {

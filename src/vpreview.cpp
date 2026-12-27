@@ -562,6 +562,7 @@ void drawPhone(double now) {
     const bool up = !focus.bound() && PED::IS_PED_RUNNING_MOBILE_PHONE_TASK(game::me(), FALSE);
     const uint64_t key = focus.poll(storyArena(now), readStory, now, up);
     wake = now + ((up || focus.bound()) ? 0 : .055);
+    if (const scooter::Identity id = focus.identity(); id.valid()) vowned::notePhoneCar(id.saveKey, id.model);
     if (key != previous) {
         const auto* m = key ? models::find(models::VEHICLES, key) : nullptr;
         util::log("ScooterBros: %s", m ? m->name.c_str() : (key ? "unknown model" : "hidden"));
@@ -576,6 +577,7 @@ void drawPhone(double now) {
 bool* enabled() { return &ui::settings.pictures; }  // Settings > Appearance > Picture Previews (saved there)
 void init() {
     ui::cardFor("vehicle", fill);
+    ui::cardFor("owned_vehicle", fill);
     // 0.14.2 (#151): Model Changer's and the Ped Spawner's animals, Give Weapons, the unique variants (their gun's icon,
     // as the game has none of its own for them), the Item Spawner, the Spooner's props
     ui::cardFor("ped", [](const std::string& id, ui::Card* c) { return fillFrom(picture_keys::animals, id, 16, c, false); });

@@ -1167,6 +1167,9 @@ int buildSpawner() {
             .val([] { return game::exists(g_last) ? g_lastName : std::string(); })
             .action("Delete All Spawned", "Remove every vehicle this spawner made that's still in the world.", [] { deleteAllSpawned(); })
             .val([] { return g_spawned.empty() ? std::string() : util::fmt("%zu", g_spawned.size()); })
+            .link("Owned Vehicles (Scooter Bros)", vowned::buildMenu(),
+                  "Spawn any of your owned cars from the Scooter Bros app straight from the menu, with all their saved paint, wheels, and mods.")
+            .val([] { return vowned::countText(); })
             .link("Search All Vehicles", g_searchMenu, "Find any vehicle by name.")
 
             .action("Spawn by Model Name...",
@@ -1236,6 +1239,7 @@ int buildOptions() {
     const int shop = vshop::buildMenu();
     const int wheels = vshop::wheelsMenu();
     const int saved = vsaved::buildMenu();
+    const int owned = vowned::buildMenu();
     const int autoDrive = vautodrive::buildMenu();
     const int perfM = ui::create("Performance", "vehicle_performance");
     const int jumpM = ui::create("Vehicle Jump", "vehicle_jump");
@@ -1294,6 +1298,9 @@ int buildOptions() {
         .link("Wheels & Tires", wheels, "Rims, tires, wheel size, width, camber, ride height, tire grip and more; "
               "Bulletproof Tires.")
         .markNew("0.11.1")
+        .link("Owned Vehicles (Scooter Bros)", owned,
+              "Spawn any of your owned cars from the Scooter Bros app straight from the menu, with all their saved paint, wheels, and mods.")
+        .val([] { return vowned::countText(); })
         .link("Saved Vehicles", saved, "Save the vehicle you're in exactly as it is (paint, parts, wheels...) and "
               "spawn it again any time. 10 slots, up to 200.")
         .val([] { return vsaved::usedText(); })

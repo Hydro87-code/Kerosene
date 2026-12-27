@@ -5,6 +5,7 @@
 #include "version.h"
 #include "drivetrain.h"
 #include "drivetrain_stability.h"
+#include "scooter_owned.h"
 // Kerosene simulator: runs the real plugin source against a fake GTA VI + ViceHook on Linux.
 // Fibers are ucontext coroutines scheduled once per frame like ViceHook's tick; keys arrive through
 // the registered keyboard handler; every native call is checked against the NativeDB cell count.
@@ -151,6 +152,10 @@ namespace animals { bool controlling(); void becameAnimal(const Ped& me); }
 namespace vmods {  // the simulator's mod component (vehmods.cpp)
 void simReset(bool on, uint32_t kit); void simSlot(uint32_t slot, const std::vector<uint32_t>& parts); bool simListed(uint32_t item);
 void simCatalogItem(uint32_t hash, uint32_t slot); void simHooks(void (*add)(uint64_t, uint32_t), std::vector<uint32_t> (*fitted)(uint64_t));
+}
+namespace vowned {
+void setSimRecords(const std::vector<scooter::OwnedRecord>& records);
+void clearSimRecords();
 }
 namespace models {  // as in core.h (models.cpp)
 struct Model { std::string name; std::string category; uint64_t key = 0; int8_t state = 0; std::string setup; std::string title; };
@@ -2492,6 +2497,75 @@ static int shopRun() {
     { FILE* f = fopen((g_root + "mods/Kerosene/vehicles_saved.ini").c_str(), "r"); char b[2048]; while (f && fgets(b, sizeof b, f)) ini += b; if (f) fclose(f); }
     CHECK(ini.find("count=20") != std::string::npos, "20 slots now");
     back();
+
+    printf("== Owned Vehicles (Scooter Bros)\n");
+    {
+        auto joaatSim = [](const char* s) {
+            uint32_t h = 0;
+            for (; *s; ++s) {
+                char c = *s;
+                if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
+                h += uint8_t(c);
+                h += h << 10;
+                h ^= h >> 6;
+            }
+            h += h << 3;
+            h ^= h >> 11;
+            h += h << 15;
+            return h;
+        };
+        scooter::OwnedRecord recBanshee;
+        recBanshee.saveKey = 0x11223344u;
+        recBanshee.kit = 0x55667788u;
+        recBanshee.model32 = joaatSim("banshee");
+        recBanshee.modelKey = mkey("banshee");
+        recBanshee.parts = {s1, topWing, rim};
+
+        scooter::OwnedRecord recBuffalo;
+        recBuffalo.saveKey = 0x55667788u;
+        recBuffalo.kit = 0;
+        recBuffalo.model32 = joaatSim("buffalo");
+        recBuffalo.modelKey = 0;  // resolved via joaat(model.name) fallback
+        recBuffalo.parts = {s3};
+
+        vowned::setSimRecords({recBanshee, recBuffalo});
+        CHECK(open("Owned Vehicles (Scooter Bros)"), "Vehicle > Owned Vehicles (Scooter Bros)");
+        CHECK(selectRow("1. Banshee", 40), "owned Banshee is listed");
+        CHECK(selectRow("2. Buffalo", 40), "owned Buffalo is resolved by joaat and listed");
+
+        // Test Put On This Vehicle (Right arrow) onto the current Banshee.
+        g_playerVeh = car;
+        g_simFitted[car][kEngine] = s3;
+        g_simFitted[car][kSpoiler] = 0;
+        CHECK(selectRow("1. Banshee", 40), "reselect 1. Banshee");
+        tap(VK_RIGHT); frames(90);
+        CHECK(g_simFitted[car][kEngine] == s1 && g_simFitted[car][kSpoiler] == topWing && g_simFitted[car][kRims] == rim,
+              "Owned Put On This Vehicle restores every part (engine %08X, spoiler %08X, rims %08X)",
+              g_simFitted[car][kEngine], g_simFitted[car][kSpoiler], g_simFitted[car][kRims]);
+
+        // Test spawning owned Banshee directly from the menu.
+        const uint64_t ownedBefore = g_nextId;
+        CHECK(press("1. Banshee"), "spawn owned Banshee");
+        frames(240);
+        uint64_t spawnedOwned = 0;
+        for (auto& [id, e] : W) if (id >= ownedBefore && e.kind == 1 && e.model == mkey("banshee") && !e.deleted) spawnedOwned = id;
+        CHECK(spawnedOwned && g_simFitted[spawnedOwned][kEngine] == s1 && g_simFitted[spawnedOwned][kSpoiler] == topWing &&
+              g_simFitted[spawnedOwned][kRims] == rim,
+              "spawned owned Banshee has every Scooter Bros part (engine %08X, spoiler %08X, rims %08X)",
+              spawnedOwned ? g_simFitted[spawnedOwned][kEngine] : 0,
+              spawnedOwned ? g_simFitted[spawnedOwned][kSpoiler] : 0,
+              spawnedOwned ? g_simFitted[spawnedOwned][kRims] : 0);
+
+        // Test Copy to Saved Vehicles... copies owned Buffalo into slot 2.
+        CHECK(open("Copy to Saved Vehicles..."), "open Copy to Saved Vehicles...");
+        n0 = g_notes.size();
+        CHECK(press("2. Buffalo"), "copy owned Buffalo to Saved Vehicles");
+        tap(VK_RETURN); frames(10);
+        CHECK(notedSince("Saved Buffalo in slot 2", n0), "copied owned Buffalo into Saved Vehicles slot 2");
+        back();  // leave Copy to Saved Vehicles...
+        back();  // leave Owned Vehicles (Scooter Bros)
+        vowned::clearSimRecords();
+    }
 
     printf("== Engine Power and Top Speed Boost\n");
     if (made) { g_playerVeh = made; }
