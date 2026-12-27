@@ -542,6 +542,9 @@ void drawPhoneVehicle(uint64_t key) {
     ui::drawPhoneCard(card);
 }
 
+static scooter::View g_phoneView;
+const scooter::View& phoneView() { return g_phoneView; }
+
 // UI fiber, every frame: the vehicle highlighted in ScooterBros (its list, or the request screen), and its card. Off
 // while the menu is open, during a character switch or a fade, and on other game builds.
 void drawPhone(double now) {
@@ -549,18 +552,21 @@ void drawPhone(double now) {
     static scooter::Focus focus;
     static double wake = 0;
     static uint64_t previous = 0;
-    if (now < wake) return;
-    if (!ui::settings.scooterPreview || ui::hidden() || ui::isOpen() || getGameVersion() != KEROSENE_GAME_BUILD ||
+    const bool ordering = vowned::ordering();  // Owned Vehicles is working the app: every frame counts
+    if (now < wake && !ordering) return;
+    if ((!ordering && (!ui::settings.scooterPreview || ui::hidden())) || ui::isOpen() || getGameVersion() != KEROSENE_GAME_BUILD ||
         !game::me().valid() || STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() || CAM::IS_SCREEN_FADED_OUT()) {
         focus.reset();
+        g_phoneView = {};
         previous = 0;
         wake = now + .10;
         return;
     }
     // The phone task only wakes the search up: in a vehicle it needn't be running. Without it the heap is looked through
     // a little at a time (scooter_focus.h), and once the app is found only its object is read.
-    const bool up = !focus.bound() && PED::IS_PED_RUNNING_MOBILE_PHONE_TASK(game::me(), FALSE);
+    const bool up = !focus.bound() && (ordering || PED::IS_PED_RUNNING_MOBILE_PHONE_TASK(game::me(), FALSE));
     const uint64_t key = focus.poll(storyArena(now), readStory, now, up);
+    g_phoneView = focus.view();
     wake = now + ((up || focus.bound()) ? 0 : .055);
     if (const scooter::Identity id = focus.identity(); id.valid()) vowned::notePhoneCar(id.saveKey, id.model, id.serial);
     if (key != previous) {

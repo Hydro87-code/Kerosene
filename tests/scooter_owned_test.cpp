@@ -276,46 +276,6 @@ int main() {
         assert(m4 == nullptr);
     }
 
-    // 11. replacedByOrder: only the lead's previous owned car, or another copy of the ordered one, goes.
-    {
-        constexpr uint32_t kJason = 0x072B3FF4u, kLucia = 0xD058819Fu;
-        const std::vector<GarageBinding> garage = {
-            {kJason, 0x10u, 1u, 1, 1, true}, {kJason, 0x20u, 2u, 2, 2, false}, {kLucia, 0x30u, 3u, 3, 3, true}};
-        const Order o{kJason, kJason, 0x20u, 0x10u};
-        const auto car = [](uint32_t serial, bool delivered = false) { OutCar c; c.serial = serial; c.delivered = delivered; return c; };
-        assert(replacedByOrder(o, car(0x10u), garage));         // the tracked one
-        assert(replacedByOrder(o, car(0x10u), {}));             // garages unread: still the lead's tracked one
-        assert(replacedByOrder(o, car(0x20u), garage));         // a copy of the ordered car
-        assert(replacedByOrder(o, car(0u, true), garage));      // delivered here, no serial
-        assert(!replacedByOrder(o, car(0u), garage));           // traffic
-        assert(!replacedByOrder(o, car(UINT32_MAX), garage));   // no decorator
-        assert(!replacedByOrder(o, car(0x40u), garage));        // a serial no garage has
-        const Order untracked{kJason, kJason, 0x20u, 0u};
-        assert(replacedByOrder(untracked, car(0x10u), garage)); // his, though the story didn't say which was out
-        assert(!replacedByOrder(untracked, car(0x10u), {}));
-        assert(!replacedByOrder(o, car(0x30u), garage));        // Lucia's
-        assert(!replacedByOrder(o, car(0x30u, true), garage));  // Lucia's, even if delivered here
-        OutCar fresh = car(0x20u); fresh.isNew = true;
-        assert(!replacedByOrder(o, fresh, garage));             // never the new car
-        OutCar mission = car(0x10u, true); mission.mission = true;
-        assert(!replacedByOrder(o, mission, garage));
-        // Lucia's car ordered while playing Jason: his stays; an old copy of hers goes.
-        const Order hers{kJason, kLucia, 0x30u, 0x10u};
-        assert(!replacedByOrder(hers, car(0x10u, true), garage));
-        assert(replacedByOrder(hers, car(0x30u), garage));
-        // Nothing known (you play a model): nothing goes, and unset serials never match each other.
-        assert(!replacedByOrder(Order{}, car(0u, true), garage));
-        assert(!replacedByOrder(Order{kJason, kJason, 0u, 0u}, car(0u), garage));
-        assert(!replacedByOrder(Order{kJason, kJason, UINT32_MAX, UINT32_MAX}, car(UINT32_MAX), garage));
-    }
-
-    // 12. fadeAlpha runs 0 to 255 and back, clamped.
-    {
-        assert(fadeAlpha(0, 0.7, true) == 0 && fadeAlpha(0.7, 0.7, true) == 255 && fadeAlpha(0.35, 0.7, true) == 128);
-        assert(fadeAlpha(0, 0.7, false) == 255 && fadeAlpha(9, 0.7, false) == 0 && fadeAlpha(-1, 0.7, false) == 255);
-        assert(fadeAlpha(0, 0, true) == 255);
-    }
-
-    std::puts("PASS: Scooter Bros owned-vehicle scanner, kit catalog lookup, torn-read checks, restore plan, labels, garage matcher, previous-car rule, and fades");
+    std::puts("PASS: Scooter Bros owned-vehicle scanner, kit catalog lookup, torn-read checks, restore plan, labels, and garage matcher");
     return 0;
 }

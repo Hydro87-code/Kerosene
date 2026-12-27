@@ -2543,18 +2543,15 @@ static int shopRun() {
               "Owned Put On This Vehicle restores every part (engine %08X, spoiler %08X, rims %08X)",
               g_simFitted[car][kEngine], g_simFitted[car][kSpoiler], g_simFitted[car][kRims]);
 
-        // Test spawning owned Banshee directly from the menu.
+        // Selecting one is an order in the phone's own app: nothing is spawned by Kerosene.
         const uint64_t ownedBefore = g_nextId;
-        CHECK(press("1. Banshee"), "spawn owned Banshee");
+        CHECK(press("1. Banshee"), "order owned Banshee");
         frames(240);
-        uint64_t spawnedOwned = 0;
-        for (auto& [id, e] : W) if (id >= ownedBefore && e.kind == 1 && e.model == mkey("banshee") && !e.deleted) spawnedOwned = id;
-        CHECK(spawnedOwned && g_simFitted[spawnedOwned][kEngine] == s1 && g_simFitted[spawnedOwned][kSpoiler] == topWing &&
-              g_simFitted[spawnedOwned][kRims] == rim,
-              "spawned owned Banshee has every Scooter Bros part (engine %08X, spoiler %08X, rims %08X)",
-              spawnedOwned ? g_simFitted[spawnedOwned][kEngine] : 0,
-              spawnedOwned ? g_simFitted[spawnedOwned][kSpoiler] : 0,
-              spawnedOwned ? g_simFitted[spawnedOwned][kRims] : 0);
+        bool spawnedOwned = false;
+        for (auto& [id, e] : W) spawnedOwned = spawnedOwned || (id >= ownedBefore && e.kind == 1 && e.model == mkey("banshee"));
+        CHECK(!spawnedOwned, "ordering an owned Banshee spawns no copy of it");
+        if (!ui::isOpen()) { tap(VK_F7); frames(3); }
+        CHECK(selectRow("2. Buffalo", 40), "back on the Owned Vehicles page");
 
         // Test Copy to Saved Vehicles... copies owned Buffalo into slot 2.
         CHECK(open("Copy to Saved Vehicles..."), "open Copy to Saved Vehicles...");

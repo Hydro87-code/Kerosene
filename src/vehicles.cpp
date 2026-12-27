@@ -18,7 +18,7 @@
 #include <map>
 #include <set>
 
-namespace vowned { void tick(double now); }  // vehowned.cpp: the previous owned car goes, the new one fades in
+namespace vowned { void tick(double now); }  // vehowned.cpp: an order in the Scooter Bros app
 
 namespace vehicles {
 namespace {
@@ -41,8 +41,6 @@ struct Request {
     std::string label;
     std::string setup;                           // vehicles.txt's 4th column (vpresets)
     std::function<void(const Vehicle&)> then;    // run on the new vehicle after its version (Saved Vehicles, 0.11.1)
-    bool owned = false;                          // Owned Vehicles (Scooter Bros): no Vehicle Spawner overrides
-    bool ownSpawnInside = false;
 };
 
 // Versions (0.9.2): the preset Kerosene put on each car it made or changed, so capturing it keeps it.
@@ -641,13 +639,12 @@ void spawnNow(const Request& req) {
     const uint64_t key = req.key;
     const std::string& setup = req.setup;
     const auto& then = req.then;
-    const bool owned = req.owned;
     std::string label = req.label;
     Ped p = game::me();
     if (!p.valid()) return;
     const bool isVehicle = game::modelIsVehicle(key), valid = game::modelValid(key);
-    util::log("spawn \"%s\": key 0x%016llX, IS_MODEL_VALID %d, IS_MODEL_A_VEHICLE %d%s", label.c_str(),
-              (unsigned long long)key, valid, isVehicle, owned ? " (owned Scooter Bros)" : "");
+    util::log("spawn \"%s\": key 0x%016llX, IS_MODEL_VALID %d, IS_MODEL_A_VEHICLE %d", label.c_str(),
+              (unsigned long long)key, valid, isVehicle);
     if (!valid && !isVehicle) {
         util::notify("\"%s\" isn't a model in this game build (key 0x%016llX)", label.c_str(), (unsigned long long)key);
         return;
@@ -660,28 +657,26 @@ void spawnNow(const Request& req) {
     prune();
     const Footprint fp = footprint(key);
     const Vehicle cur = game::vehicle();
-    const bool inOld = !owned && g_despawnPrev && ours(cur);  // the car you sit in is one that has to go
-    const bool seat = owned ? req.ownSpawnInside : (g_spawnInside || inOld);
+    const bool inOld = g_despawnPrev && ours(cur);  // the car you sit in is one that has to go
+    const bool seat = g_spawnInside || inOld;
     const float speed = cur.valid() ? ENTITY::GET_ENTITY_SPEED(cur) : 0.f;
 
-    // 1. Room first: spawned vehicles you aren't in (never applies to Owned Vehicles / Scooter Bros).
+    // 1. Room first: spawned vehicles you aren't in.
     int removed = 0;
-    if (!owned) {
-        std::vector<Vehicle> drop;
-        if (g_despawnPrev) {
-            drop = g_spawned;
-        } else if (int(g_spawned.size()) >= g_limit) {  // the oldest ones you aren't sitting in
-            size_t keep = g_spawned.size();
-            for (const Vehicle& v : g_spawned)
-                if (int(keep) >= g_limit && v != cur) { drop.push_back(v); --keep; }
-        }
-        const std::vector<Vehicle> left = removeNow(drop);
-        g_spawned.erase(std::remove_if(g_spawned.begin(), g_spawned.end(), [&](const Vehicle& v) {
-            const bool gone = std::find(drop.begin(), drop.end(), v) != drop.end() && std::find(left.begin(), left.end(), v) == left.end();
-            removed += gone ? 1 : 0;
-            return gone;
-        }), g_spawned.end());
+    std::vector<Vehicle> drop;
+    if (g_despawnPrev) {
+        drop = g_spawned;
+    } else if (int(g_spawned.size()) >= g_limit) {  // the oldest ones you aren't sitting in
+        size_t keep = g_spawned.size();
+        for (const Vehicle& v : g_spawned)
+            if (int(keep) >= g_limit && v != cur) { drop.push_back(v); --keep; }
     }
+    const std::vector<Vehicle> left = removeNow(drop);
+    g_spawned.erase(std::remove_if(g_spawned.begin(), g_spawned.end(), [&](const Vehicle& v) {
+        const bool gone = std::find(drop.begin(), drop.end(), v) != drop.end() && std::find(left.begin(), left.end(), v) == left.end();
+        removed += gone ? 1 : 0;
+        return gone;
+    }), g_spawned.end());
 
     // 2. The car you're in holds still while the new one is made, so it can't roll into the new one's spot.
     const bool held = cur.valid() && game::exists(cur);
@@ -690,7 +685,7 @@ void spawnNow(const Request& req) {
 
     // 3. A spot clear of everything there now (your car included), then the vehicle.
     Spot spot;
-    if (!findSpot(fp, cur.valid() && speed > 3.f && !seat, &spot, !owned)) {
+    if (!findSpot(fp, cur.valid() && speed > 3.f && !seat, &spot)) {
         release();
         game::releaseModel(key);
         util::notify("No clear spot near you for %s: move somewhere more open", label.c_str());
@@ -711,27 +706,20 @@ void spawnNow(const Request& req) {
         return;
     }
     bool plated = false;
-    if (!owned) {
-        // My License Plate (0.15.0): now or never, as the game draws it within the first second.
-        plated = !g_plate.empty() && vhx::ready(vhx::Feature::Plates) && vhx::calls().vehiclePlateSet(v, g_plate.c_str());
-        if (!g_plate.empty() && !plated) util::log("spawn \"%s\": it takes no license plate", label.c_str());
-        g_spawned.push_back(v);
-        if (!setup.empty()) label = applySetup(v, key, setup, label);
-        // No trackers (0.9.2): many factory presets fit one, and so does every police preset. Taken off over the next
-        // frames (vtrackers::tick); a plain spawn may be put on a tracker-free preset, a police / captured version keeps its own.
-        if (vtrackers::enabled()) vtrackers::watch(v, !setup.empty(), label);
-        // No Key Needed (0.10.1): unlocked and its immobilizer cleared on the UI fiber (vnokey::tick), so it starts without
-        // the Key Cloner.
-        if (vnokey::enabled()) vnokey::watch(v);
-    } else {
-        // Owned Scooter Bros vehicles arrive unlocked and ready to drive like an app delivery, with no spawner overrides.
-        vnokey::unlock(v);
-    }
+    // My License Plate (0.15.0): now or never, as the game draws it within the first second.
+    plated = !g_plate.empty() && vhx::ready(vhx::Feature::Plates) && vhx::calls().vehiclePlateSet(v, g_plate.c_str());
+    if (!g_plate.empty() && !plated) util::log("spawn \"%s\": it takes no license plate", label.c_str());
+    g_spawned.push_back(v);
+    if (!setup.empty()) label = applySetup(v, key, setup, label);
+    // No trackers (0.9.2): many factory presets fit one, and so does every police preset. Taken off over the next
+    // frames (vtrackers::tick); a plain spawn may be put on a tracker-free preset, a police / captured version keeps its own.
+    if (vtrackers::enabled()) vtrackers::watch(v, !setup.empty(), label);
+    // No Key Needed (0.10.1): unlocked and its immobilizer cleared on the UI fiber (vnokey::tick), so it starts without
+    // the Key Cloner.
+    if (vnokey::enabled()) vnokey::watch(v);
     if (then) then(v);  // Saved / Owned Vehicles: every part put back (waits frames: this is the worker)
-    if (!owned) {
-        g_last = v;
-        g_lastName = label;
-    }
+    g_last = v;
+    g_lastName = label;
 
     // 4. Into the new one, then the old one you were in goes (held still until then).
     if (seat) {
@@ -759,7 +747,7 @@ void spawnNow(const Request& req) {
 
 // label: what to show (the typed text for typed spawns, the pretty name for list entries).
 void enqueueSpawn(Request req) {
-    if (!req.owned && g_despawnPrev) g_requests.clear();  // one at a time: the newest request replaces one still waiting
+    if (g_despawnPrev) g_requests.clear();  // one at a time: the newest request replaces one still waiting
     if (g_requests.size() >= 8) return util::notify("Still spawning: wait for the vehicles already on their way");
     g_requests.push_back(std::move(req));
     if (g_spawnJob) return;  // the job that's queued or running takes this one too
@@ -776,7 +764,7 @@ void enqueueSpawn(Request req) {
 
 void spawn(uint64_t key, const std::string& label, const std::string& setup = std::string(),
            std::function<void(const Vehicle&)> then = {}) {
-    enqueueSpawn(Request{key, label, setup, std::move(then), false, false});
+    enqueueSpawn(Request{key, label, setup, std::move(then)});
 }
 
 // A delete that keeps trying (0.11.1, from akarakalp's pull request #112: "Couldn't delete" seen in game with the car you
@@ -1472,9 +1460,6 @@ void spawnWith(uint64_t key, const std::string& label, const std::string& setup,
     spawn(key, label, setup, std::move(then));
 }
 
-void spawnOwned(uint64_t key, const std::string& label, bool spawnInside, std::function<void(const Vehicle&)> then) {
-    enqueueSpawn(Request{key, label, std::string(), std::move(then), true, spawnInside});
-}
 int hasTopSpeed(const Vehicle& v) { return g_topSpeed <= 0 || performance.vehicle != v ? 0 : performance.speed ? 2 : 1; }  // 1: a plane that brakes
 uint32_t presetOf(const Vehicle& v) {
     for (const Version& x : g_versions) if (x.v == v) return x.preset;
@@ -1630,7 +1615,7 @@ int buildSpawner() {
             .action("Delete All Spawned", "Remove every vehicle this spawner made that's still in the world.", [] { deleteAllSpawned(); })
             .val([] { return g_spawned.empty() ? std::string() : util::fmt("%zu", g_spawned.size()); })
             .link("Owned Vehicles (Scooter Bros)", vowned::buildMenu(),
-                  "Spawn any of your owned cars from the Scooter Bros app straight from the menu, with all their saved paint, wheels, and mods.")
+                  "Find any of your owned cars in the game's own Scooter Bros app straight from the menu, or put its paint, wheels and mods on the vehicle you're in.")
             .val([] { return vowned::countText(); })
             .link("Search All Vehicles", g_searchMenu, "Find any vehicle by name.")
 
@@ -1766,7 +1751,7 @@ int buildOptions() {
         .link("Variants & Presets", variants,
               "Switch the vehicle you're in between all of its factory variants, mod kits, and department liveries (Rhino military/news, APC turret/no-turret/police, police counties, taxi).")
         .link("Owned Vehicles (Scooter Bros)", owned,
-              "Spawn any of your owned cars from the Scooter Bros app straight from the menu, with all their saved paint, wheels, and mods.")
+              "Find any of your owned cars in the game's own Scooter Bros app straight from the menu, or put its paint, wheels and mods on the vehicle you're in.")
         .val([] { return vowned::countText(); })
         .link("Saved Vehicles", saved, "Save the vehicle you're in exactly as it is (paint, parts, wheels...) and "
               "spawn it again any time. 10 slots, up to 200.")

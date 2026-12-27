@@ -364,47 +364,5 @@ inline const GarageBinding* matchGarageBinding(uint32_t saveKey,
     return fallbackBySaveKey ? fallbackBySaveKey : fallbackBySerial;
 }
 
-inline bool realSerial(uint32_t serial) { return serial != 0 && serial != UINT32_MAX; }
-
-// Like the Scooter Bros app, one owned car per character is out at a time. What an order knows when it looks at a car
-// that might be the previous one.
-struct Order {
-    uint32_t lead = 0;           // who you play
-    uint32_t owner = 0;          // whose car was ordered
-    uint32_t serial = 0;         // the ordered car's
-    uint32_t trackedBefore = 0;  // the lead's personal vehicle before this order (the story's vehicle manager), or 0
-};
-struct OutCar {
-    uint32_t serial = 0;      // its serial decorator, or 0
-    bool delivered = false;   // the car this menu last delivered for the lead (still the same vehicle)
-    bool isNew = false;       // the car just ordered
-    bool mission = false;     // a story mission's vehicle now
-};
-
-// True: this car is an owned car of the lead's that's still out (or another copy of the one just ordered), so it goes. Any
-// other car stays: no serial and not delivered here, a serial no garage of the lead's has, the other character's, or a mission's.
-inline bool replacedByOrder(const Order& o, const OutCar& car, const std::vector<GarageBinding>& garages) {
-    if (car.isNew || car.mission) return false;
-    if (realSerial(car.serial) && car.serial == o.serial) return true;
-    if (!o.lead || o.owner != o.lead) return false;
-    if (realSerial(car.serial)) {
-        bool leads = false, others = false;
-        for (const GarageBinding& b : garages) {
-            if (b.serial != car.serial) continue;
-            (b.owner == o.lead ? leads : others) = true;
-        }
-        if (others && !leads) return false;
-        if (leads) return true;  // one owned car is out at a time, whichever way the last one was ordered
-    }
-    return car.delivered || (realSerial(car.serial) && car.serial == o.trackedBefore);
-}
-
-// Alpha (0-255) of a car fading in or out, `t` seconds into a fade of `length` seconds.
-inline int fadeAlpha(double t, double length, bool in) {
-    double f = length > 0 ? t / length : 1.0;
-    f = f < 0 ? 0 : f > 1 ? 1 : f;
-    return int(255.0 * (in ? f : 1.0 - f) + 0.5);
-}
-
 }  // namespace scooter
 

@@ -351,12 +351,13 @@ bool saveSnapshot(const std::string& name, const std::string& model, uint64_t ke
                   const std::vector<std::pair<uint32_t, uint32_t>>& slots, const std::vector<uint32_t>& parts,
                   int* outSlot);
 }  // namespace vsaved
-// Owned Vehicles (Scooter Bros) (vehowned.cpp): spawn your owned cars from the Scooter Bros app straight from the menu.
-namespace scooter { struct OwnedRecord; }
+// Owned Vehicles (Scooter Bros) (vehowned.cpp): your owned cars, ordered through the game's Scooter Bros app.
+namespace scooter { struct OwnedRecord; struct View; }
 namespace vowned {
 int buildMenu();
 std::string countText();  // "4" when owned vehicles are found
 void notePhoneCar(uint32_t saveKey, uint64_t modelKey, uint32_t serial = 0);
+bool ordering();          // an order is being made in the app: vpreview reads the app then, whatever its own switch says
 void setSimRecords(const std::vector<scooter::OwnedRecord>& records);
 void clearSimRecords();
 }  // namespace vowned
@@ -489,9 +490,6 @@ std::string placementProbe(const std::string& model);  // lab vplace: model dime
 // Spawns a model as the Spawner does (its rules: Despawn Previous, Spawn Inside, No Trackers...), its version (setup:
 // vehicles.txt's 4th column) on, then `then` on the new vehicle, on the worker fiber (Saved Vehicles, 0.11.1).
 void spawnWith(uint64_t key, const std::string& label, const std::string& setup, std::function<void(const Vehicle&)> then);
-// Spawns an owned Scooter Bros vehicle directly without inheriting Vehicle Spawner overrides (Despawn Previous,
-// Spawn Limit, Placement, No Trackers, No Key Needed, My License Plate). Only `spawnInside` is configurable.
-void spawnOwned(uint64_t key, const std::string& label, bool spawnInside, std::function<void(const Vehicle&)> then);
 int hasTopSpeed(const Vehicle& v);    // 0.15.0: Top Speed Boost, as player::hasSpeed
 const std::string& plate();             // My License Plate (0.15.0): "" for none
 bool setPlate(const std::string& typed);  // false: not 1 to 8 letters, numbers and spaces
@@ -890,6 +888,7 @@ namespace vpreview {
 void init();        // registers the picture cards: vehicles, and (0.14.2, #151) animals, weapons, items, props
 bool* enabled();    // Vehicle Spawner > Vehicle Pictures
 void shutdown();    // DllMain detach: its thread stops (no natives)
+const scooter::View& phoneView();  // what the ScooterBros app shows, as drawPhone last read it
 void drawPhone(double now);  // 0.14.2 (#257): the ScooterBros card, every frame on the UI fiber (game build 1.0.2.1)
 std::wstring gameFolder();   // (0.15.0, #381) the game's root folder (with closing backslash), or "" when not found yet; never waits
 bool lookForPictures();      // (0.15.0) the game's picture file is open (ttpf.h); else it's looked for on its own thread; never waits
