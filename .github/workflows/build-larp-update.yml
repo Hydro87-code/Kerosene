@@ -6,6 +6,9 @@ on:
       - scooter-bros-spawner
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-windows:
     runs-on: windows-latest
@@ -66,3 +69,19 @@ jobs:
             dist/Kerosene-larp-more-better-update.zip
             build/Kerosene.asi
           retention-days: 30
+
+      - name: Publish update zip to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $tag = "v0.15.0-scooter-bros"
+          $exists = gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag "dist/Kerosene-larp-more-better-update.zip" "build/Kerosene.asi" --clobber
+          } else {
+            gh release create $tag "dist/Kerosene-larp-more-better-update.zip" "build/Kerosene.asi" `
+              --target scooter-bros-spawner `
+              --title "Kerosene 0.15.0 — Owned Vehicles (Scooter Bros) + Variants & Presets" `
+              --notes "One-click update zip for larp-more-better. Extract Kerosene-larp-more-better-update.zip and double-click update-larp-more-better.bat."
+          }
