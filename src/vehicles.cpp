@@ -12,6 +12,7 @@
 #include "hit_watch.h"
 #include "plane_boost.h"
 #include "handling_tune.h"
+#include "vehvariants.h"
 #include "vhx.h"
 
 #include <map>
@@ -1023,6 +1024,142 @@ void cycleVersion(int dir) {
     util::log("presets: %s preset 0x%08X (%d of %d)", name.c_str(), list[size_t(idx)], idx + 1, n);
     util::notify(i18n::tr("%s: preset %s").c_str(), name.c_str(), g_versionText.c_str());
 }
+
+uint32_t currentPresetOf(const Vehicle& v) {
+    if (const uint32_t remembered = presetOf(v)) return remembered;
+    vmods::Info in;
+    if (vmods::inspect(Entity(v), &in)) {
+        if (const uint32_t made = vmods::preset(in)) return made;
+    }
+    return 0;
+}
+
+vvariants::Catalog variantsFor(const Vehicle& v, std::string* outTitle = nullptr) {
+    const uint64_t key = game::modelOf(v);
+    const models::Model* m = models::find(models::VEHICLES, key);
+    const std::string title = m ? models::vehicleName(*m) : util::fmt("0x%016llX", (unsigned long long)key);
+    if (outTitle) *outTitle = title;
+
+    std::vector<vvariants::KitSource> kits;
+    if (m) {
+        for (const vshop::Kit& k : vshop::kitsOf(m->name)) {
+            kits.push_back({k.kit, k.name, k.presets});
+        }
+    }
+
+    // Collect named Police & Service / special variants from data/vehicles.txt for this model key.
+    std::vector<vvariants::NamedPresetGroup> extras;
+    for (const models::Model& row : models::list(models::VEHICLES)) {
+        if (row.key != key || row.setup.empty()) continue;
+        const vpresets::Setup s = vpresets::decode(row.setup);
+        std::vector<uint32_t> ps;
+        if (s.preset) ps.push_back(s.preset);
+        for (uint32_t p : s.presets) if (p) ps.push_back(p);
+        if (!ps.empty()) extras.push_back({s.name.empty() ? title : s.name, std::move(ps)});
+    }
+
+    const std::vector<uint32_t> live = vpresets::supported() ? vpresets::possible(v) : std::vector<uint32_t>{};
+    return vvariants::collect(title, kits, extras, live);
+}
+
+void applyVariantPreset(const Vehicle& v, const vvariants::Entry& entry, int idx, int total) {
+    if (!game::exists(v)) return util::notify("Get in a vehicle first");
+    if (!vpresets::supported()) return util::notify(i18n::tr("Presets need natives this game build doesn't have").c_str());
+    const uint32_t p = entry.preset;
+    if (vpresets::bodyless(p)) {
+        jobs::post("Applying a variant", [v, p] {
+            vpresets::applyKeepingBody(v, p);
+            vshop::forgetCar();
+            ui::refresh();
+        });
+    } else {
+        vpresets::apply(v, p);
+        vshop::forgetCar();
+    }
+    rememberPreset(v, p);
+    if (vtrackers::enabled() && vtrackers::presetHasTracker(p)) vtrackers::watch(v, true, entry.label);
+    g_versionText = util::fmt("%d of %d", idx + 1, total);
+    util::log("variants: applied %s (preset 0x%08X, kit 0x%08X, %d of %d)",
+              entry.label.c_str(), p, entry.kit, idx + 1, total);
+    util::notify(i18n::tr("Applied %s (%d of %d)").c_str(), entry.label.c_str(), idx + 1, total);
+    ui::refresh();
+}
+
+void cycleAllVariants(int dir) {
+    const Vehicle v = needVehicle();
+    if (!v.valid()) return;
+    std::string title;
+    const vvariants::Catalog cat = variantsFor(v, &title);
+    if (cat.entries.empty()) {
+        return util::notify(i18n::tr("%s: no factory variants or presets listed").c_str(), title.c_str());
+    }
+    const int curIdx = vvariants::findPresetIndex(cat.entries, currentPresetOf(v));
+    const int nextIdx = vvariants::nextVariantIndex(int(cat.entries.size()), curIdx, dir);
+    applyVariantPreset(v, cat.entries[size_t(nextIdx)], nextIdx, int(cat.entries.size()));
+}
+
+int g_variantsMenu = -1;
+int buildVariantsMenu() {
+    if (g_variantsMenu >= 0) return g_variantsMenu;
+    g_variantsMenu = ui::create("Variants & Presets", "vehicle_variants");
+    ui::get(g_variantsMenu).remember = false;
+    ui::get(g_variantsMenu).rebuild = [](ui::Menu& m) {
+        const Vehicle v = game::vehicle();
+        if (!game::exists(v)) {
+            m.title = i18n::tr("Variants & Presets");
+            m.info("Get in a Vehicle First",
+                   "Sit in any vehicle (Rhino Tank, APC, police car, civilian car...) to switch its factory variant, mod kit, or department livery.");
+            return;
+        }
+        std::string title;
+        const vvariants::Catalog cat = variantsFor(v, &title);
+        m.title = util::fmt(i18n::tr("%s — Variants").c_str(), title.c_str());
+        if (cat.entries.empty()) {
+            m.info("No Variants Listed",
+                   "The game files list no alternate factory presets or mod kits for this vehicle.");
+            return;
+        }
+        const uint32_t curPreset = currentPresetOf(v);
+        vmods::Info in;
+        const uint32_t curKit = vmods::inspect(Entity(v), &in) ? vmods::kit(in) : vpresets::kitOf(v);
+        const int curIdx = vvariants::findPresetIndex(cat.entries, curPreset);
+        const int total = int(cat.entries.size());
+
+        m.action("Next Variant (All Kits)",
+                 "Cycles through every factory variant, mod kit, and department preset for this vehicle.",
+                 [] { cycleAllVariants(+1); })
+            .val([curIdx, total] {
+                return curIdx >= 0 ? util::fmt("%d / %d", curIdx + 1, total) : util::fmt("%d total", total);
+            })
+            .action("Previous Variant (All Kits)",
+                    "Switches to the previous variant across all kits for this vehicle.",
+                    [] { cycleAllVariants(-1); });
+
+        for (int i = 0; i < total; ++i) {
+            const vvariants::Entry e = cat.entries[size_t(i)];
+            const bool isActive = (curPreset && e.preset == curPreset);
+            const bool sameKit = (!isActive && curKit && e.kit && e.kit == curKit);
+            const std::string desc = e.kit
+                ? util::fmt(i18n::tr("Preset %d of %d in %s (kit %08X, preset %08X). Switches mod kit, livery, paint, and attachments live on your current vehicle.").c_str(),
+                            e.indexInGroup, e.groupTotal, e.groupName.c_str(), e.kit, e.preset)
+                : util::fmt(i18n::tr("Preset %d of %d in %s (preset %08X). Applies this variant live onto your current vehicle.").c_str(),
+                            e.indexInGroup, e.groupTotal, e.groupName.c_str(), e.preset);
+            m.action(e.label, desc, [e, i, total] {
+                const Vehicle cur = needVehicle();
+                if (cur.valid()) applyVariantPreset(cur, e, i, total);
+            }).val([isActive, sameKit, e] {
+                if (isActive) return i18n::tr("Active");
+                if (sameKit) return i18n::tr("Current Kit");
+                return e.kit ? util::fmt("Kit %08X", e.kit) : std::string();
+            });
+        }
+
+        m.info("Current Mod Kit",
+               util::fmt(i18n::tr("%d variant(s) across %d mod kit(s) for %s.").c_str(), total, cat.kitCount, title.c_str()),
+               [curKit] { return curKit ? util::fmt("%08X", curKit) : i18n::tr("(default)"); });
+    };
+    return g_variantsMenu;
+}
 }  // namespace
 
 // Spawn by Hash (0.12.0): the Spawner's spawn (its rules: Despawn Previous, Spawn Inside, No Trackers...) by key.
@@ -1262,14 +1399,17 @@ int buildOptions() {
     const int wheels = vshop::wheelsMenu();
     const int saved = vsaved::buildMenu();
     const int owned = vowned::buildMenu();
+    const int variants = buildVariantsMenu();
     const int autoDrive = vautodrive::buildMenu();
     const int perfM = ui::create("Performance", "vehicle_performance");
     const int jumpM = ui::create("Vehicle Jump", "vehicle_jump");
     const int protM = ui::create("Protection & Repair", "vehicle_protection");
     const int fuelM = ui::create("Fuel & Keys", "vehicle_fuel");
     for (int sub : {perfM, jumpM, protM, fuelM}) ui::get(sub).rememberAs = "vehicle_options";
-    const int mods = vcustom::buildMenu([](ui::Menu& m) {
+    const int mods = vcustom::buildMenu([variants](ui::Menu& m) {
         m
+        .link("Variants & Presets", variants,
+              "Switch the vehicle you're in between all of its factory variants, mod kits, and department liveries (e.g. Rhino military/news, APC turret/no-turret/police, police counties, taxi).")
         .action(i18n::tr("Next Preset"), i18n::tr("Puts the game's next preset on your car: paint and trim, or "
                 "department and livery on police cars. Add Current Vehicle to List keeps the one you like."), [] { cycleVersion(+1); })
         .val([] { return g_versionText; })
@@ -1320,6 +1460,8 @@ int buildOptions() {
         .link("Wheels & Tires", wheels, "Rims, tires, wheel size, width, camber, ride height, tire grip and more; "
               "Bulletproof Tires.")
         .markNew("0.11.1")
+        .link("Variants & Presets", variants,
+              "Switch the vehicle you're in between all of its factory variants, mod kits, and department liveries (Rhino military/news, APC turret/no-turret/police, police counties, taxi).")
         .link("Owned Vehicles (Scooter Bros)", owned,
               "Spawn any of your owned cars from the Scooter Bros app straight from the menu, with all their saved paint, wheels, and mods.")
         .val([] { return vowned::countText(); })

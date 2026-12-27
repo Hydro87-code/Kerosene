@@ -1,0 +1,177 @@
+// Kerosene - Vehicle Variants & Presets collector (pure C++17 header for unit testing).
+//
+// Collects every factory variant/preset across ALL mod kits for a vehicle model by merging:
+//   1. Mod kits and presets from data/vehicle_parts.txt (vshop::kitsOf)
+//   2. Named Police & Service / special presets from data/vehicles.txt (e.g. Police APC 0xC1445B20,
+//      and friendly names for unnamed kits like Police Buffalo / Police Gauntlet)
+//   3. Any additional live presets returned by the game's _GET_POSSIBLE_PRESETS_FOR_VEHICLE native
+//
+// Applying any preset via _APPLY_VEHICLE_PRESET_BY_HASH switches BOTH the vehicle's mod kit and
+// its parts/livery/attachments (turret vs no-turret, news vs military, police county liveries, taxi...).
+#pragma once
+
+#include <cstdint>
+#include <cstdio>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+namespace vvariants {
+
+struct KitSource {
+    uint32_t kit = 0;
+    std::string name;
+    std::vector<uint32_t> presets;
+};
+
+struct NamedPresetGroup {
+    std::string name;               // e.g. "Police APC", "Police Buffalo", "Taxi Stanier"
+    std::vector<uint32_t> presets;
+};
+
+struct Entry {
+    uint32_t preset = 0;
+    uint32_t kit = 0;               // 0 when only known from vehicles.txt / live native
+    std::string groupName;          // kit / variant family name (e.g. "Police Lowline", "Rhino Tank")
+    std::string label;              // row label (e.g. "Police Lowline 2", "Police APC", "Rhino Tank 1")
+    int indexInGroup = 0;           // 1-based index within groupName
+    int groupTotal = 0;
+};
+
+struct Catalog {
+    std::vector<Entry> entries;
+    int kitCount = 0;
+};
+
+inline std::string fmtLabel(const std::string& group, int idx, int total) {
+    if (total <= 1) return group;
+    char buf[256];
+    std::snprintf(buf, sizeof(buf), "%s %d", group.c_str(), idx);
+    return buf;
+}
+
+inline std::string fmtFallbackGroup(const std::string& modelTitle, size_t kitIndex) {
+    if (kitIndex == 0) return modelTitle;
+    char buf[256];
+    std::snprintf(buf, sizeof(buf), "%s (Variant %zu)", modelTitle.c_str(), kitIndex + 1);
+    return buf;
+}
+
+inline Catalog collect(const std::string& modelTitle,
+                       const std::vector<KitSource>& kits,
+                       const std::vector<NamedPresetGroup>& extraGroups,
+                       const std::vector<uint32_t>& livePresets) {
+    Catalog out;
+    std::unordered_set<uint32_t> seenPresets;
+    std::unordered_set<uint32_t> seenKits;
+
+    // Map preset hash -> friendly group name from vehicles.txt (e.g. Police & Service rows)
+    // so unnamed kits in vehicle_parts.txt (like Police Buffalo D5B0C1FB) get proper names.
+    std::unordered_map<uint32_t, std::string> extraNameByPreset;
+    for (const auto& g : extraGroups) {
+        if (g.name.empty()) continue;
+        for (uint32_t p : g.presets) {
+            if (p && !extraNameByPreset.count(p)) extraNameByPreset[p] = g.name;
+        }
+    }
+
+    // 1. Every mod kit and its presets from data/vehicle_parts.txt.
+    for (size_t k = 0; k < kits.size(); ++k) {
+        const KitSource& kit = kits[k];
+        std::vector<uint32_t> uniqueInKit;
+        for (uint32_t p : kit.presets) {
+            if (p && seenPresets.insert(p).second) uniqueInKit.push_back(p);
+        }
+        if (uniqueInKit.empty()) continue;
+        if (kit.kit) seenKits.insert(kit.kit);
+
+        std::string groupName = kit.name;
+        if (groupName.empty() || (k > 0 && groupName == modelTitle)) {
+            for (uint32_t p : uniqueInKit) {
+                const auto it = extraNameByPreset.find(p);
+                if (it != extraNameByPreset.end()) {
+                    groupName = it->second;
+                    break;
+                }
+            }
+        }
+        if (groupName.empty() || (k > 0 && groupName == modelTitle)) {
+            groupName = fmtFallbackGroup(modelTitle, k);
+        }
+
+        const int total = int(uniqueInKit.size());
+        for (int i = 0; i < total; ++i) {
+            Entry e;
+            e.preset = uniqueInKit[size_t(i)];
+            e.kit = kit.kit;
+            e.groupName = groupName;
+            e.indexInGroup = i + 1;
+            e.groupTotal = total;
+            e.label = fmtLabel(groupName, i + 1, total);
+            out.entries.push_back(std::move(e));
+        }
+    }
+
+    // 2. Any extra named presets from vehicles.txt not listed in vehicle_parts.txt (e.g. Police APC).
+    for (const auto& g : extraGroups) {
+        std::vector<uint32_t> uniqueExtra;
+        for (uint32_t p : g.presets) {
+            if (p && seenPresets.insert(p).second) uniqueExtra.push_back(p);
+        }
+        if (uniqueExtra.empty()) continue;
+        ++out.kitCount;
+        const std::string groupName = g.name.empty() ? modelTitle : g.name;
+        const int total = int(uniqueExtra.size());
+        for (int i = 0; i < total; ++i) {
+            Entry e;
+            e.preset = uniqueExtra[size_t(i)];
+            e.kit = 0;
+            e.groupName = groupName;
+            e.indexInGroup = i + 1;
+            e.groupTotal = total;
+            e.label = fmtLabel(groupName, i + 1, total);
+            out.entries.push_back(std::move(e));
+        }
+    }
+
+    // 3. Any additional live presets returned by the game native for the current kit.
+    std::vector<uint32_t> uniqueLive;
+    for (uint32_t p : livePresets) {
+        if (p && seenPresets.insert(p).second) uniqueLive.push_back(p);
+    }
+    if (!uniqueLive.empty()) {
+        const int total = int(uniqueLive.size());
+        const std::string groupName = modelTitle.empty() ? "Game Preset" : modelTitle + " (Game)";
+        for (int i = 0; i < total; ++i) {
+            Entry e;
+            e.preset = uniqueLive[size_t(i)];
+            e.kit = 0;
+            e.groupName = groupName;
+            e.indexInGroup = i + 1;
+            e.groupTotal = total;
+            e.label = fmtLabel(groupName, i + 1, total);
+            out.entries.push_back(std::move(e));
+        }
+    }
+
+    out.kitCount += int(seenKits.size());
+    if (out.kitCount == 0 && !out.entries.empty()) out.kitCount = 1;
+    return out;
+}
+
+inline int findPresetIndex(const std::vector<Entry>& entries, uint32_t preset) {
+    if (!preset) return -1;
+    for (size_t i = 0; i < entries.size(); ++i) {
+        if (entries[i].preset == preset) return int(i);
+    }
+    return -1;
+}
+
+inline int nextVariantIndex(int count, int currentIdx, int dir) {
+    if (count <= 0) return -1;
+    if (currentIdx < 0) return dir >= 0 ? 0 : count - 1;
+    return (currentIdx + (dir >= 0 ? 1 : -1) + count) % count;
+}
+
+}  // namespace vvariants

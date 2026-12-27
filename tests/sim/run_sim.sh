@@ -34,6 +34,12 @@ owned_test=$(mktemp)
 trap 'rm -f -- "$owned_test"' 0
 g++ -std=c++17 -O2 -Wall -Wextra -Werror ../scooter_owned_test.cpp -o "$owned_test" && "$owned_test"
 )
+# Vehicle Variants & Presets: cross-kit factory variant collector, deduplication, and cycling.
+(
+variants_test=$(mktemp)
+trap 'rm -f -- "$variants_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../vehvariants_test.cpp -o "$variants_test" && "$variants_test"
+)
 # Mod Shop (0.14.2, #363, #146): Back to Stock's plan and part names without the game's text markup.
 (
 shop_test=$(mktemp)
