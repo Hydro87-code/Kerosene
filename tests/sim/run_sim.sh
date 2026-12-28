@@ -28,6 +28,12 @@ scooter_test=$(mktemp)
 trap 'rm -f -- "$scooter_test"' 0
 g++ -std=c++17 -O2 -Wall -Wextra -Werror ../scooter_focus_test.cpp -o "$scooter_test" && "$scooter_test"
 )
+# The open menu's d-pad: the game's actions on it, from the game's table of actions.
+(
+actions_test=$(mktemp)
+trap 'rm -f -- "$actions_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../control_actions_test.cpp -o "$actions_test" && "$actions_test"
+)
 # Vehicle Variants & Presets: cross-kit factory variant collector, deduplication, and cycling.
 (
 variants_test=$(mktemp)

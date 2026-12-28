@@ -17,6 +17,7 @@
 #include "dpad_axis.h"
 #include "menu_stack.h"
 #include "row_step.h"
+#include "control_actions.h"
 #if defined(_WIN32) && defined(_MSC_VER)
 #include <xinput.h>  // 0.14.2 (#335): the pad tap thread's XINPUT_STATE (no import: looked up by ordinal)
 #endif
@@ -6857,9 +6858,41 @@ bool themePlaySound(const std::wstring& path) {
 // Works on every controller (including PS5 DualSense over HID/Bluetooth) and every layer even when
 // GameInput cannot be hooked, and blocks controller/keyboard actions side-channeled into GTA VI's KBM
 // sources by native-controls mods such as JF PC Native Controls (native_input.dll).
+// The names below cover what's known. What sits on the d-pad under other names (the radio wheel and the character switch
+// opened from Left and Right) comes from the game's own table of actions, looked up each time the menu opens
+// (control_actions.h, game build 1.0.2.1 only).
 // Set menu_control_actions=0 in settings.ini to turn off.
+static bool readGame(uint64_t at, void* out, size_t size) {
+#ifdef _WIN32
+    SIZE_T got = 0;  // a page that's gone fails the read instead of faulting
+    return ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(uintptr_t(at)), out, size, &got) && got == size;
+#else
+    (void)at, (void)out, (void)size;
+    return false;
+#endif
+}
+static std::vector<uint32_t> g_dpadActions;
+static void findDpadActions(const uint32_t* names, size_t count) {
+    if (getGameVersion() != KEROSENE_GAME_BUILD) return;
+    const std::unordered_set<uint32_t> known(names, names + count);
+    const auto found = control_actions::find(uint64_t(reinterpret_cast<uintptr_t>(getGameBase())), readGame, known);
+    static std::string s_said;
+    std::string said;
+    if (!found.actions) {
+        said = "the game's table of actions couldn't be read";
+    } else if (found.field < 0) {
+        said = util::fmt("no hashes recognised in the game's table of %u actions", found.actions);
+    } else {
+        said = util::fmt("%zu of the game's %u actions are on the d-pad or the arrows (hash at +0x%X):", found.hashes.size(),
+                         found.actions, unsigned(found.field));
+        for (uint32_t h : found.hashes) said += util::fmt(known.count(h) ? " %08X" : " %08X*", h);  // *: not among the names
+    }
+    if (found.field >= 0) g_dpadActions = found.hashes;  // else what an earlier look found still counts
+    if (said != s_said) util::log("ui: menu d-pad: %s", said.c_str());
+    s_said = said;
+}
 static double g_menuActionsUntil = -1e9;
-static void disableMenuControlActions() {
+static void disableMenuControlActions(double now) {
     static int s_enabled = -1;
     if (s_enabled < 0) {
         util::Ini ini;
@@ -6923,9 +6956,13 @@ static void disableMenuControlActions() {
         for (size_t i = 0; i < kCount; ++i) s_hashes[i] = util::joaat(kActions[i]);
         util::log("ui: menu_control_actions=1: disabling %zu game control actions while menu is open (+0.3s tail)", kCount);
     }
+    static double s_last = -1e9;
+    if (now - s_last > 0.5) findDpadActions(s_hashes, kCount);  // the menu just opened: bindings may have changed
+    s_last = now;
     for (size_t i = 0; i < kCount; ++i) {
         PAD::DISABLE_CONTROL_ACTION(0, s_hashes[i], FALSE);
     }
+    for (uint32_t h : g_dpadActions) PAD::DISABLE_CONTROL_ACTION(0, h, FALSE);
 }
 
 void tick(double now, float dt) {
@@ -6988,7 +7025,7 @@ void tick(double now, float dt) {
         }
     }
     if (g_open || g_text.active || g_capturing || now < g_menuActionsUntil) {
-        disableMenuControlActions();
+        disableMenuControlActions(now);
     }
     typingGuard(g_text.active);
 

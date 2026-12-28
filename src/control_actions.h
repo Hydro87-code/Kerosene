@@ -1,0 +1,104 @@
+// Kerosene - which of the game's actions sit on the d-pad (the open menu's own buttons), read from the game's table of
+// actions, so all of them can be switched off while the menu is open whatever their names are. No Windows or natives
+// here: tests/control_actions_test.cpp runs it.
+//
+// The table (game build 1.0.2.1; its place, stride, source fields and the pad's source numbers as published by
+// larp-more-better, prompted.rs): one record per action, each with a list of what it's bound to. A source is 0x1000 + a
+// virtual-key code for a key, 0x3000.. for the pad: up, right, down, left, Y, B, A, X, ...
+// Where a record keeps its action's hash isn't published: it's found by looking for the hashes of names that are known.
+#pragma once
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <unordered_set>
+#include <vector>
+
+namespace control_actions {
+
+constexpr uint64_t kCountRva = 0x0ab77bd4, kTableRva = 0x0ab77bd8;
+constexpr size_t kStride = 0x160, kSourceCount = 0x1c, kSources = 0x20;
+constexpr uint32_t kMaxActions = 8192, kMaxSources = 64;
+constexpr int kEnoughNames = 12;  // known names found in one field before it's taken for the hash
+
+inline bool dpad(uint32_t s) { return s >= 0x3000 && s <= 0x3003; }
+// The arrows and the number pad's 2 4 6 8: the menu's directions on a keyboard.
+inline bool arrow(uint32_t s) {
+    return (s >= 0x1025 && s <= 0x1028) || s == 0x1062 || s == 0x1064 || s == 0x1066 || s == 0x1068;
+}
+// An action on the d-pad goes. One on the arrows goes only if nothing but keys and the d-pad works it: steering or flying
+// that has a stick too stays.
+inline bool menuDirection(const std::vector<uint32_t>& sources) {
+    bool onArrow = false, other = false;
+    for (uint32_t s : sources) {
+        if (dpad(s)) return true;
+        if (arrow(s)) onArrow = true;
+        else if ((s & ~0xFFu) != 0x1000) other = true;
+    }
+    return onArrow && !other;
+}
+
+// Do two fields hold the same value in (nearly) every record? Then it's no matter which one is read.
+inline bool sameField(const std::vector<uint8_t>& table, int a, int b) {
+    size_t n = 0, same = 0;
+    for (size_t at = kStride; at + kStride <= table.size(); at += kStride, ++n)
+        same += std::memcmp(&table[at + size_t(a)], &table[at + size_t(b)], 4) == 0;
+    return n && same * 10 >= n * 9;
+}
+// The field of a record that holds the action's hash, or -1 when no field clearly does.
+inline int hashField(const std::vector<uint8_t>& table, const std::unordered_set<uint32_t>& known) {
+    int best = -1, bestHits = 0;
+    std::vector<int> hits(kStride / 4);
+    for (size_t f = 0; f + 4 <= kStride; f += 4) {
+        std::unordered_set<uint32_t> hit;
+        for (size_t at = f; at + 4 <= table.size(); at += kStride) {
+            uint32_t v;
+            std::memcpy(&v, &table[at], 4);
+            if (known.count(v)) hit.insert(v);
+        }
+        hits[f / 4] = int(hit.size());
+        if (hits[f / 4] > bestHits) bestHits = hits[f / 4], best = int(f);
+    }
+    if (bestHits < kEnoughNames) return -1;
+    for (size_t i = 0; i < hits.size(); ++i)
+        if (int(i * 4) != best && hits[i] * 2 >= bestHits && !sameField(table, best, int(i * 4))) return -1;
+    return best;
+}
+
+struct Result {
+    uint32_t actions = 0;           // records in the table (0: it couldn't be read)
+    int field = -1;                 // where a record keeps its hash (-1: not found, nothing is taken from the table)
+    std::vector<uint32_t> hashes;   // the actions on the menu's directions
+};
+
+// read(address, destination, size) -> bool, false for memory that isn't there.
+template <class Read>
+Result find(uint64_t image, Read read, const std::unordered_set<uint32_t>& known) {
+    Result r;
+    uint32_t count = 0;
+    uint64_t table = 0;
+    if (!image || !read(image + kCountRva, &count, sizeof(count)) || !read(image + kTableRva, &table, sizeof(table)) ||
+        !table || count < 2 || count > kMaxActions)
+        return r;
+    std::vector<uint8_t> all(size_t(count) * kStride);
+    if (!read(table, all.data(), all.size())) return r;
+    r.actions = count;
+    r.field = hashField(all, known);
+    if (r.field < 0) return r;
+    std::unordered_set<uint32_t> have;
+    std::vector<uint32_t> sources;
+    for (uint32_t i = 1; i < count; ++i) {  // 0 is no action
+        const uint8_t* rec = &all[size_t(i) * kStride];
+        uint32_t n = 0, hash = 0;
+        uint64_t at = 0;
+        std::memcpy(&n, rec + kSourceCount, 4);
+        std::memcpy(&at, rec + kSources, 8);
+        std::memcpy(&hash, rec + r.field, 4);
+        if (!hash || !n || n > kMaxSources || !at) continue;
+        sources.assign(n, 0);
+        if (!read(at, sources.data(), size_t(n) * 4)) continue;
+        if (menuDirection(sources) && have.insert(hash).second) r.hashes.push_back(hash);
+    }
+    return r;
+}
+
+}  // namespace control_actions
