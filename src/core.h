@@ -29,6 +29,7 @@
 
 #include "engine.h"
 #include "version.h"
+#include "ps5.h"
 
 // Xbox pad keys as ViceHook reports them (winuser.h guards these behind _WIN32_WINNT >= 0x0604).
 #ifndef VK_GAMEPAD_A
@@ -324,6 +325,7 @@ struct Menu {
     Menu& info(std::string label, std::string desc, std::function<std::string()> value = {});
     Menu& exp();                       // marks the last item experimental (EXP badge)
     Menu& na();                        // marks the last item unavailable (N/A badge, does nothing)
+    Menu& notOnPs5();                  // the PS5 build: N/A, with the reason (VIModLoader doesn't have what it needs). The PC build: nothing
     Menu& soon();                      // planned, not in this version: the last item is grayed out, tagged COMING SOON (0.15.0)
     Menu& offIf(std::string why);      // a reason: the last item is N/A and the player reads why; "": nothing changes (0.15.0)
     Menu& val(std::function<std::string()> v);  // right-hand text for the last item
@@ -371,6 +373,7 @@ bool textInputActive();
 void textInputLive(const std::string& initial, std::function<void(const std::string&)> onChange, std::function<void()> onEnter,
                    std::function<void()> onEnd);
 bool textInputLiveActive();
+std::string testTextValue();  // what the text box holds now
 void textInputStop();             // ends any text box without running its callbacks
 // Menu helpers (0.13.0, Favorites and Search All).
 int selected();                   // the selected row of the current page, -1 if none
@@ -411,6 +414,7 @@ bool padReading(util::Pad* out);
 int padBitsNow();
 int padBitsPrev();
 bool usingPad();
+void dropHiddenRows();  // PS5: the rows ps5::hidden names, off every page built so far (rebuilt pages do it themselves)
 void collectTyped(bool on);
 std::string takeTyped();
 // Modifiers (Key Bindings' combinations, 0.11.0): held when a key was last pressed, held now, held with the key a
@@ -515,6 +519,13 @@ int hotkey(Hotkey h);                       // the key in effect
 int autoHotkey(Hotkey h);                   // the automatic key on this emulator
 const char* hotkeyLabel(Hotkey h);          // "Open / Close Menu"
 const char* hotkeyIniKey(Hotkey h);         // "menu_key"
+void drewShapes(int n);                    // shapes drawn past the menu's own calls (the HUD): the menu leaves room for them
+int menuCostBeside();                      // and with the notifications and the HUD beside it
+void drewText(const char* s, float size);  // as drewShapes, a text
+int menuCost();                            // the PS5 build: the shapes of the menu's picture (ps5::kMenuRoom)
+int rowsOnShow();                          // the PS5 build: the rows the page shows at once
+int descOnShow();                          // the PS5 build: the description's lines it shows at once
+std::string keyIniName(int vk);             // keyName as settings.ini has it (the PS5 build shows "Touchpad+L2" for F11)
 std::string keyName(int vk);                // "F6", "Page Up"; "" for a key that can't be a hotkey
 int keyFromName(const std::string& name);   // keyName's inverse (case ignored; also 0x75); 0 if unknown
 bool reservedKey(int vk, std::string* who); // used by the emulator or ViceHook: who says by what; can't be a hotkey

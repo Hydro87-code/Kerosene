@@ -268,7 +268,8 @@ void rememberStock(const Vehicle& v, uint32_t slot, int64_t cur) {
 }
 
 // Fits waiting for their check, and batches (Full Upgrade, a saved vehicle) that say how many took when all are checked.
-struct Pending { Vehicle v; uint32_t slot = 0, item = 0; double at = 0; bool added = false; int batch = 0; };
+struct Pending { Vehicle v; uint32_t slot = 0, item = 0; double at = 0; bool added = false; int batch = 0;
+                 uint32_t was = 0; std::vector<uint32_t> next; };  // PS5: what was there, and what to try if it's refused (last first)
 struct Batch { int id = 0; std::string what; int total = 0, done = 0, took = 0; bool noForce = false; };
 std::vector<Pending> g_pending;
 std::vector<Batch> g_batches;
@@ -317,10 +318,29 @@ struct Car {
     Vehicle v;
     uint64_t model = 0;
     bool readable = false;
+    bool byGame = false;  // the lists are the game's own (dataCar's aren't)
     std::vector<uint32_t> slots;
     std::map<uint32_t, std::vector<uint32_t>> parts;
 };
 Car g_car;
+const std::vector<uint32_t>& modelParts(uint32_t slot);
+extern std::map<uint32_t, std::vector<uint32_t>> g_modelParts;
+// The PS5 build, when VIModLoader can't give the game's own lists for the car: its slots are the ones its model's parts go in (vehicle_model_parts.txt, by the game's slot native) and the ones that hold something now.
+const Car& dataCar() {
+    static Car s_last;
+    if (!natives()) return g_car;
+    if (s_last.v == g_car.v && s_last.model == g_car.model) return g_car = s_last;
+    load();
+    modelParts(0);
+    g_car.parts = g_modelParts;
+    for (const SlotInfo& s : g_slots)
+        if (!g_car.parts.count(s.hash) && readSlot(g_car.v, s.hash) > 0) g_car.parts[s.hash];
+    for (const auto& p : g_car.parts) g_car.slots.push_back(p.first);
+    g_car.readable = !g_car.slots.empty();
+    util::log("mod shop: %s: %zu slots, by its model's parts and what's on it", models::vehicleName(g_car.model).c_str(), g_car.slots.size());
+    if (g_car.readable) s_last = g_car;
+    return g_car;
+}
 const Car& car(bool fresh) {
     const Vehicle v = game::vehicle();
     if (!fresh && v == g_car.v && game::exists(v)) return g_car;
@@ -329,8 +349,10 @@ const Car& car(bool fresh) {
     if (!game::exists(v)) return g_car;
     g_car.model = game::modelOf(v);
     const vmods::Info* in = infoOf(v);
-    if (!in || !vmods::slotList(*in, &g_car.slots)) return g_car;
-    g_car.readable = true;
+    const bool listed = in && vmods::slotList(*in, &g_car.slots);
+    if (ps5::kOn && (!listed || g_car.slots.empty())) return dataCar();
+    if (!listed) return g_car;
+    g_car.readable = g_car.byGame = true;
     for (uint32_t s : g_car.slots) vmods::slotParts(*in, s, &g_car.parts[s]);
     // What the game listed, once per car (ViceHook.log): every slot, how many parts, and the part in it.
     static Vehicle s_logged;
@@ -394,6 +416,12 @@ int g_catalogState = 0;  // 0 not read, 1 reading by native, 2 ready, -1 unreada
 size_t g_classifyAt = 0;
 void readCatalog() {
     if (g_catalogState) return;
+    if (ps5::kOn && !vmods::catalog(&g_catalog) && game::nativeOk(kItemSlot)) {  // the parts with a name, by the slot native
+        load();
+        for (const auto& p : g_parts) g_catalog.push_back({p.first, 0, 0});
+        g_catalogState = g_catalog.empty() ? -1 : 1;
+        return;
+    }
     if (!vmods::catalog(&g_catalog) || g_catalog.empty()) {
         g_catalogState = -1;
         return;
@@ -508,6 +536,13 @@ bool upgradeSlot(uint32_t slot) {
     for (uint32_t s : skip) if (s == slot) return false;
     return groupOf(slot) == 0;
 }
+int rankOf(uint32_t part) {  // the N of "Stage N", "Level N", "Tier N" in its name, -1 none
+    const std::string n = util::lower(partName(part));
+    int rank = -1;
+    for (const char* w : {"stage ", "level ", "tier "})
+        if (const size_t at = n.find(w); at != std::string::npos) rank = atoi(n.c_str() + at + strlen(w));
+    return rank;
+}
 // The best of a slot's parts: the highest "Stage N" / "Level N" / "N" in its name, else the last the game lists.
 uint32_t best(const std::vector<uint32_t>& parts) {
     uint32_t pick = parts.empty() ? 0 : parts.back();
@@ -538,11 +573,43 @@ bool stillFitting(const Vehicle& v) {
     return true;
 }
 
+// The PS5 build, without the game's own lists: which upgrades suit the car can't be read, so each slot gets the best there is by its name, and the next
+// one down for every one the game refuses (tick), at most six; none taken: what was there goes back on.
+void upgradeByTrying(const Vehicle& v) {
+    readCatalog();
+    if (g_catalogState == 1) return util::notify("Reading the game's parts: try again in a moment");
+    beginBatch(i18n::tr("Full Upgrade"));
+    int n = 0, already = 0;
+    for (const SlotInfo& s : g_slots) {
+        if (!upgradeSlot(s.hash)) continue;
+        std::vector<std::pair<int, uint32_t>> all;  // the best last
+        std::set<uint32_t> seen;
+        auto add = [&](uint32_t p) { const int r = rankOf(p); if (r >= 0 && seen.insert(p).second) all.push_back({r, p}); };
+        for (uint32_t p : listed(s.hash)) add(p);
+        if (const auto it = g_bySlot.find(s.hash); it != g_bySlot.end()) for (uint32_t p : it->second) add(p);
+        if (all.empty()) continue;
+        std::stable_sort(all.begin(), all.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        if (all.size() > 6) all.erase(all.begin(), all.end() - 6);
+        const int64_t cur = readSlot(v, s.hash);
+        const int has = cur > 0 ? rankOf(uint32_t(cur)) : -1;
+        while (!all.empty() && all.front().first <= has) all.erase(all.begin());  // nothing below what it has
+        if (all.empty()) { ++already; continue; }
+        const uint32_t item = all.back().second;
+        all.pop_back();
+        fit(v, s.hash, item, false);
+        if (!g_pending.empty() && g_pending.back().item == item) for (const auto& p : all) g_pending.back().next.push_back(p.second);
+        ++n;
+    }
+    endBatch();
+    if (!n) util::notify(already ? i18n::tr("Already fully upgraded (%d slots)").c_str() : i18n::tr("The game lists no upgrade parts for this vehicle").c_str(), already);
+}
+
 void fullUpgrade() {
     const Vehicle v = needCar();
     if (!v.valid() || stillFitting(v)) return;
     const Car& c = car(true);
     if (!c.readable) return util::notify("The parts list can't be read on this game build (1.0.2.1 only)");
+    if (ps5::kOn && !c.byGame) return upgradeByTrying(v);
     beginBatch(i18n::tr("Full Upgrade"));
     int n = 0, already = 0;
     for (uint32_t s : c.slots) {
@@ -929,6 +996,7 @@ void buildArmour(ui::Menu& m) {
 
 void buildRoot(ui::Menu& m) {
     load();
+    if (ps5::kOn) readCatalog();  // sorted over the next frames (tick), ready by the time it's asked for
     const Car& c = car(true);
     if (!game::exists(c.v)) {
         m.info("Get in a vehicle", "The Mod Shop changes the vehicle you're in: get in one to see its slots and "
@@ -1091,7 +1159,7 @@ void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart) {
         if (g_pending[i].v == v && g_pending[i].slot == slot && !g_pending[i].batch) g_pending.erase(g_pending.begin() + long(i));
         else ++i;
     }
-    g_pending.push_back({v, slot, item, util::now() + 0.4, added || !item, g_openBatch});
+    g_pending.push_back({v, slot, item, util::now() + 0.4, added || !item, g_openBatch, uint32_t(cur > 0 ? cur : 0), {}});
     for (Batch& b : g_batches) if (b.id == g_openBatch) ++b.total;
     if (g_cur.v == v && g_cur.slot == slot) g_cur.at = 0;  // the page reads it again
 }
@@ -1158,6 +1226,14 @@ void tick(double now) {
             ++i;
             continue;
         }
+        if (ps5::kOn && !took && p.item && got <= 0 && !p.next.empty()) {  // refused: the next one down
+            p.item = p.next.back(), p.next.pop_back();
+            nativeFit(p.v, p.item);
+            p.at = now + 0.4;
+            ++i;
+            continue;
+        }
+        if (ps5::kOn && !took && p.item && got <= 0 && p.was) nativeFit(p.v, p.was);  // never left without what it had
         if (!took) {
             util::log("mod shop: %s: %s (%08X) didn't show in its slot (it holds %08llX)", slotName(p.slot).c_str(),
                       partName(p.item).c_str(), p.item, (unsigned long long)got);

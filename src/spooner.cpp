@@ -626,7 +626,10 @@ bool keyHeld(int vk) {
 bool g_keysOff = false;  // typing in a text box, or capturing a hotkey
 bool held(Act a) { const int vk = vkOf(a); return vk && !g_keysOff && keyHeld(vk); }
 std::string keyOf(Act a) { const int vk = vkOf(a); return vk ? g_keyOpts[size_t(g_bindIdx[a])].name : "(none)"; }
-std::string modeKey() { return ui::keyName(ui::hotkey(ui::Hotkey::Spooner)); }
+std::string modeKey() {
+    if (ps5::kOn) return settingsm::hotkeyValue(ui::Hotkey::Spooner);
+    return ui::keyName(ui::hotkey(ui::Hotkey::Spooner));
+}
 bool g_actWas[aCount];
 bool pressedAct(Act a) {  // the moment its key goes down
     const bool d = held(a);
@@ -651,7 +654,7 @@ struct PadIn {
     WORD btn = 0, prev = 0;
 } g_pad;
 WORD g_padSwallow = 0;     // buttons held when Spooner Mode started (or the browser opened): nothing until let go
-bool g_padUsed = false;    // the pad was used last, not the keyboard or mouse: the bar shows its buttons
+bool g_padUsed = ps5::kOn;    // the pad was used last, not the keyboard or mouse: the bar shows its buttons
 bool g_padFast = false;    // L3: four times the speed until pressed again
 bool g_ownRight = false;   // the right stick is Spooner Mode's (the game doesn't get it: pads::keepCameraPad)
 
@@ -1740,7 +1743,18 @@ void browserInput(double t) {
             else back = true;
         }
         if (padPressed(kPadX)) del = true;
+#ifdef KEROSENE_PS5
+        if (padPressed(kPadY)) {  // the console's keyboard: Triangle asks for it, the text goes in the browser's search line
+            ui::textInput("Search", b.query, [](const std::string& s) {
+                g_br.query = util::lower(s);
+                g_br.dirty = true;
+                g_br.sel = g_br.top = 0;
+            });
+            return;
+        }
+#else
         if (padPressed(kPadY)) { browserOpen(false); return; }
+#endif
     }
     move -= b.wheel;  // the wheel forwards goes up the list
     b.wheel = 0;
@@ -1806,7 +1820,9 @@ void look(bool menuOpen, float dt) {
     g_cam.lastGp = gr;
     g_cam.haveGp = true;
     float yaw = 0.f, pitch = 0.f, mx = 0.f, my = 0.f;
-    if (!turnByMouse(!menuOpen, g_ownRight, std::fabs(gy) + std::fabs(gp), g_fov, &mx, &my)) yaw += gy, pitch += gp;
+    if (ps5::kOn) {  // no mouse: the stick below, or the game's camera where the stick is still its
+        if (!g_ownRight) yaw += gy, pitch += gp;
+    } else if (!turnByMouse(!menuOpen, g_ownRight, std::fabs(gy) + std::fabs(gp), g_fov, &mx, &my)) yaw += gy, pitch += gp;
     yaw -= mx;
     pitch -= my;
     if (!menuOpen) {
@@ -1844,7 +1860,7 @@ void fly(bool menuOpen, float dt) {
             fwd = (held(aFwd) ? 1.f : 0.f) - (held(aBack) ? 1.f : 0.f);
             side = (held(aRight) ? 1.f : 0.f) - (held(aLeft) ? 1.f : 0.f);
             up = ((held(aUp) || held(aUp2)) ? 1.f : 0.f) - (held(aDown) ? 1.f : 0.f);
-            if (fwd != 0.f || side != 0.f || up != 0.f) g_padUsed = false;
+            if (fwd != 0.f || side != 0.f || up != 0.f) g_padUsed = ps5::kOn;
             mult = (held(aFast) ? 4.f : 1.f) * (held(aSlow) ? 0.25f : 1.f);
         }
         if (g_pad.have) {  // the sticks fly while browsing too
@@ -1956,7 +1972,7 @@ void mouseFrame(double t) {
     const bool padOk = g_pad.have && !g_br.open && !padComboBusy();  // the browser has the pad's buttons while it's open
     const bool nowL = mouseL || (!g_br.open && held(aGrab)) || (padOk && padHeld(kPadA));
     const bool nowR = mouseR || (padOk && padHeld(kPadB));
-    if (mouseL || mouseR) g_padUsed = false;
+    if (mouseL || mouseR) g_padUsed = ps5::kOn;
     const bool lp = nowL && !lWas, lr = !nowL && lWas, rp = nowR && !rWas;
     lWas = nowL;
     rWas = nowR;
@@ -1965,7 +1981,7 @@ void mouseFrame(double t) {
     static int pgWas = 0;
     const int pg = g_br.open ? 0 : (held(aNear) ? 1 : 0) - (held(aFar) ? 1 : 0);  // Page Up / Down page the browser
     int wheel = mouse::takeWheel();
-    if (wheel) g_padUsed = false;
+    if (wheel) g_padUsed = ps5::kOn;
     if (g_br.open) {  // the wheel scrolls the browser
         g_br.wheel += wheel;
         wheel = 0;
@@ -2188,7 +2204,10 @@ void drawBrowser() {
     // Search, or where you are
     ui::rect(x, y, w, L.crumbH, withA(L.crumbBar, 0xFF));
     const float ccy = y + L.crumbH * 0.5f;
-    if (!b.query.empty()) {
+    if (ps5::kOn && ui::textInputActive()) {
+        ui::text(ui::fitText(i18n::tr("Search:") + " " + ui::testTextValue() + "_", w - L.padX * 2.f, L.textSmall), x + L.padX, ccy,
+                 L.textSmall, acc2, 0);
+    } else if (!b.query.empty()) {
         ui::text(ui::fitText(i18n::tr("Search:") + " " + b.query + "_", w - L.padX * 2.f - ui::PX(60), L.textSmall), x + L.padX, ccy,
                  L.textSmall, acc2, 0);
         ui::text(util::fmt(i18n::tr("%d found").c_str(), n), x + w - L.padX, ccy, L.textSmall, L.textDim, 2);
@@ -2287,7 +2306,10 @@ void drawBrowser() {
 
     // Keys
     std::string hint;
-    if (g_padUsed)
+    if (ps5::kOn)
+        hint = ui::textInputActive() ? "Cross: search   Circle: cancel"
+                                     : "Cross: spawn  Circle: back  Triangle: search  Square: delete  L1 / R1: tabs";
+    else if (g_padUsed)
         hint = util::fmt(i18n::tr("%s spawn   %s back   %s / %s tabs   %s delete   %s close").c_str(), padName(kPadA).c_str(),
                          padName(kPadB).c_str(), padName(kPadLB).c_str(), padName(kPadRB).c_str(), padName(kPadX).c_str(),
                          padName(kPadY).c_str());
@@ -2426,7 +2448,7 @@ void drawPanel(const Rec* s) {
                                      (uint64_t(g_turnIdx & 7) << 6) | (uint64_t(ui::hotkey(ui::Hotkey::Spooner) & 0xFFFF) << 9) |
                                      (uint64_t(std::lround(ui::winAspect() * 100.f) & 0x3FF) << 26));
     const float size = L.textSmall;
-    const std::string hideK = keyOf(aHide), exitK = modeKey();
+    const std::string hideK = keyOf(aHide), exitK = ps5::kOn ? i18n::tr("Hold") + " " + padName(kPadB) : modeKey();
     const std::string hideW = i18n::tr("Hide HUD"), exitW = i18n::tr("Exit");
     const float inX = ui::PX(3) + L.padX;  // past the stripe
     if (key != s_key) {
@@ -2699,6 +2721,39 @@ void buildDb(ui::Menu& m) {
 
 void buildControls(ui::Menu& m) {
     m.info("Spooner Mode On / Off", "A hotkey: change it in Settings > Hotkeys.", [] { return modeKey(); });
+#ifdef KEROSENE_PS5  // every button, one row each; they're fixed, and the game gets none of the controller meanwhile
+    static const struct { const char *what, *button, *more; } kRows[] = {
+        {"---- Camera ----", "", ""},
+        {"Fly", "Left stick", "Where the camera looks."},
+        {"Look", "Right stick", ""},
+        {"Up / Down", "R2 / L2", ""},
+        {"Fast Mode", "L3", "Four times the speed until you press it again."},
+        {"Flight Speed", "D-pad up / down", "With nothing in your hands."},
+        {"---- Editing ----", "", ""},
+        {"Select / Drag", "Cross", "A tap selects what's under the crosshair, held it drags."},
+        {"Deselect", "Circle", ""},
+        {"Nearer / Farther", "D-pad up / down", "While dragging. R1 held with the right stick up or down does it smoothly."},
+        {"Turn", "L1 / R1", "A step each press (Turn Step on the Spooner page)."},
+        {"Turn Freely", "Hold L1 + right stick", "Left and right turns it, up and down tips it."},
+        {"Roll", "Hold R1 + right stick", ""},
+        {"Place on Ground", "Square", ""},
+        {"Freeze / Unfreeze", "Options", ""},
+        {"Level", "R3", "Pitch and roll back to 0."},
+        {"Copy", "D-pad left", "A copy in the same place, selected."},
+        {"Attach / Detach", "D-pad right", "Attach the selection to the vehicle under the crosshair, or detach it."},
+        {"Delete", "Touchpad, twice", ""},
+        {"---- More ----", "", ""},
+        {"Object Browser", "Triangle", "Everything you can spawn by category, with search, recent spawns and placed items."},
+        {"Search in the Browser", "Triangle", "Opens the console's keyboard: Done, then Cross."},
+        {"Leave Spooner Mode", "Hold Circle", "With nothing selected."},
+    };
+    for (const auto& r : kRows) {
+        const std::string button = r.button;
+        if (button.empty()) m.info(r.what, "");
+        else m.info(r.what, r.more, [button] { return button; });
+    }
+    return;
+#endif
     m.info("Mouse", "Fixed: left click selects (hold to drag), right click deselects, the wheel does Nearer / Farther.",
            [] { return i18n::tr("left, right, wheel"); });
     // 0.12.0: the pad's buttons are fixed (every pad Kerosene reads; the game gets none of it in Spooner Mode)
@@ -2857,6 +2912,8 @@ int buildMenu() {
         .real("Flight Speed", &g_speed, 0.05f, 20.f, 0.05f, "%.2fx", "10 m/s times this. The wheel changes it in Spooner Mode when nothing is held.", savePrefs)
         .real("Camera FOV", &g_fov, 20.f, 110.f, 5.f, "%.0f", "The Spooner camera's field of view.", savePrefs);
     camfeel::rows(ui::get(g_mainM));
+    if (ps5::kOn)
+        ui::get(g_mainM).toggle("Hide HUD", &g_hudOff, "Hides everything Spooner Mode draws (crosshair, boxes, names and the button guide) for a clean view, until it's turned off here.").noSave();
     ui::get(g_mainM)
         .list("Move Step", &g_moveIdx, kMoveNames, "The step of the X / Y / Z and offset rows.", savePrefs)
         .list("Turn Step", &g_turnIdx, kTurnNames, "Degrees per wheel click when turning, and the step of the rotation rows.", savePrefs)
@@ -2885,7 +2942,7 @@ int buildMenu() {
 
 void tick(double now, float dt) {
     g_keysOff = ui::textInputActive() || ui::capturingKey();
-    if (ui::keyPressed(ui::hotkey(ui::Hotkey::Spooner)) && !g_keysOff) g_want = !g_want;
+    if (ps5::kOn ? ui::hotkeyPressed(ui::Hotkey::Spooner) : ui::keyPressed(ui::hotkey(ui::Hotkey::Spooner)) && !g_keysOff) g_want = !g_want;
 
     // The pages follow the selection while they're open.
     if (ui::isOpen()) {
@@ -2938,6 +2995,20 @@ void tick(double now, float dt) {
     g_ownRight = pads::cameraPadKept();
     readPad();
     if (menuOpen) g_padSwallow |= g_pad.btn;  // the menu's A, B and d-pad do nothing here when it closes
+#ifdef KEROSENE_PS5
+    static bool s_typing = false;
+    if (g_keysOff || s_typing) g_padSwallow |= g_pad.btn;  // the text box's, and the press that ended it
+    s_typing = g_keysOff;
+    static double s_leaveAt = 0;  // Circle held with nothing selected: out. One that deselected something has to be let go first
+    if (menuOpen || g_br.open || !padHeld(kPadB)) s_leaveAt = 0;
+    else if (padPressed(kPadB)) s_leaveAt = sel() || g_grabbing ? 0 : now + 0.6;
+    else if (s_leaveAt && now >= s_leaveAt) {
+        s_leaveAt = 0;
+        g_want = false;
+        leave();
+        return;
+    }
+#endif
     // Clicks reach the game as well (larp polls the buttons): no shooting in Spooner Mode.
     PLAYER::DISABLE_PLAYER_FIRING(static_cast<Any>(game::player()), TRUE);
     mouse::take(!menuOpen && mouse::gameFocused());  // the wheel and clicks are ours, not the game's

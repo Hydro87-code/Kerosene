@@ -200,6 +200,7 @@ void addTo(Vehicle v) {
         const double t0 = util::now();
         const bool catalog = fromCatalog(now);
         if (!catalog) {
+            if (ps5::kOn) return util::notify("Police Siren: the game's siren parts weren't found");  // no search of its memory there
             if (now.empty()) return util::notify("Police Siren: can't read this vehicle's parts");
             scan(now);
         }

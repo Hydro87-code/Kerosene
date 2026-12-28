@@ -37,7 +37,51 @@
 // keeps a pad button, stick or trigger from the game. The menu and every hotkey are the keyboard's.
 #include "kerosene.h"
 
-#if defined(_WIN32)
+#ifdef KEROSENE_PS5  // the loader reads the DualSense (getPadState) and keeps its buttons from the game: nothing here to do
+namespace pads {
+namespace {
+bool g_padInput = true;
+}
+bool enabled() {
+    static const bool read = [] {
+        util::Ini ini;
+        ini.load(util::dataDir() + L"settings.ini");
+        return g_padInput = ini.geti("pad_input", 1) != 0;
+    }();
+    return read;
+}
+bool readHid(util::Pad*, int*) { return false; }
+int connectedFamily() { return 1; }
+void padSeen() {}
+void keepFromGame() {}
+void keepCameraPad(bool rightStick) {
+    if (enabled()) ps5::keepPad(rightStick);
+}
+bool cameraPadKept() { return enabled(); }
+bool guardPad(uint32_t, uint32_t, uint32_t) { return false; }
+bool layerButtons(uint32_t* xinput) { *xinput = 0; return false; }
+void tick() {}
+void block(uint32_t what) {
+    uint32_t vh = what & VH_BLOCK_KEYBOARD;
+    if ((what & VH_BLOCK_PAD_NAV) && enabled()) vh |= VH_BLOCK_PAD_NAV;
+    if (vh) blockGameInput(vh);
+}
+bool blockKey(int) { return false; }
+// Drivetrain & Sound's own shift buttons: while one is being told apart (a tap or a hold), the game doesn't act on it.
+bool drivingMask(unsigned int hide) {
+    if (!enabled()) return false;
+    ps5::drivingOff(hide);
+    return true;
+}
+void shutdown() {}
+#ifndef _WIN32  // the simulator's (sim.cpp)
+int g_simCamKeep = 0;
+bool g_simCamRight = false, g_simKeyFilter = false, g_simLayerPad = false;
+uint32_t g_simGuardHide = 0, g_simGuardPass = 0, g_simLayerButtons = 0;
+std::vector<int> g_simBlocked;
+#endif
+}  // namespace pads
+#elif defined(_WIN32)
 extern "C" {
 #include <hidsdi.h>  // some SDKs' hidsdi.h has no extern "C" of its own; wrapping it is harmless where it does
 }

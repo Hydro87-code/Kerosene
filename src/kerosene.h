@@ -69,6 +69,8 @@ inline Vector3 toVector3(const engine::Vec3& v) {
 // ============================================================================================
 namespace game {
 Ped me();
+void rememberFrame(bool on);  // PS5: me(), player() and lead() keep their answer until it's off or forgotten (main.cpp)
+void forgetFrame();           // ... you may be someone else now
 int player();
 Vehicle vehicle();         // the vehicle the player is using, or none
 bool driverSeat();         // sitting in the driver's seat of a vehicle now (not getting in or out)
@@ -87,6 +89,8 @@ bool modelIsPed(uint64_t key);
 bool modelIsVehicle(uint64_t key);
 bool modelIsBoat(uint64_t key);
 bool modelValid(uint64_t key);
+void requestModel(uint64_t key);  // starts it streaming in, without waiting
+bool modelLoaded(uint64_t key);
 bool loadModel(uint64_t key, int timeoutMs);  // waits: worker fiber only
 void releaseModel(uint64_t key);
 bool setPlayerModel(uint64_t key);            // waits: worker fiber only (creates the ped, takes control)
@@ -370,6 +374,10 @@ bool applyKeepingBody(const Vehicle& v, uint32_t preset);
 // Creates a fresh vehicle directly from a preset hash via the game's vehicle-create queue (1.0.2.1 only; worker fiber).
 // Ensures turrets (APC) and secondary-kit bodies/lights initialize cleanly.
 bool canSpawnFromPreset();
+// A preset can be put on a car of its own, to look at: built whole from it, or (PS5: no create queue there) the plain
+// model with the preset put on, as the Spawner's versions are.
+bool canRebuild();  // a variant built whole: canSpawnFromPreset, or on a PS5 until the game has refused one
+bool canPreview();
 bool spawnFromPreset(uint32_t preset, uint64_t expectedModelKey, Vector3 pos, float headingDeg,
                      const Vehicle& ignoreVeh, Vehicle* out);
 uint32_t kitOf(const Vehicle& v);                   // its mod kit (logs), 0 if unknown
@@ -399,6 +407,7 @@ namespace heat {
 void clearHeat();            // the red stars: every record's heat level to 0 ("Heat cleared")
 // UI fiber (0.14.2, #368): the same without waiting: done(cleared, top, final) when the search (a thread) ends. Not final:
 // none found yet, and another search follows (retries of them, kRetry apart). cleared -1: not 1.0.2.1 (done at once).
+bool quick();  // false (PS5): clearing the heat takes the long memory search
 void clearAsync(std::function<void(int cleared, int top, bool final)> done, int retries);
 void clearIdentification();  // the clothing, appearance and vehicle icons off
 std::string levelText();     // the highest heat level in the records found ("-" none, "..." while looking)
@@ -470,6 +479,9 @@ bool active();
 void tick(double now);  // UI fiber, every frame: the hotkey, and stops it on arrival or when you take over
 }  // namespace vautodrive
 namespace vehicles {
+// The PS5 build's previews (vehicles here, people and animals in peds.cpp): where one of this size stands this frame
+Vector3 previewSpot(double now, bool fresh, float halfLen, float halfWid, float bottom);
+int previewOpacity();  // %
 int buildSpawner();
 int buildOptions();
 void tick(double now);
@@ -498,6 +510,7 @@ void save();
 // Take Screenshot (shots.cpp, 0.15.0, #305). UI fiber.
 namespace shots { void rows(ui::Menu& m); void tick(double now); void stop(); }
 namespace peds {
+Ped previewPed();     // the Ped Spawner's preview (PS5): nobody, so not in game::nearbyPeds
 int buildMenu();      // Player > Model Changer (0.11.0; the Peds page before)
 int spawnerMenu();    // Spawner > Ped Spawner (after buildMenu)
 void tick(double now);  // UI fiber: the Restore Original Character hotkey, Phone Guard and the model notice (#41)
@@ -1212,6 +1225,7 @@ size_t testRecent();
 size_t testObjects();
 }  // namespace hashspawn
 namespace vspawn {
+bool vehicleWhole(uint32_t preset, Vector3 pos, float heading, Vehicle* out, std::string* why);  // built from a preset (the PS5 build)
 bool vehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out, std::string* why);
 bool ped(uint64_t key, Vector3 pos, float heading, Ped* out, std::string* why);
 // dynamic (0.14.1): the create's cell 6, GTA V's CREATE_OBJECT "dynamic": off, the game makes a fixed prop with no physics

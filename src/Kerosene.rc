@@ -6,6 +6,7 @@
 // compiler reads it in the system's code page).
 #include <winver.h>
 #include "version.h"
+#include "ps5.h"
 
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION     KEROSENE_VERSION_MAJOR, KEROSENE_VERSION_MINOR, KEROSENE_VERSION_PATCH, 0
@@ -21,7 +22,11 @@ BEGIN
         BLOCK "040904B0"
         BEGIN
             VALUE "CompanyName",      "ACDevkit and the Kerosene contributors"
+#ifdef KEROSENE_PS5
+            VALUE "FileDescription",  "Kerosene PS5 beta (PS5 only, for VIModLoader)"
+#else
             VALUE "FileDescription",  "Kerosene, a story-mode mod menu for ViceHook"
+#endif
             VALUE "FileVersion",      KEROSENE_VERSION_STRING
             VALUE "InternalName",     "Kerosene"
             VALUE "LegalCopyright",   "Copyright (c) 2026 ACDevkit and the Kerosene contributors. MIT License."

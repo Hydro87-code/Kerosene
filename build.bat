@@ -11,11 +11,14 @@ rem
 rem   build.bat lab   a developer build with the lab in it (src\lab.cpp: lab.run commands, screenshots, key presses).
 rem                   Never ship it: release.bat always builds without the lab and refuses a Kerosene.asi that has it.
 rem                   build_lab.cmd does the same with a double-click. Only this argument turns it on, never a variable.
+rem   build.bat ps5   Kerosene for PS5 (VIModLoader): controller only, lighter drawing. build\Kerosene.asi says "PS5 ONLY".
 setlocal EnableExtensions
 cd /d "%~dp0"
 
 set "LAB_FLAG="
 if /i "%~1"=="lab" set "LAB_FLAG=/DKEROSENE_LAB"
+set "PS5_FLAG="
+if /i "%~1"=="ps5" set "PS5_FLAG=/DKEROSENE_PS5"
 
 rem A double-clicked .bat is launched with cmd /c, which closes the window the moment we exit.
 echo %CMDCMDLINE% | findstr /I /C:"/c " >nul && set "PAUSE_AT_END=1"
@@ -93,11 +96,11 @@ where rc >nul 2>&1
 if errorlevel 1 (
   echo Warning: rc.exe ^(Windows SDK^) not found: Kerosene.asi is built without its version info.
 ) else (
-  rc /nologo /Isrc /fo build\Kerosene.res src\Kerosene.rc
+  rc /nologo %PS5_FLAG% /Isrc /fo build\Kerosene.res src\Kerosene.rc
   if errorlevel 1 goto fail
   set "RES=build\Kerosene.res"
 )
-if defined LAB_FLAG (echo Building Kerosene.asi WITH THE DEVELOPER LAB ^(not for release^)...) else echo Building Kerosene.asi...
+if defined LAB_FLAG (echo Building Kerosene.asi WITH THE DEVELOPER LAB ^(not for release^)...) else if defined PS5_FLAG (echo Building Kerosene.asi for PS5...) else echo Building Kerosene.asi...
 rem /Brepro: the same source always builds the same Kerosene.asi, byte for byte (no time stamps), so a build checked
 rem (or sent to an antivirus vendor) before a release is the very file the release ships.
 rem Drivetrain & Sound (#211): its game callbacks (src\drivetrain\vehicle_audio.cpp) use SafetyHook 0.7.0, which needs
@@ -115,9 +118,9 @@ if not exist "%SH%\safetyhook.obj" (
   cl /nologo /std:c++latest /O2 /EHsc /MT /Brepro /utf-8 /c /D_CRT_SECURE_NO_WARNINGS /I"%SH%" /Fo"%SH%\safetyhook.obj" "%SH%\safetyhook.cpp"
   if errorlevel 1 goto fail
 )
-cl /nologo /std:c++latest /O2 /EHsc /MT /Brepro /utf-8 /c /D_CRT_SECURE_NO_WARNINGS /I"%SH%" /I"%VICEHOOK_SDK%\inc" /Isrc /Fobuild\vehicle_audio.obj src\drivetrain\vehicle_audio.cpp
+cl /nologo /std:c++latest /O2 /EHsc /MT /Brepro /utf-8 /c /D_CRT_SECURE_NO_WARNINGS %PS5_FLAG% /I"%SH%" /I"%VICEHOOK_SDK%\inc" /Isrc /Fobuild\vehicle_audio.obj src\drivetrain\vehicle_audio.cpp
 if errorlevel 1 goto fail
-cl /nologo /std:c++17 /O2 /EHsc /MT /LD /utf-8 /W3 /Brepro /D_CRT_SECURE_NO_WARNINGS %LAB_FLAG% /I"%VICEHOOK_SDK%\inc" /Isrc /Fobuild\ src\*.cpp "%SH%\safetyhook.obj" "%SH%\Zydis.obj" build\vehicle_audio.obj %RES% /link /Brepro /LIBPATH:"%VHLIBDIR%" ViceHook.lib user32.lib gdi32.lib /OUT:build\Kerosene.asi > build\cl.log 2>&1
+cl /nologo /std:c++17 /O2 /EHsc /MT /LD /utf-8 /W3 /Brepro /D_CRT_SECURE_NO_WARNINGS %LAB_FLAG% %PS5_FLAG% /I"%VICEHOOK_SDK%\inc" /Isrc /Fobuild\ src\*.cpp "%SH%\safetyhook.obj" "%SH%\Zydis.obj" build\vehicle_audio.obj %RES% /link /Brepro /LIBPATH:"%VHLIBDIR%" ViceHook.lib user32.lib gdi32.lib /OUT:build\Kerosene.asi > build\cl.log 2>&1
 set "CL_ERR=%errorlevel%"
 rem The compiler's output is kept in build\cl.log (what failed, for a report), and shown here as before.
 type build\cl.log

@@ -54,8 +54,28 @@ struct QuietSpawn {
 };
 
 // ---- player & entities ----------------------------------------------------------------------------
+#ifdef KEROSENE_PS5
+// Asked once a frame while the UI fiber goes through its steps (main.cpp), not a dozen times: nothing changes who you are
+// between them but the calls that end it here (forgetFrame).
+static struct { bool on = false, ped = false, idx = false, lead = false, known = false; Ped me{}; int player = 0, who = -1; } g_frame;
+void rememberFrame(bool on) { g_frame.on = on, g_frame.ped = g_frame.idx = g_frame.lead = false; }
+void forgetFrame() { g_frame.ped = g_frame.idx = g_frame.lead = g_frame.known = false; }
+Ped me() {
+    if (!g_frame.on) return PLAYER::PLAYER_PED_ID();
+    if (!g_frame.ped || !g_frame.me.valid()) g_frame.me = PLAYER::PLAYER_PED_ID(), g_frame.ped = true;
+    return g_frame.me;
+}
+int player() {
+    if (!g_frame.on) return PLAYER::GET_PLAYER_INDEX();
+    if (!g_frame.idx) g_frame.player = PLAYER::GET_PLAYER_INDEX(), g_frame.idx = true;
+    return g_frame.player;
+}
+#else
+void rememberFrame(bool) {}
+void forgetFrame() {}
 Ped me() { return PLAYER::PLAYER_PED_ID(); }
 int player() { return PLAYER::GET_PLAYER_INDEX(); }
+#endif
 Vehicle vehicle() { return PED::GET_VEHICLE_PED_IS_USING(me(), FALSE); }
 bool driverSeat() {
     const Ped p = me();
@@ -87,6 +107,11 @@ bool modelIsPed(uint64_t k) { return k && bool8(vh::invoke<uint64_t>(id::IS_MODE
 bool modelIsVehicle(uint64_t k) { return k && bool8(vh::invoke<uint64_t>(id::IS_MODEL_A_VEHICLE, k)); }
 bool modelIsBoat(uint64_t k) { return k && bool8(vh::invoke<uint64_t>(id::IS_THIS_MODEL_A_BOAT, k)); }
 bool modelValid(uint64_t k) { return k && bool8(vh::invoke<uint64_t>(id::IS_MODEL_VALID, k)); }
+
+void requestModel(uint64_t k) {
+    if (k) vh::invoke<void>(id::REQUEST_MODEL, k, FALSE);
+}
+bool modelLoaded(uint64_t k) { return k && bool8(vh::invoke<uint64_t>(id::HAS_MODEL_LOADED, k)); }
 
 bool loadModel(uint64_t k, int timeoutMs) {
     if (!k) return false;
@@ -344,6 +369,7 @@ static void show(const Entity& e) {
 // moving into or out of an NPC that was already in the world, so it keeps its own outfit and equipment (woxa99, #20).
 static bool takeControl(const Ped& p, BOOL fresh = TRUE) {
     vh::invoke<uint64_t>(kChangePlayerPed, player(), p, fresh, FALSE, FALSE);
+    forgetFrame();
     for (int i = 0; i < 30; ++i) {
         if (me() == p) return true;
         WAIT(50);
@@ -663,7 +689,24 @@ constexpr uint32_t kLeadJason = 0x072B3FF4u, kLeadLucia = 0xD058819Fu;  // joaat
 Ped leadPed(uint32_t pers) { return PERSCHAR::_GET_PERSCHAR_PED_INDEX(PERSCHAR::VI_GET_PERSISTENT_CHARACTER(pers)); }
 }  // namespace
 
+static int leadNow();
 int lead() {
+#ifdef KEROSENE_PS5
+    if (g_frame.on) {
+        // The same ped stays the same lead: asked again twice a second, or as soon as you're another ped.
+        static Ped s_of{};
+        static double s_at = -1e9;
+        if (!g_frame.lead) {
+            const double now = util::now();
+            if (!g_frame.known || me() != s_of || now - s_at > 0.5 || now < s_at) g_frame.who = leadNow(), s_of = me(), s_at = now;
+            g_frame.lead = g_frame.known = true;
+        }
+        return g_frame.who;
+    }
+#endif
+    return leadNow();
+}
+static int leadNow() {
     const Ped m = me();
     if (!exists(m)) return -1;
     if (leadPed(kLeadJason) == m) return 1;
@@ -715,11 +758,13 @@ bool switchLead(bool toJason, std::string* why) {
     if (!ready) util::log("lead switch to %s: the game's ready check still says no after 2 s; switching anyway (VISE does)", name.c_str());
 
     vh::invoke<uint64_t>(kChangePlayerPed, player(), target, FALSE, FALSE, FALSE);
+    forgetFrame();
     bool moved = false;
     for (int i = 0; i < 40 && !(moved = me() == target); ++i) WAIT(50);
     if (!moved) {  // 0.13.1 (#177): as Restore does, once more with a fresh switch before giving up
         util::log("lead switch to %s: control didn't move with the swap's switch: trying a fresh one", name.c_str());
         vh::invoke<uint64_t>(kChangePlayerPed, player(), target, TRUE, FALSE, FALSE);
+        forgetFrame();
         for (int i = 0; i < 40 && !(moved = me() == target); ++i) WAIT(50);
     }
     if (!moved) return fail(util::fmt(i18n::tr("the game didn't switch to %s").c_str(), i18n::tr(name).c_str()));
@@ -1456,6 +1501,11 @@ const AimInfo& lastAim() { return g_lastAim; }
 static Ped g_aimedPed;
 static double g_aimedAt = 0, g_coneAt = 0;
 void trackAim(double now) {
+    if (ps5::kOn) {  // ten times a second is plenty for "the ped you aimed at last"
+        static double s_next = -1e9;
+        if (now < s_next && s_next - now < 1.0) return;
+        s_next = now + 0.1;
+    }
     // The cone only while you aim, and at most 5 times a second: free aim and lock-on are one native each.
     const bool cone = now - g_coneAt >= kConeGap && PLAYER::IS_PLAYER_FREE_AIMING(player()) != FALSE;
     if (cone) g_coneAt = now;
@@ -1554,7 +1604,7 @@ std::vector<Entity> nearby(int kind, float radius, int max, const Scan& scan, co
 std::vector<Ped> nearbyPeds(float radius, int max) {
     const Ped self = me();
     if (!self.valid()) return {};
-    const Ped base = basePed();
+    const Ped base = basePed(), shown = peds::previewPed();
     const std::vector<Entity> found = nearby(
         VH_WORLD_PEDS, radius, max,
         [&](const auto& take) { return nativeOk(id::GET_PED_NEARBY_PEDS) && scanManaged([&](Any buf) { PED::GET_PED_NEARBY_PEDS(self, buf, -1); }, take); },
@@ -1562,7 +1612,7 @@ std::vector<Ped> nearbyPeds(float radius, int max) {
             Entity e;
             return PED::GET_CLOSEST_PED(p, radius * 0.5f, TRUE, TRUE, reinterpret_cast<Any>(&e), FALSE, FALSE, FALSE, FALSE) ? e : Entity{};
         },
-        [&](const Entity& e) { return e != self && e != base && ENTITY::IS_ENTITY_A_PED(e) && !PED::IS_PED_A_PLAYER(e); });
+        [&](const Entity& e) { return e != self && e != base && (!ps5::kOn || e != shown) && ENTITY::IS_ENTITY_A_PED(e) && !PED::IS_PED_A_PLAYER(e); });
     return {found.begin(), found.end()};
 }
 

@@ -61,6 +61,7 @@ void stopFights(const Ped& me, bool everyone) {
             util::log("player: Everyone Ignores You: a passer-by running away was calmed (logged once a session)");
     }
 }
+bool refillFocus();
 double g_lastTick = 0;  // Run Speed frame time
 int g_savedMaxWanted = -1;
 
@@ -76,6 +77,34 @@ void cleanUp(const Ped& p) {
     PED::CLEAR_PED_BLOOD_DAMAGE(p);
     PED::CLEAR_PED_WETNESS(p);
 }
+
+#ifdef KEROSENE_PS5
+// The buffs a meal gives (health, stamina, Focus), with Heal & Restore Vitals: the three switches the game's own script
+// throws for them, each (ped, on, quiet), beside filling the bar and its screen effect (Shared, 1AF731 / 489C8 / 5483DC on
+// leonidapedia.wiki). The game's script keeps the time of its own; these are timed here, and off again after.
+constexpr uint64_t kBuffs[] = {0xB47AFE1F79A7F3ABull, 0x5C7300FDB87C96D6ull, 0x21568C7116B0B85Bull};
+constexpr double kBuffTime = 600.0;
+Ped g_buffed;
+double g_buffsEnd = 0;
+void buffsOff() {
+    if (g_buffed.valid() && game::exists(g_buffed))
+        for (uint64_t b : kBuffs) if (game::nativeOk(b)) vh::invoke<void>(b, g_buffed, FALSE, TRUE);
+    g_buffed = Ped{};
+}
+bool buffsOn(const Ped& p) {
+    static const bool s_unload = util::onPluginUnload(&buffsOff);
+    (void)s_unload;
+    if (!game::exists(p) || game::transformed()) return false;
+    for (uint64_t b : kBuffs) if (!game::nativeOk(b)) return false;
+    if (g_buffed.valid() && g_buffed != p) buffsOff();
+    for (uint64_t b : kBuffs) vh::invoke<void>(b, p, TRUE, FALSE);
+    g_buffed = p, g_buffsEnd = util::now() + kBuffTime;
+    PED::_RESTORE_PED_STAMINA(p, 1.0f);
+    GRAPHICS::_ANIMPOSTFX_PLAY_TAG(0xC884D4A1u);
+    util::log("player: the food buffs are on for %.0f minutes", kBuffTime / 60.0);
+    return true;
+}
+#endif
 
 void heal() {
     Ped p = game::me();
@@ -376,6 +405,12 @@ void starsDone(int left) {
     // another follows (the heat may start a moment after the stars go), "Wanted level cleared" at once, and the heat on
     // its own if the next one finds it.
     auto said = std::make_shared<bool>(left > 0);
+    if (!heat::quick()) {
+        util::log("player: Clear Wanted Level: stars %d -> %d (the heat is left: Clear Heat looks for it)", before, left);
+        if (left == 0 && before > 0) util::notify("Wanted level cleared");
+        else if (left == 0) util::notify("No wanted level. Clear Heat ends a heat that's left");
+        return;
+    }
     heat::clearAsync([run, before, left, said](int heat, int top, bool final) {
         if (run != g_clearRun) return;  // Turn Everything Off or Unload since
         if (!final) {
@@ -1197,6 +1232,9 @@ void applyOffs(const State& b) {
 }
 
 void reset() {
+#ifdef KEROSENE_PS5
+    buffsOff();
+#endif
     trainingMenu::reset();
     stopClearWanted(game::me());  // a Clear Wanted Level in progress
     releaseWantedLock();          // 0.14.2 (#348): put back by the next tick while Lock Wanted Level stays on
@@ -1342,7 +1380,16 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
                                     "reset it.",
                 changed(&State::god))
         .action("Heal & Restore Vitals", "Full health and all six vitals (armour too, while you wear a vest), and washes "
-                "off blood and dries you.", [] { heal(); util::notify("Healed"); })
+                "off blood and dries you.", [] {
+#ifdef KEROSENE_PS5
+            const bool fed = buffsOn(game::me());  // first: a buff may raise what full is
+            heal();
+            refillFocus();
+            util::notify(fed ? "Healed, with the food buffs for 10 minutes" : "Healed");
+#else
+            heal(); util::notify("Healed");
+#endif
+        })
         .action("Clean Up", "Washes off blood and dries you, without healing.", [] {
             const Ped p = game::me();
             if (!game::exists(p)) return;
@@ -1616,6 +1663,9 @@ void tick(double now) {
     if (S.infiniteConsumables) consumablesTick(now);
     vestTick(p, now);
     blockReactions();
+#ifdef KEROSENE_PS5
+    if (g_buffed.valid() && now >= g_buffsEnd) buffsOff();
+#endif
     if (S.focus && now >= g_nextFocus) {  // a quarter second: Focus drains while you aim, a capped charge keeps it topped up
         g_nextFocus = now + 0.25;
         if (focusOn(p)) PLAYER::VI_CHARGE_SPECIAL_ABILITY(p, kFocusSlot, kFocusCharge, TRUE, FALSE);

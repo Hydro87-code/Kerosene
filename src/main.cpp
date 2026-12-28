@@ -12,6 +12,17 @@
 HMODULE g_module = nullptr;
 bool g_unloaded = false;
 
+#ifdef KEROSENE_PS5
+// ps5.h writes the version out as a literal (Kerosene.rc reads it too): it has to be version.h's.
+constexpr bool versionIs(const char* s, int part) {
+    const int want = part == 0 ? KEROSENE_VERSION_MAJOR : part == 1 ? KEROSENE_VERSION_MINOR : KEROSENE_VERSION_PATCH;
+    int n = 0;
+    while (*s >= '0' && *s <= '9') n = n * 10 + (*s++ - '0');
+    return n == want && (part == 2 ? *s < '.' : *s == '.' && versionIs(s + 1, part + 1));
+}
+static_assert(versionIs(KEROSENE_VERSION_STRING, 0) && versionIs(&KEROSENE_VERSION_LABEL[1], 0), "ps5.h's version isn't version.h's");
+#endif
+
 // The version, where update.bat and install.bat /list read it from Kerosene.asi without loading it (older builds are
 // read by their "v<version>" string). Kept in the file by the linker's /include below.
 extern "C" {
@@ -222,6 +233,7 @@ void uiMain() {
     bookmarks::load();
     locations::load();
     buildMenus();
+    ui::dropHiddenRows();
     remember::snapshotDefaults();  // every module has loaded its own settings: what the rows hold now is their default
 
     // One log line for the start (the notification says the same, so it isn't logged a second time).
@@ -231,11 +243,16 @@ void uiMain() {
               ui::layerName(), key.c_str());
     // The same game comes in files of different sizes (a native port packs it into its own .exe): only said, never a condition (#532).
     if (const uint32_t size = gameImageSize()) util::log("game image: %08X bytes (the Xbox file has 0B06D000)", size);
+#ifdef KEROSENE_PS5
+    util::toast(ver == KEROSENE_GAME_BUILD ? "Kerosene %s, %s: %s opens the menu" : "Kerosene %s, %s: %s opens the menu (untested game build)",
+                KEROSENE_VERSION_LABEL, KEROSENE_EDITION_LABEL, ui::padComboName(ui::padCombo(ui::Hotkey::Menu)).c_str());
+#else
     if (ver != KEROSENE_GAME_BUILD)
         util::toast("Kerosene v%s: untested game build %u (made for %s)", KEROSENE_VERSION_STRING, ver, KEROSENE_GAME_BUILD_STR);
     else
         util::toast("Kerosene v%s ready: %s opens the menu (pad: %s)", KEROSENE_VERSION_STRING, key.c_str(),
                     ui::padComboName(ui::padCombo(ui::Hotkey::Menu)).c_str());
+#endif
     wine::startup();  // Linux (0.12.1): Wine, Proton and Gamescope; nothing on Windows
 
     bool recovered = false;
@@ -251,6 +268,7 @@ void uiMain() {
         }
         if (!g_unloaded) {
             perf::frameStart();
+            game::rememberFrame(ps5::kOn);
             input::beginFrame();
             noclip::beginFrame();
             if (!recovered && game::me().valid()) {
@@ -312,11 +330,15 @@ void uiMain() {
             PERF("freecam::tick", freecam::tick(now, dt));
             PERF("spooner::tick", spooner::tick(now, dt));
             PERF("vspawn::tickLate", vspawn::tickLate(now));  // 0.13.1: what a create given up on makes is removed  // Spooner (0.12.0, Kyuhl's #106): after the freecam
+#ifdef KEROSENE_PS5
+            PERF("ps5::padTick", ps5::padTick(now));  // flying: none of the pad for the game
+#endif
             PERF("firstperson::tick", firstperson::tick(now));
             PERF("selftest::tick", selftest::tick(now));
             PERF("lab::tick", lab::tick(now));
             PERF("bodyshape::tick", bodyshape::tick(now));
             PERF("keroradio::tick", keroradio::tick(now));  // KERO Radio (0.15.0)
+            game::rememberFrame(false);  // addons do as they like
             PERF("undo::tick", undo::tick(now));  // 0.15.0: before the addons, so they find what's gone already dropped
             PERF("addons::tick", addons::tick(now, dt));
             PERF("npc::drawHud", npc::drawHud());

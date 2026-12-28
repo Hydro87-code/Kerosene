@@ -6,7 +6,7 @@
 #include <atomic>
 #include <cmath>
 namespace drive::panel {
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(KEROSENE_PS5)  // (no ViceHook window to clip on a PS5)
 namespace {
 struct Frame {
     uint64_t at;

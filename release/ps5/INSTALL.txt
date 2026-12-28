@@ -1,0 +1,52 @@
+Kerosene for PS5 - v0.15.0 BETA 4 (0.15.0-ps5-beta.4)
+PS5 ONLY: for VIModLoader. It is not the PC version; don't put it in a PC mods folder.
+
+INSTALL
+  1. Set up VIModLoader (github.com/flashierpeak/VIModLoader).
+  2. Close GTA VI. Copy Kerosene.asi and the Kerosene folder to  /data/GTAVI-MODS/  on the console.
+     Updating from beta 3: Kerosene.asi is enough. From beta 1 or 2: copy both again and let them replace the old files. Your own
+     settings.ini, vehicles_saved.ini and outfits aren't in this download, so they stay as they are.
+     Pictures (optional): copy the "pictures" folder from your own pictures zip into the Kerosene folder, so it's
+     /data/GTAVI-MODS/Kerosene/pictures. Without it everything works, the picture cards just stay hidden.
+  3. Start the game. "Kerosene v0.15.0 BETA 4, PS5 ONLY" shows when it's ready.
+
+NEW IN BETA 4 (tried in a simulator, not yet on a console)
+  Remove Tracker       says which tracker the vehicle has, "Fitted (Military)", or "None", instead of a question mark.
+  Working again        These were switched off on a PS5 by mistake in betas 1 to 3:
+                       Money: cash, stash and BuckMe.    Giving items: Item Spawner, Fill Consumables.
+                       Clothes: changing pieces and outfits through the game's own dressing code.
+                       Mod Shop: the game's own list of slots and parts, and Full Upgrade by it.
+                       Police Siren, and matching or reading the vehicle's own paint and parts.
+  Marked N/A           VIModLoader has nothing behind these yet, so now they say so: Body Shape, Drivetrain & Sound,
+                       Restricted Areas, Open Nearest Vault, Wardrobe Anywhere, No Recoil, Remove All Ammo.
+
+NEW IN BETA 3 (tried in a simulator, not yet on a console)
+  Previews             Vehicle Spawner, variants and Ped Spawner show what you'd get, quicker, moving along with you.
+                       While you drive it's ahead to the right. Big planes are shown further out.
+  Pictures             back in the menu and in the Scooter Bros app (needs the pictures folder).
+  Descriptions         long ones scroll by themselves.
+  Mod Shop             lists the slots and parts of the vehicle you're in.
+  Heal & Restore Vitals  also gives the meal buffs (health, stamina, Focus) for 10 minutes.
+  Working turrets      Variants & Presets > Rebuild Vehicle (Working Turrets). It starts OFF: switch it on, then pick the variant.
+                       If the game refuses it, the variant goes on your vehicle as before and the log says so.
+
+BUTTONS
+  R1 + D-pad left      open or close the menu
+  In the menu          D-pad moves, Cross selects, Circle goes back
+                       Square: Search All    Triangle: add to Favorites (hold: the whole page)
+                       L1 + D-pad up / down: move a favorite
+  Touchpad shortcuts   "Touchpad+L2" means: hold the touchpad pressed in, then press L2.
+                       Cross: menu    L2: Noclip    Square: Clean Recording Mode
+                       L1: Ghost Observer    Triangle: First Person    Circle: Spooner Mode
+  Settings > Shortcuts   Cross on a row: choose other buttons    D-pad right: remove its shortcut
+                         Reset Shortcuts, at the bottom, brings them all back
+  Settings > Button Bindings puts any menu row on a button.
+
+NOCLIP AND FREECAM (the game gets none of the controller while you fly: no phone, no weapons)
+  Sticks               fly and look
+  R2 / L2              up / down
+  R1 / L1 held         four times as fast / slow
+  D-pad up / down      speed          D-pad left / right   zoom (freecam)
+  Circle held          stop
+
+If something goes wrong, send /data/GTAVI-MODS/VIModLoader.log with it.

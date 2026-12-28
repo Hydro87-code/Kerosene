@@ -193,6 +193,7 @@ void askKey(int index, int row, Binding fresh) {
                 return ui::refresh();
             }
             b.pad = combo;
+            if (ps5::kOn) b.vk = b.mods = 0;  // one row for both there: what was picked last
         } else {
             const int mods = ui::capturedMods();
             if (keyTaken(got, mods, index, &why)) {
@@ -201,6 +202,7 @@ void askKey(int index, int row, Binding fresh) {
             }
             b.vk = got;
             b.mods = mods;
+            if (ps5::kOn) b.pad = 0;
         }
         if (index < 0) {
             g_binds.push_back(fresh);
@@ -400,13 +402,14 @@ int buildMenu() {
                 if (g_waitRow == 1 && ui::capturingKey())
                     return i18n::tr(ui::captureLonePad() ? "Hold one, press another" : "Key or 1-2 pad buttons...");
                 if (!valid(g_edit)) return std::string();
-                const std::string p = padText(g_binds[size_t(g_edit)]);
+                const std::string p = ps5::kOn ? inputText(g_binds[size_t(g_edit)]) : padText(g_binds[size_t(g_edit)]);
                 return p.empty() ? std::string("-") : p;
             })
             .right([] {
                 if (!valid(g_edit)) return;
                 Binding& x = g_binds[size_t(g_edit)];
                 x.pad = 0;
+                if (ps5::kOn) x.vk = x.mods = 0;
                 save();
                 util::notify("%s: no pad combo", describe(x).c_str());
                 ui::refresh();

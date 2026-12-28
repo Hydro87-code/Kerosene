@@ -14,6 +14,7 @@
 // research/vehicles/PICTURES.md.
 #include "kerosene.h"
 #include "picture_keys.h"
+#include "picture_names.h"
 #include "vpreview_store.h"
 #include "scooter_focus.h"    // 0.14.2: ScooterBros (Daniel210191's #257)
 #if __has_include("ttpf.h")
@@ -45,6 +46,8 @@ inline bool decode(uint64_t, Picture*, int, std::string*) { return false; }
 namespace vpreview {
 namespace {
 
+using picture_names::textureName;
+
 constexpr size_t kSlots = 24;  // pictures kept (512 x 256: 512 KB each)
 // 0.14.2 (#151): model is a vehicle's name, or "#" and a texture key (animals, weapons, items, props: afkarxyz's
 // picture_keys.h), so pictures that share art (a gun's unique variants) decode once; aspect: the picture's own.
@@ -66,31 +69,6 @@ std::deque<std::string> g_queue;  // models to decode, newest first
 std::map<std::string, Entry> g_entries;
 Slot g_slots[kSlots];
 uint64_t g_useClock = 1;
-
-// The game's picture names that aren't GRID_SML_L_VEH_<MODEL> (research/vehicles/PICTURES.md): spelled with an
-// underscore, or only as one of the model's presets.
-const std::pair<const char*, const char*> kNames[] = {
-    {"cometretro", "GRID_SML_L_VEH_COMET_RETRO"},
-    {"italirsx", "GRID_SML_L_VEH_ITALI_RSX"},
-    {"wymankitcar", "GRID_SML_L_VEH_WYMAN_KITCAR"},
-    {"216cstreamer", "GRID_SML_L_VEH_216C_STREAMER"},
-    {"comet7", "GRID_SML_L_VEH_COMET7_EXCON_MOTEL_SALTON_PRESET1"},
-    {"gauntlet5", "GRID_SML_L_VEH_GAUNTLET5_EXCON_SHIPPINGCONTAINER_PRESET1"},
-    {"tulip2", "GRID_SML_L_VEH_TULIP2_CMP_S4S_IMPORTGARAGE_PRESET01"},
-    {"baller8", "GRID_SML_L_VEH_BALLER8_UNIQUE_WASHINGTONBEACH_BLACK_PRESET1"},
-    {"coastguard", "GRID_SML_L_VEH_COASTGUARD_POLICE"},
-    {"polmav", "GRID_SML_L_VEH_POLMAV_UNIQUE_POLICESPECIAL_PRESET1"},
-    {"digger", "GRID_SML_L_VEH_DIGGER_BUCKET"},
-    {"taco", "GRID_SML_L_VEH_TACO_TRUCK"},
-    {"inflatableflamingo", "GRID_SML_L_VEH_FLAMINGO"},  // 0.14.2: from afkarxyz's #151 (279 of 327 vehicles)
-};
-std::string textureName(const std::string& model) {
-    for (const auto& [m, n] : kNames)
-        if (model == m) return n;
-    std::string up = "GRID_SML_L_VEH_";
-    for (char c : model) up += char(c >= 'a' && c <= 'z' ? c - 32 : c);
-    return up;
-}
 
 // The store, data\ttdb\ui\ttdb_ui.ttpf under the game's folder. Where that folder is depends on how the game runs, and
 // most layers don't run from it: Vodka maps the game into vodka.exe, larp's forks keep their own folder, some unpack
@@ -394,6 +372,26 @@ bool start() {
     return true;
 }
 
+#ifdef KEROSENE_PS5
+// PS5: the pictures are files, Kerosene/pictures/<kind>/<the picture's key>.png, made on a PC from that player's own copy of
+// the game (tools/ps5_pictures.cpp). The loader reads each when it's first shown, on its own; none there: no card.
+int pictureFile(const char* kind, uint64_t key, float* aspect) {
+    static std::map<uint64_t, std::pair<int, float>> known;
+    const auto [it, fresh] = known.try_emplace(key, -1, 2.f);
+    if (fresh) {
+        const std::wstring path = util::dataDir() + L"pictures\\" + util::toWide(util::fmt("%s\\%016llX.png", kind, (unsigned long long)key));
+        int& tex = it->second.first;
+        tex = util::fileExists(path) ? createTexture(util::toUtf8(path).c_str()) : -1;
+        static const auto info = reinterpret_cast<int (*)(int, int*, int*, int*, int*)>(
+            reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"ViceHook.dll"), "getImageInfo")));
+        int w = 0, h = 0;
+        if (tex >= 0 && info && info(tex, &w, &h, nullptr, nullptr) && w > 0 && h > 0) it->second.second = float(w) / float(h);
+    }
+    if (aspect) *aspect = it->second.second;
+    return it->second.first;
+}
+#endif
+
 // A vehicle's card: its tags, and its picture (asked for, ready, or why there is none). The menu's rows and, 0.14.2,
 // the ScooterBros card (Daniel210191's #257) both use it.
 bool fillVehicle(const models::Model* m, ui::Card* c) {
@@ -402,6 +400,10 @@ bool fillVehicle(const models::Model* m, ui::Card* c) {
     if (!m->category.empty()) c->tags.push_back(i18n::name("category", m->category, m->category));
     c->tags.push_back(m->name);
     c->aspect = 2.f;
+#ifdef KEROSENE_PS5
+    c->tex = pictureFile("vehicles", ttpf::name64(textureName(m->name)), nullptr);
+    return c->tex >= 0;
+#else
     if (!start()) {
         c->note = i18n::tr(g_storeWhy);
         return true;
@@ -437,6 +439,7 @@ bool fillVehicle(const models::Model* m, ui::Card* c) {
         return true;
     }
     return true;
+#endif
 }
 
 // The card for a vehicle row (ui::cardFor "vehicle": "<model key>|<setup>").
@@ -453,7 +456,14 @@ bool fill(const std::string& id, ui::Card* c) {
 // a card saying so: these lists are mostly without pictures. icon: the game's inventory art (transparent, square or wide),
 // fitted on the card instead of filling it.
 bool fillTexture(uint64_t key, ui::Card* c, bool icon) {
-    if (!key || !ui::settings.pictures || !start()) return false;
+    if (!key || !ui::settings.pictures) return false;
+#ifdef KEROSENE_PS5
+    float aspect = 1.f;
+    c->tex = pictureFile(icon ? "icons" : "animals", key, &aspect);
+    if (icon) c->iconAspect = aspect;
+    return c->tex >= 0;
+#else
+    if (!start()) return false;
     const std::string entry = util::fmt("#%016llX", (unsigned long long)key);
     std::lock_guard<std::mutex> lk(g_lock);
     Entry& e = g_entries[entry];
@@ -484,6 +494,7 @@ bool fillTexture(uint64_t key, ui::Card* c, bool icon) {
         return true;
     }
     return false;
+#endif
 }
 // A row's id (fixed-width hex: "%016llX" for models, "%08X" for items) in one of the tables; malformed ids (an old
 // favorite) fail closed.
@@ -635,6 +646,7 @@ bool startGameDirThread() {
 }
 #endif
 std::wstring gameFolder() {
+    if (ps5::kOn) return {};
     std::lock_guard<std::mutex> lk(g_lock);
     if (!g_gameDir.empty() || g_gameDirLooking || g_stop || util::now() - g_gameDirChecked < kLookAgain) return g_gameDir;
     g_gameDirChecked = util::now();
@@ -642,6 +654,7 @@ std::wstring gameFolder() {
     return {};
 }
 bool lookForPictures() {
+    if (ps5::kOn) return false;
     std::lock_guard<std::mutex> lk(g_lock);
     if (!g_storeOpen && util::now() - g_lookedAt.load() > kLookAgain) ensureThread();
     return g_storeOpen;

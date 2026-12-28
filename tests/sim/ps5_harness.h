@@ -1,0 +1,52 @@
+// The simulator's hands for ps5_test.cpp: sim.cpp fills these in.
+#pragma once
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+namespace ps5sim {
+struct Tally { long items = 0, texts = 0, polys = 0, polyRows = 0, masks = 0; };  // what the overlay was asked to draw
+extern Tally g_tally;
+void poly(const float* xy, int n, uint32_t c);
+void maskOn(const uint8_t*, int, int);
+void maskOff();
+int padKind();
+const char* layerName();
+struct Harness {
+    std::function<void(int)> frames;
+    std::function<void(int)> pad;       // the buttons held from the next frame (XInput bits)
+    std::function<void()> toggleMenu;   // R1 + d-pad left
+    std::function<bool(const std::string&)> select;  // the row, with the d-pad
+    std::function<std::string()> selected;
+    std::function<void(bool)> vehicle;
+    std::function<void(const std::string&)> car;  // sit in this model
+    std::function<std::map<uint64_t, uint32_t>()> others;  // the vehicles there are besides yours, and the preset on each (0: none)
+    std::function<int(uint64_t)> seen;            // one of them: 1 it shows and can't be touched, 0 not
+    std::function<bool(uint64_t, float (&)[3])> where;  // where one is; 0: yours
+    std::function<void(float x, float y, float speed)> drive;  // yours, there, at this speed
+    std::function<void(const std::string& model, float halfWid, float halfLen)> size;  // a model the game knows, this big
+    std::function<std::string(uint64_t)> phoneCard;  // the picture the ScooterBros card shows for a model
+    std::function<void(const std::string& model)> animal;  // a ped model the game knows
+    std::function<void(bool)> whole;  // the game makes a vehicle whole from a preset
+    std::function<uint32_t()> preset;  // the one on your vehicle
+    // The Mod Shop: the slot each part goes in, the parts the game takes on your car, and what's in a slot of it
+    std::function<void(const std::map<uint32_t, uint32_t>& slots, const std::set<uint32_t>& takes)> shop;
+    std::function<uint32_t(uint32_t slot, int64_t put)> fitted;  // put >= 0: there from the start
+    std::function<int(const std::string& name, uint32_t value)> count;  // calls of a native with this value as its on / off
+    std::function<std::vector<uint64_t>()> people;  // everyone but you
+    std::function<size_t()> calls, cells;
+    std::function<void(std::map<std::string, int>&)> callCounts;
+    std::function<void(bool, const std::string&)> check;
+    std::function<void(const std::string&)> shot;  // the frame's drawing to <root>/<name>.txt
+    std::function<uint32_t()> blocked;
+    std::function<void(int, bool)> key;  // what the loader types (its on-screen keyboard's text arrives as keys)
+    std::function<void(int lx, int ly, int rx, int ry, int lt, int rt)> sticks;
+    std::function<std::set<uint32_t>()> off;  // one more frame, and the game actions switched off in it
+    std::vector<std::string>* notes = nullptr;
+    std::vector<std::string>* logs = nullptr;
+    std::string root;
+};
+}  // namespace ps5sim
+bool ps5Test(const std::string& what, ps5sim::Harness& h);

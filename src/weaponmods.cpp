@@ -492,7 +492,7 @@ uintptr_t weaponDef(uint32_t h) {
 }
 uintptr_t recoilOwner(uintptr_t ped) {
     const uintptr_t b = gameBase();
-    if (!b || ped < 0x10000) return 0;
+    if (ps5::kOn || !b || ped < 0x10000) return 0;  // (VIModLoader has neither function)
     uint32_t id = 0;  // as the camera does (0x17B2C40): the ped's entity id at +0x9C to the object that holds its weapon state
     if (!memRead(ped + 0x9C, &id, 4) || (id & 0x3E0000) != 0x60000) return 0;
     __try {
@@ -611,6 +611,7 @@ void gunplayRows(ui::Menu& m) {
         .markNew("0.13.0");
     m.toggle("No Recoil", &g_noRecoil, "Your aim doesn't climb as you fire. It changes that weapon type's recoil, so "
              "others using it have none too. By Gamen0ut (PR #242).")
+        .notOnPs5()
         .markNew("0.13.0");
     m.integer("Spread", &g_spreadPct, 0, 300, 5, "%d%%", "How wide your shots scatter, as a share of the game's "
               "value (100%). No Spread overrides this. Enemies with the same gun get it too.")

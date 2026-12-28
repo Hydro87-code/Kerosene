@@ -505,7 +505,7 @@ void Ini::seti(const std::string& k, int v) { set(k, fmt("%d", v)); }
 namespace {
 typedef BOOL(WINAPI* GetPadStateFn)(util::Pad*);
 typedef DWORD(WINAPI* XInputGetStateFn)(DWORD, XINPUT_STATE*);
-int g_padFamily = 0;  // util::padFamily
+int g_padFamily = ps5::kOn ? 1 : 0;  // util::padFamily (a PS5 has a PlayStation pad)
 void mergeStick(SHORT& x, SHORT& y, SHORT nx, SHORT ny) {
     if (std::abs(int(nx)) + std::abs(int(ny)) > std::abs(int(x)) + std::abs(int(y))) x = nx, y = ny;
 }

@@ -236,6 +236,7 @@ std::string status() {
 }
 
 void tick(double now) {
+    if (ps5::kOn) return;  // no network from a mod there, and the releases it would find are the PC's
     if (g_startAt < 0.0) g_startAt = now + kDelay;
     const int run = g_run.load(std::memory_order_acquire);
     if (run == int(Run::Idle) && g_enabled && now >= g_startAt) {

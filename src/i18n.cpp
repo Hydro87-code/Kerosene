@@ -33,15 +33,19 @@ struct Language {
 };
 constexpr Language kLanguages[] = {
     {"en-US", "English (US)"},
+#ifndef KEROSENE_PS5  // VIModLoader has no letters for these three: every one would be a question mark
     {"zh-CN", "\xE7\xAE\x80\xE4\xBD\x93\xE4\xB8\xAD\xE6\x96\x87"},  // 简体中文
     {"ko-KR", "\xED\x95\x9C\xEA\xB5\xAD\xEC\x96\xB4"},              // 한국어: 0.14.2, bscyn (github.com/bscyn), pull request #360
+#endif
     {"fr-FR", "Fran\xC3\xA7" "ais"},                                          // Français
     {"de-DE", "Deutsch"},
     {"it-IT", "Italiano"},  // 0.14.1: MarcoDo (github.com/MarcoDo), pull request #204
     {"pl-PL", "Polski"},  // 0.12.1: An0th3r (github.com/An0th3r), pull request #141
     {"es-MX", "Espa\xC3\xB1ol (Latinoam\xC3\xA9rica)"},                     // Español (Latinoamérica)
     {"pt-BR", "Portugu\xC3\xAAs (Brasil)"},                                   // Português (Brasil)
+#ifndef KEROSENE_PS5
     {"ru-RU", "\xD0\xA0\xD1\x83\xD1\x81\xD1\x81\xD0\xBA\xD0\xB8\xD0\xB9"},  // Русский
+#endif
     {"tr-TR", "T\xC3\xBCrk\xC3\xA7" "e"},                                   // Türkçe
 };
 std::string g_language = "en-US";
@@ -74,6 +78,10 @@ std::map<std::string, std::string> readLocale(const std::string& file) {
         if (eq == std::string::npos) continue;
         const std::string key = util::trim(line.substr(0, eq));
         if (key.empty()) continue;
+#ifdef KEROSENE_PS5  // a space that doesn't break (French has one before ! and ?) and a soft hyphen: the loader draws them as "?"
+        for (size_t at; (at = line.find("\xC2\xA0")) != std::string::npos;) line.replace(at, 2, " ");
+        for (size_t at; (at = line.find("\xC2\xAD")) != std::string::npos;) line.erase(at, 2);
+#endif
         out[key] = line.substr(eq + 1);  // Preserve intentional leading spaces in format strings.
     }
     return out;
@@ -203,6 +211,11 @@ std::string heading(std::string_view source) {
 
 std::string tr(std::string_view source) {
     if (source.empty()) return {};
+#ifdef KEROSENE_PS5
+    // The PS5's own wording first (there in English only), and English as it is without working out its key.
+    const std::string_view mine = ps5::text(source);
+    if (mine.data() != source.data() || g_active.empty()) return std::string(mine);
+#endif
     return lookup(textKey(source), source);
 }
 

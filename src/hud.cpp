@@ -725,6 +725,20 @@ void replay(Widget& w, const Place& p) {
     size_t clips = 0;
     int open = 0;
     std::vector<bool> square;  // the phone: which open clips are ViceHook's own, sharp to the pixel, and not a mask
+#ifdef KEROSENE_PS5
+    if (!w.phone && p.op > 0.f) {  // about what the loader makes of it
+        int n = 0;
+        for (const Cmd& c : w.cmds) {
+            if (c.op == Op::Text) ui::drewText(c.text.c_str(), c.c * p.k / p.H);
+            else if (c.op == Op::Poly) {
+                float lo = 1e9f, hi = -1e9f;
+                for (uint32_t i = 0; i < c.count; ++i) lo = std::min(lo, w.pts[c.first + i * 2 + 1]), hi = std::max(hi, w.pts[c.first + i * 2 + 1]);
+                n += std::clamp(int((hi - lo) * p.k), 1, 64);
+            } else ++n;
+        }
+        ui::drewShapes(n);
+    }
+#endif
     for (const Cmd& c : w.cmds) {
         switch (c.op) {
             case Op::Rect: {

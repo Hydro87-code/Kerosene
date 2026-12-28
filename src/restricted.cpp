@@ -1359,6 +1359,7 @@ void addItems(int worldMenu) {
               "neighbourhood and its rooms).")
         .val([] { return i18n::tr(g_on ? "On" : "Off"); })
         .exp()
+        .notOnPs5()
         .markNew("0.14.0");  // artinMirzay's #290
 }
 

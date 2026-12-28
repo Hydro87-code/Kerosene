@@ -26,6 +26,7 @@ namespace {
 #include "tracker_presets.inc"
 
 constexpr uint64_t kRemovePart = 0xBAF45734DD937C4Eull;   // (vehicle, item): the game scripts take trackers off with it
+constexpr uint64_t kGetSlot = 0x5F92584040AFFA8Bull;       // (vehicle, slot) -> the part in it, the slot itself: can't tell
 constexpr uint32_t kSlot = 0x8C570222u;                    // joaat("tracker"): the slot, and a name the scripts pass too
 // basic_tracker, integrated_tracker, advanced_tracker, military_tracker, and the fifth VISE lists (name unknown)
 constexpr uint32_t kItems[] = {0x8BC8BE8Du, 0x3A402C7Eu, 0xBCD8A25Fu, 0x6CFDDD3Eu, 0x2147F71Cu};
@@ -95,6 +96,11 @@ Look look(const Vehicle& v) {
     if (vmods::inspect(v, &info) && vmods::slot(info, kSlot, &item) && item != kSlot) {
         r.known = true;
         r.item = item;
+    }
+    // The PS5 build: the reader above is the PC game's own function. The slot native its scripts use answers there.
+    if (ps5::kOn && !r.known && game::nativeOk(kGetSlot)) {
+        const uint32_t got = vh::invoke<uint32_t>(kGetSlot, v, uint64_t(kSlot));
+        if (got != kSlot) r.known = true, r.item = got;
     }
     if (!r.item)
         for (uint32_t i : vpresets::items(v))
@@ -200,6 +206,12 @@ std::string status(const Vehicle& v) {
     if (!game::exists(v)) return std::string();
     const Look l = look(v);
     if (!l.known) return "?";
+    if (ps5::kOn) switch (l.item) {  // which one it is
+        case 0x8BC8BE8Du: return i18n::tr("Fitted (Basic)");
+        case 0x3A402C7Eu: return i18n::tr("Fitted (Integrated)");
+        case 0xBCD8A25Fu: return i18n::tr("Fitted (Advanced)");
+        case 0x6CFDDD3Eu: return i18n::tr("Fitted (Military)");
+    }
     return l.item ? "Fitted" : "None";
 }
 

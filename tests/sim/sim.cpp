@@ -435,6 +435,7 @@ static std::vector<KeyboardHandler> g_handlers;
 // ------------------------------------------------------------------ draw recording
 static FILE* g_drawOut = nullptr; static int g_drawCount = 0; static std::vector<std::string> g_texPaths;
 
+#include "ps5_harness.h"
 extern "C" {
 void scriptRegister(HMODULE, void (*main)()) { auto* s = new Script; s->main = main; s->stack.resize(1 << 20); g_scripts.push_back(s); }
 void scriptUnregister(HMODULE) {}
@@ -481,10 +482,10 @@ static uint32_t g_block = 0;
 void blockGameInput(uint32_t w) { g_block |= w; }
 static int g_lingerPx = 0;  // wine.cpp: the alpha-1 pixel drawn under Gamescope (0.12.1)
 static int g_aimRingPx = 0;  // aimassist.cpp: the FOV circle's dots (either colour, 0.12.1)
-void drawRect(float x, float y, float w, float h, uint32_t c) { ++g_drawCount; if (c == 0x00000001u) ++g_lingerPx; if (c == 0xE1E8EF68u || c == 0x91DDC695u) ++g_aimRingPx; if (g_drawOut) fprintf(g_drawOut, "R %f %f %f %f %08x\n", x, y, w, h, c); }
-void drawText(const char* s, float x, float y, float sz, uint32_t c, int a) { ++g_drawCount; if (g_drawOut) fprintf(g_drawOut, "T %f %f %f %08x %d %s\n", x, y, sz, c, a, s); }
+void drawRect(float x, float y, float w, float h, uint32_t c) { ++g_drawCount; ++ps5sim::g_tally.items; if (c == 0x00000001u) ++g_lingerPx; if (c == 0xE1E8EF68u || c == 0x91DDC695u) ++g_aimRingPx; if (g_drawOut) fprintf(g_drawOut, "R %f %f %f %f %08x\n", x, y, w, h, c); }
+void drawText(const char* s, float x, float y, float sz, uint32_t c, int a) { ++g_drawCount; ++ps5sim::g_tally.items; if (g_drawOut) fprintf(g_drawOut, "T %f %f %f %08x %d %s\n", x, y, sz, c, a, s); }
 int createTexture(const char* p) { std::string s(p); for (char& ch : s) if (ch == 0x5C) ch = 0x2F; FILE* f = fopen(s.c_str(), "rb"); if (!f) return -1; fclose(f); g_texPaths.push_back(s); return int(g_texPaths.size() - 1); }
-void drawImage(int t, float x, float y, float w, float h, float o) { ++g_drawCount; if (g_drawOut && t >= 0 && size_t(t) < g_texPaths.size()) fprintf(g_drawOut, "I %s %f %f %f %f %f\n", g_texPaths[size_t(t)].c_str(), x, y, w, h, o); }
+void drawImage(int t, float x, float y, float w, float h, float o) { ++g_drawCount; ++ps5sim::g_tally.items; if (g_drawOut && t >= 0 && size_t(t) < g_texPaths.size()) fprintf(g_drawOut, "I %s %f %f %f %f %f\n", g_texPaths[size_t(t)].c_str(), x, y, w, h, o); }
 static std::vector<double> g_noteT, g_logT;
 void showNotification(const char* s) { g_notes.push_back(s); g_noteT.push_back(g_simTime); printf("    [notify] %s\n", s); }
 BOOL spawnObject(uint64_t key, Vector3 p, Object* out) {
@@ -575,6 +576,7 @@ static BYTE g_simPadRT = 0, g_simPadLT = 0;
 static bool g_simShop = false, g_simCarMove = false;
 static std::map<uint64_t, std::map<uint32_t, uint32_t>> g_simFitted;
 static std::map<uint32_t, uint32_t> g_simItemSlot;
+static std::set<uint32_t> g_simTakes;  // the PS5 build's shop check: what the fit native takes
 static float g_simCarVx = 0.f, g_simCarVy = 0.f, g_simCarHealth = 1.f;
 // Grip (KEROSENE_SIM_GRIP): the car's own state, and a game timer that stands while paused.
 static bool g_simCarAir = false, g_simCarWater = false, g_simPaused = false;
@@ -673,6 +675,9 @@ uint64_t* nativeCall() {
     else if (n == "GET_ENTITY_HEADING") { Ent* e = ent(0); if (e) { float h = e->h; memcpy(&g_ret[0], &h, 4); } }
     else if (n == "GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS") { Ent* e = ent(0); if (e) { float ox = fcell(c[2]), oy = fcell(c[2], 1), oz = fcell(c[3]);
         float s = std::sin(e->h), co = std::cos(e->h); retVec(e->x + ox * co - oy * s, e->y + ox * s + oy * co, e->z + oz); } }
+#ifdef KEROSENE_PS5
+    else if (n == "SET_ENTITY_COORDS_NO_OFFSET") { Ent* e = ent(0); if (e) { e->x = fcell(c[2]); e->y = fcell(c[2], 1); e->z = fcell(c[3]); } }
+#endif
     else if (n == "SET_ENTITY_COORDS") { Ent* e = ent(0); if (e) { e->x = fcell(c[2]); e->y = fcell(c[2], 1); e->z = fcell(c[3]); } }
     else if (n == "SET_ENTITY_HEADING") { Ent* e = ent(0); if (e) e->h = fcell(c[2]); }
     else if (n == "SET_ENTITY_ROTATION") { Ent* e = ent(0); if (e) { e->rx = fcell(c[2]); e->ry = fcell(c[2], 1); e->h = fcell(c[3]); } }  // 0.12.0
@@ -753,6 +758,7 @@ uint64_t* nativeCall() {
     else if (g_simShop && (n == "GET_VEHICLE_ENGINE_HEALTH" || n == "GET_VEHICLE_BODY_HEALTH" || n == "GET_VEHICLE_PETROL_TANK_HEALTH")) memcpy(&g_ret[0], &g_simCarHealth, 4);
     else if (g_simShop && n == "_0x5F92584040AFFA8B") { auto& f = g_simFitted[E(0)]; const uint32_t s = uint32_t(E(2));
         g_ret[0] = f.count(s) ? f[s] : 0; }
+    else if (g_simShop && !g_simTakes.empty() && n == "_0xF8D9720AB9633C40") { const uint32_t it = uint32_t(E(2)); if (g_simTakes.count(it)) g_simFitted[E(0)][g_simItemSlot[it]] = it; }
     else if (g_simShop && n == "_0xF8D9720AB9633C40") { const uint32_t it = uint32_t(E(2));  // the fit: only a part the car's kit lists
         if (vmods::simListed(it) && g_simItemSlot.count(it)) g_simFitted[E(0)][g_simItemSlot[it]] = it; }
     else if (g_simShop && n == "_0xBAF45734DD937C4E") { for (auto& [s, it] : g_simFitted[E(0)]) if (it == uint32_t(E(2))) it = 0; }
@@ -1103,7 +1109,11 @@ static int padRun() {
         frames(60);
         CHECK(countCalls("<spawnObject>") == made0 + 1 && spooner::browserShown(), "A on an object spawns it, the browser stays open");
         g_simPadButtons = kLB; frames(3); g_simPadButtons = 0; frames(3);  // LB: tab to the left (Recent)
+#ifdef KEROSENE_PS5
+        for (int i = 0; i < 4 && spooner::browserShown(); ++i) padTap(kB);  // there Y types in it, and B goes back and out
+#else
         padTap(kY);
+#endif
         CHECK(!spooner::browserShown() && spooner::active(), "Y closes it; still in Spooner Mode");
         // Rotating what's selected (the one just spawned): LB held + the right stick turns it, the camera stays
         uint64_t obj = 0; for (auto& kv : W) if (kv.second.kind == 2 && !kv.second.deleted) obj = kv.first;
@@ -2949,6 +2959,9 @@ static int simCreatePx(const uint32_t* px, int w, int h) {
 static BOOL simSetPx(int, const uint32_t*, int, int) { return TRUE; }
 namespace vpreview { void drawPhoneVehicle(uint64_t); bool* enabled(); }  // 0.14.2: ScooterBros (Daniel210191's #257)
 namespace settingsm { void load(); }
+#ifdef KEROSENE_PS5
+namespace vpresets { extern bool (*g_testWhole)(uint32_t, uint64_t, Vector3, float, Vehicle*); }
+#endif
 static int vpicRun() {
     const char* store = getenv("KEROSENE_SIM_TTPF");
     if (!store || !fopen(store, "rb")) { printf("vehicle pictures: no store (KEROSENE_SIM_TTPF): skipped\n0 passed, 0 failed\n"); return 0; }
@@ -5623,6 +5636,119 @@ static void fillHarness(WsHarness& h) {
     };
 }
 
+#include "ps5_harness.h"
+// The PS5 build (KEROSENE_SIM_PS5): hosted as VIModLoader does, with a pad and no keyboard (ps5_test.cpp).
+static int ps5Run(const std::string& what) {
+    Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; W[PLAYER] = pl;
+    g_pedOk.insert(PLAYER_KEY);
+    simGetPadState() = reinterpret_cast<FARPROC>(&simGetPadStateFn);
+    simVhExports()["drawPoly"] = reinterpret_cast<FARPROC>(&ps5sim::poly);
+    simVhExports()["beginMask"] = reinterpret_cast<FARPROC>(&ps5sim::maskOn);
+    simVhExports()["endMask"] = reinterpret_cast<FARPROC>(&ps5sim::maskOff);
+    simVhExports()["getPadKind"] = reinterpret_cast<FARPROC>(&ps5sim::padKind);
+    simVhExports()["getLayerName"] = reinterpret_cast<FARPROC>(&ps5sim::layerName);
+    ps5sim::Harness h;
+    h.root = g_root;
+    h.frames = [](int n) { frames(n); };
+    h.pad = [](int b) { g_simPadButtons = WORD(b); };
+    h.toggleMenu = [] {
+        g_simPadButtons = 0x0200; frames(3);
+        g_simPadButtons = 0x0204; frames(3);
+        g_simPadButtons = 0; frames(3);
+    };
+    h.selected = [] { return selectedRow(); };
+    h.select = [](const std::string& l) {
+        for (int i = 0; i < 400; ++i) { if (selectedRow().rfind(l, 0) == 0) return true; padTap(0x0002); }
+        return false;
+    };
+    h.vehicle = [](bool in) {
+        g_simSeat = g_simInCar = in, g_simRiderSeat = -1;
+        if (!in) { g_playerVeh = 0; return; }
+        g_vehKeys.insert(mkey("banshee"));
+        const Ent at = playerPos();
+        g_playerVeh = newEnt(1, mkey("banshee"), at.x + 3.f, at.y, at.z, 0.f);
+    };
+    h.car = [](const std::string& model) {
+        g_simSeat = g_simInCar = true, g_simRiderSeat = -1;
+        g_vehKeys.insert(mkey(model));
+        const Ent at = playerPos();
+        g_playerVeh = newEnt(1, mkey(model), at.x, at.y, at.z, 0.f);
+    };
+    h.others = [] {
+        std::map<uint64_t, uint32_t> m;
+        for (auto& [id, e] : W) if (e.kind == 1 && !e.deleted && id != g_playerVeh) m[id] = g_applied.count(id) ? g_applied[id] : 0u;
+        return m;
+    };
+    h.seen = [](uint64_t id) { return alive(id) && W[id].visible && !W[id].collision && W[id].frozen ? 1 : 0; };
+    h.where = [](uint64_t id, float (&p)[3]) {
+        if (!id) id = g_playerVeh ? g_playerVeh : PLAYER;
+        if (!alive(id)) return false;
+        p[0] = W[id].x, p[1] = W[id].y, p[2] = W[id].z;
+        return true;
+    };
+    h.animal = [](const std::string& model) { g_pedOk.insert(mkey(model)); };
+#ifdef KEROSENE_PS5
+    h.whole = [](bool on) {
+        vpresets::g_testWhole = !on ? nullptr : +[](uint32_t preset, uint64_t model, Vector3 p, float head, Vehicle* out) {
+            scriptWait(0);
+            out->a = newEnt(1, model, p.x, p.y, p.z, head); out->b = 0xBEEF;
+            g_applied[out->a] = preset;
+            return true;
+        };
+    };
+#endif
+    h.preset = [] { return g_applied.count(g_playerVeh) ? g_applied[g_playerVeh] : 0u; };
+    h.shop = [](const std::map<uint32_t, uint32_t>& slots, const std::set<uint32_t>& takes) { g_simShop = true, g_simItemSlot = slots, g_simTakes = takes; };
+    h.fitted = [](uint32_t slot, int64_t put) { auto& s = g_simFitted[g_playerVeh][slot]; if (put >= 0) s = uint32_t(put); return s; };
+    h.count = [](const std::string& name, uint32_t v) { int n = 0; for (auto& c : g_calls) n += c.name == name && c.cells.size() > 2 && uint32_t(c.cells[2]) == v; return n; };
+    h.people = [] {
+        std::vector<uint64_t> v;
+        for (auto& [id, e] : W) if (e.kind == 0 && !e.deleted && id != PLAYER) v.push_back(id);
+        return v;
+    };
+    h.drive = [](float x, float y, float speed) {
+        g_simCarSpeed = speed;
+        W[PLAYER].x = x, W[PLAYER].y = y;
+        if (g_playerVeh) W[g_playerVeh].x = x, W[g_playerVeh].y = y;
+    };
+    h.size = [](const std::string& model, float w, float l) { g_vehKeys.insert(mkey(model)); g_simDims[mkey(model)] = {{-w, -l, -w * .2f}, {w, l, w * .3f}}; };
+    h.phoneCard = [](uint64_t key) {
+        std::string s;
+        g_drawOut = tmpfile();
+        vpreview::drawPhoneVehicle(key);
+        rewind(g_drawOut);
+        char line[1024];
+        while (fgets(line, sizeof line, g_drawOut)) if (line[0] == 'I') s = line;
+        fclose(g_drawOut);
+        g_drawOut = nullptr;
+        return s;
+    };
+    h.calls = [] { return g_calls.size(); };
+    h.cells = [] { static size_t at = 0, sum = 0; for (; at < g_calls.size(); ++at) sum += g_calls[at].cells.size(); return sum; };
+    h.callCounts = [](std::map<std::string, int>& m) { for (auto& c : g_calls) ++m[c.name]; };
+    h.check = [](bool ok, const std::string& s) { CHECK(ok, "%s", s.c_str()); };
+    h.shot = [](const std::string& name) { shot(name); };
+    h.blocked = [] { return g_block; };
+    h.key = [](int vk, bool down) { g_pending.push_back({vk, down}); };
+    h.sticks = [](int lx, int ly, int rx, int ry, int lt, int rt) {
+        g_simPadLX = SHORT(lx), g_simPadLY = SHORT(ly), g_simPadRX = SHORT(rx), g_simPadRY = SHORT(ry);
+        g_simPadLT = BYTE(lt), g_simPadRT = BYTE(rt);
+    };
+    h.off = [] {
+        const size_t from = g_calls.size();
+        frames(1);
+        std::set<uint32_t> s;
+        for (size_t i = from; i < g_calls.size(); ++i)
+            if (g_calls[i].name == "DISABLE_CONTROL_ACTION" && g_calls[i].cells.size() > 1) s.insert(uint32_t(g_calls[i].cells[1]));
+        return s;
+    };
+    h.notes = &g_notes, h.logs = &g_logs;
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    const bool ok = ps5Test(what, h);
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail || !ok ? 1 : 0;
+}
+
 // #194. Use the real Wardrobe row and a simulated live look, including clothes restored by the game.
 static int shoelessRun() {
     W[PLAYER].model = PLAYER_KEY;
@@ -5681,6 +5807,7 @@ static int shoelessRun() {
 
 int main() {
     for (auto& n : kNDB) g_ndb[n.id] = &n;
+    if (const char* what = getenv("KEROSENE_SIM_PS5")) return ps5Run(what);
     if (getenv("KEROSENE_SIM_SHOELESS")) return shoelessRun();
     if (const char* phase = getenv("KEROSENE_SIM_TRAINING")) {
         Ent player;

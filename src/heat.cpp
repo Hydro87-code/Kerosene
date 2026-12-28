@@ -504,6 +504,10 @@ void clearAsync(std::function<void(int, int, bool)> done, int retries) {
     }
 }
 
+// The game's own fields end the heat at once. Without them it's the memory search, seconds of the game's own tick on a PS5
+// (a thread there has no time of its own): Clear Wanted Level goes without it, Clear Heat still does it.
+bool quick() { return !ps5::kOn || !supported() || fieldsWhy().empty() || !g_recs.empty(); }
+
 void clearHeat() {
     if (!supported()) return;
     clearAsync([](int cleared, int top, bool final) {

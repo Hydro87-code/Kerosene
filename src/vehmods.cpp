@@ -84,6 +84,12 @@ bool peek(uint64_t p, void* out, size_t n) {
 // goes through that hook too, and calling it from here does the same.
 bool hooked(uint64_t at) {
     uint8_t b[6] = {};
+    if constexpr (ps5::kOn) {  // VIModLoader's own function in the game's place: jmp [rip+0], and its address after it. That one's
+                               // the loader's code, which VirtualQuery there doesn't call executable.
+        constexpr uint8_t kJump[6] = {0xFF, 0x25, 0, 0, 0, 0};
+        uint64_t to = 0;
+        return peek(at, b, sizeof b) && memcmp(b, kJump, sizeof b) == 0 && peek(at + sizeof b, &to, 8) && pointerLike(to);
+    }
     if (!peek(at, b, sizeof b)) return false;
     int32_t rel = 0;
     uint64_t to = 0;
@@ -96,10 +102,11 @@ bool hooked(uint64_t at) {
     return to && VirtualQuery(reinterpret_cast<void*>(to), &mi, sizeof(mi)) && mi.State == MEM_COMMIT && (mi.Protect & 0xF0);
 }
 bool sigOk(const Sig& s) {
+    if (ps5::kOn && !s.entry) return true;  // the middle of a function: VIModLoader has the functions, not their insides
     uint8_t now[24] = {};
     if (peek(g_base + s.rva, now, s.n) && memcmp(now, s.b, s.n) == 0) return true;
     if (s.entry && s.b[0] != 0xE9 && hooked(g_base + s.rva)) {
-        util::log("vmods: the function at RVA %08X is hooked by another mod or the layer: used through it", s.rva);
+        if (!ps5::kOn) util::log("vmods: the function at RVA %08X is hooked by another mod or the layer: used through it", s.rva);
         return true;
     }
     util::log("vmods: locked: the bytes at RVA %08X don't match", s.rva);
@@ -117,6 +124,7 @@ bool check() {
     for (const Sig& s : kSigs)
         if (!sigOk(s)) return false;
     g_state = 1;
+    if (ps5::kOn) util::log("vmods: the vehicle's parts are read through VIModLoader");
     return true;
 }
 

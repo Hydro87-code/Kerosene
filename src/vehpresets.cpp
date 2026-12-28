@@ -255,10 +255,44 @@ bool canSpawnFromPreset() {
 #endif
 }
 
+#if defined(KEROSENE_PS5) && !defined(_MSC_VER)
+bool (*g_testWhole)(uint32_t preset, uint64_t model, Vector3 pos, float heading, Vehicle* out) = nullptr;  // the simulator's create
+#endif
+static bool g_wholeRefused = false;  // PS5: the game didn't build one from its preset: not asked again
+bool canRebuild() { return canSpawnFromPreset() || (ps5::kOn && supported() && !g_wholeRefused); }
+bool canPreview() { return canSpawnFromPreset() || (ps5::kOn && supported()); }
+
 bool spawnFromPreset(uint32_t preset, uint64_t expectedModelKey, Vector3 pos, float headingRad,
                      const Vehicle& ignoreVeh, Vehicle* out) {
     if (out) *out = Vehicle{};
-#if defined(_WIN32) && defined(_MSC_VER)
+#ifdef KEROSENE_PS5
+    (void)ignoreVeh;
+    if (!preset || !out || !canRebuild()) return false;
+    if (expectedModelKey) game::loadModel(expectedModelKey, 3000);
+    if (game::nativeOk(kPreloadModItem)) vh::invoke<void>(kPreloadModItem, uint64_t(preset));
+    std::string why;
+#ifndef _MSC_VER
+    bool ok = g_testWhole ? g_testWhole(preset, expectedModelKey, pos, headingRad, out) : vspawn::vehicleWhole(preset, pos, headingRad, out, &why);
+#else
+    bool ok = vspawn::vehicleWhole(preset, pos, headingRad, out, &why);
+#endif
+    ok = ok && game::exists(*out);
+    if (ok && expectedModelKey && game::modelOf(*out) != expectedModelKey) {
+        why = "it made another model", ok = false;
+        game::deleteEntity(*out);
+    }
+    if (expectedModelKey) game::releaseModel(expectedModelKey);
+    if (!ok) {
+        g_wholeRefused = true, *out = Vehicle{};
+        util::log("presets: 0x%08X can't be built whole here (%s): presets go on the car as it is from now on", preset, why.c_str());
+        return false;
+    }
+    ENTITY::SET_ENTITY_AS_MISSION_ENTITY(*out, TRUE, TRUE);
+    ENTITY::SET_ENTITY_VISIBLE(*out, TRUE);
+    vnokey::unlock(*out);
+    util::log("presets: 0x%08X built whole (kit %08X)", preset, kitOf(*out));
+    return true;
+#elif defined(_WIN32) && defined(_MSC_VER)
     if (!preset || !out || !checkPresetSpawn()) return false;
     if (expectedModelKey) game::loadModel(expectedModelKey, 3000);
     if (game::nativeOk(kPreloadModItem)) {

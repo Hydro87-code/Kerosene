@@ -684,7 +684,9 @@ bool canDress(std::string* why) {
                       {"fill", kFillRva, kFillSig, sizeof kFillSig}, {"build", kBuildRva, kBuildSig, sizeof kBuildSig},
                       {"built", kBuiltRva, kBuiltSig, sizeof kBuiltSig}, {"copy 20", kCopy20Rva, kCopy20Sig, sizeof kCopy20Sig},
                       {"failed", kFailedRva, kFailedSig, sizeof kFailedSig}, {"copy 4", kCopy4Rva, kCopy4Sig, sizeof kCopy4Sig},
-                      {"nop", kNopRva, kNopSig, sizeof kNopSig}, {"ped pool use", kPedPoolUseRva, kPedPoolUseSig, sizeof kPedPoolUseSig}}) &&
+                      {"nop", kNopRva, kNopSig, sizeof kNopSig}}) &&
+                     // (PS5: VIModLoader has the pool, not this instruction)
+                     (ps5::kOn || allSame({{"ped pool use", kPedPoolUseRva, kPedPoolUseSig, sizeof kPedPoolUseSig}})) &&
                      readable(g_base + kPedPoolRva, 8)
                  ? 1 : -1;
     if (ok < 0) {

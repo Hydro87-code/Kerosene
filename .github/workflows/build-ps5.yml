@@ -1,0 +1,57 @@
+name: Build Kerosene for PS5 (beta)
+
+# The PS5-only build (build.bat ps5), for VIModLoader. It makes a zip to download from the run and publishes nothing.
+on:
+  push:
+    branches:
+      - ps5
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-ps5:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout fork
+        uses: actions/checkout@v4
+
+      - name: Build Kerosene.asi for PS5 with MSVC (build.bat ps5)
+        shell: cmd
+        run: |
+          call build.bat ps5 < NUL
+          if not exist build\Kerosene.asi (
+            echo ERROR: build\Kerosene.asi was not produced
+            exit /b 1
+          )
+
+      - name: Check it is the PS5 build, and validate locales and ViceHook imports
+        shell: pwsh
+        run: |
+          $text = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes("build/Kerosene.asi"))
+          foreach ($want in "PS5 ONLY", "-ps5-beta.") { if (-not $text.Contains($want)) { throw "Kerosene.asi doesn't say '$want'" } }
+          python tools/validate_locales.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tools/check_vicehook_calls.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Package the PS5 zip
+        shell: pwsh
+        run: |
+          $version = [regex]::Match((Get-Content src/ps5.h -Raw), 'KEROSENE_VERSION_STRING "([^"]+)"').Groups[1].Value
+          if (-not $version) { throw "no version in src/ps5.h" }
+          $stage = "dist/Kerosene-$version-PS5-ONLY"
+          New-Item -ItemType Directory -Force -Path "$stage/Kerosene" | Out-Null
+          Copy-Item "build/Kerosene.asi" "$stage/Kerosene.asi"
+          Copy-Item "release/ps5/INSTALL.txt" "$stage/INSTALL.txt"
+          Copy-Item -Recurse -Force "data/*" "$stage/Kerosene/"
+          Get-FileHash "build/Kerosene.asi" -Algorithm SHA256
+          "NAME=Kerosene-$version-PS5-ONLY" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+      - name: Upload the PS5 zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.NAME }}
+          path: dist/${{ env.NAME }}/
+          retention-days: 30

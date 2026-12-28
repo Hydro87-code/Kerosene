@@ -1351,6 +1351,7 @@ int buildMenu() {
             WEAPON::SET_PED_INFINITE_AMMO_CLIP(game::me(), FALSE);
             ::ammo::removeAll();
         })
+        .notOnPs5()
         ;
 
     ui::get(gun)

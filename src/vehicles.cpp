@@ -383,8 +383,10 @@ Footprint footprint(uint64_t key) {
     if (key && game::nativeOk(kGetModelDimensions))
         vh::invoke<void>(kGetModelDimensions, key, reinterpret_cast<Any>(mn), reinterpret_cast<Any>(mx));
     const float w = mx[0] - mn[0], l = mx[1] - mn[1], h = mx[2] - mn[2];
-    const bool ok = std::isfinite(w) && std::isfinite(l) && std::isfinite(h) && w > 0.3f && w < 15.f && l > 0.5f && l < 40.f &&
-                    h > 0.3f && h < 25.f && mn[2] < 0.f && mn[2] > -6.f;
+    // (the PS5 build takes the big planes' and ships' sizes too: as a typical car, one came up on top of you)
+    constexpr float kWide = ps5::kOn ? 120.f : 15.f, kLong = ps5::kOn ? 160.f : 40.f, kHigh = ps5::kOn ? 70.f : 25.f, kDeep = ps5::kOn ? -40.f : -6.f;
+    const bool ok = std::isfinite(w) && std::isfinite(l) && std::isfinite(h) && w > 0.3f && w < kWide && l > 0.5f && l < kLong &&
+                    h > 0.3f && h < kHigh && mn[2] < 0.f && mn[2] > kDeep;
     if (ok) {
         f.halfWid = std::max(std::fabs(mn[0]), std::fabs(mx[0]));
         f.halfLen = std::max(std::fabs(mn[1]), std::fabs(mx[1]));
@@ -1061,7 +1063,7 @@ uint32_t currentPresetOf(const Vehicle& v) {
     return 0;
 }
 
-bool g_variantRebuild = true;  // build vehicle whole from preset (working APC turret & secondary-kit bodies)
+bool g_variantRebuild = !ps5::kOn;  // (PS5: a way not seen in game yet, so only when asked for) build vehicle whole from preset (working APC turret & secondary-kit bodies)
 
 vvariants::Catalog variantsFor(const Vehicle& v, std::string* outTitle = nullptr) {
     const uint64_t key = game::modelOf(v);
@@ -1131,22 +1133,28 @@ void applyVariantPreset(const Vehicle& v, const vvariants::Entry& entry, int idx
     if (!vpresets::supported()) return util::notify(i18n::tr("Presets need natives this game build doesn't have").c_str());
     const uint32_t p = entry.preset;
 
-    if (g_variantRebuild && vpresets::canSpawnFromPreset()) {
+    if (g_variantRebuild && vpresets::canRebuild()) {
         const uint64_t modelKey = game::modelOf(v);
         jobs::post(i18n::tr("Switching vehicle variant").c_str(), [v, modelKey, entry, p, idx, total] {
             if (!game::exists(v)) return;
             const Ped me = game::me();
-            const Vector3 pos = game::coords(v);
-            const float head = game::heading(v);
-            const float speed = ENTITY::GET_ENTITY_SPEED(v);
+            Vector3 pos = game::coords(v);
+            float head = game::heading(v);
+            float speed = ENTITY::GET_ENTITY_SPEED(v);
             const int seat = playerSeatIn(v);
 
             // Hold the old vehicle still and non-colliding so the rebuilt preset spawns cleanly on the same spot.
-            ENTITY::FREEZE_ENTITY_POSITION(v, TRUE);
-            ENTITY::SET_ENTITY_COLLISION(v, FALSE, FALSE, FALSE);
+            auto hold = [&] {
+                ENTITY::FREEZE_ENTITY_POSITION(v, TRUE);
+                ENTITY::SET_ENTITY_COLLISION(v, FALSE, FALSE, FALSE);
+            };
+            if (!ps5::kOn) hold();
 
             Vehicle fresh;
-            if (vpresets::spawnFromPreset(p, modelKey, pos, head, v, &fresh) && game::exists(fresh)) {
+            // (PS5: made overhead, and only then swapped in: it isn't known yet that the game makes one)
+            const Vector3 at = ps5::kOn ? game::vec(pos.x, pos.y, pos.z + 18.f) : pos;
+            if (vpresets::spawnFromPreset(p, modelKey, at, head, v, &fresh) && game::exists(fresh)) {
+                if (ps5::kOn) pos = game::coords(v), head = game::heading(v), speed = ENTITY::GET_ENTITY_SPEED(v), hold();
                 game::teleport(fresh, pos);
                 ENTITY::SET_ENTITY_HEADING(fresh, head);
                 VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY(fresh, FALSE, 0, FALSE);
@@ -1238,6 +1246,39 @@ bool readLook(const Vehicle& v, uint32_t preset) {  // worker fiber
     if (g_lookItems.count(preset)) return true;
     const Vector3 at = game::coords(v);
     Vehicle temp;
+    if (!vpresets::canSpawnFromPreset()) {  // PS5: the plain model with the preset on, and its look read slot by slot
+        const uint64_t key = game::modelOf(v);
+        game::loadModel(key, 3000);
+        const bool made = game::createHelperVehicle(key, game::vec(at.x, at.y, at.z + 18.f), game::heading(v), &temp);
+        game::releaseModel(key);
+        if (!made || !game::exists(temp)) return false;
+        ENTITY::SET_ENTITY_VISIBLE(temp, FALSE);
+        ENTITY::SET_ENTITY_COLLISION(temp, FALSE, FALSE, FALSE);
+        ENTITY::FREEZE_ENTITY_POSITION(temp, TRUE);
+        for (int f = 0; f < 3 && game::exists(temp); ++f) WAIT(0);  // its parts are set up in its first frames
+        vpresets::apply(temp, preset);
+        for (int f = 0; f < 30 && game::exists(temp); ++f) WAIT(0);  // the game swaps them over the next ones
+        std::vector<uint32_t> look, last;
+        bool read = false;
+        for (int n = 0, same = 0; n < 20 && same < 3 && game::exists(temp); ++n) {
+            vshop::forgetCar();
+            look.clear();
+            for (uint32_t slot : vshop::knownSlots()) {
+                if (!vshop::lookSlot(slot)) continue;
+                const int64_t item = vshop::readSlot(temp, slot);
+                read = read || item >= 0;
+                if (item > 0) look.push_back(uint32_t(item));
+            }
+            same = n && look == last ? same + 1 : 0;
+            last = look;
+            for (int f = 0; f < 3; ++f) WAIT(0);
+        }
+        cleanupReplacedVehicle(temp);
+        vshop::forgetCar();
+        if (!read) return false;
+        g_lookItems[preset] = std::move(look);
+        return true;
+    }
     if (!vpresets::spawnFromPreset(preset, game::modelOf(v), game::vec(at.x, at.y, at.z + 18.f), game::heading(v), v, &temp))
         return false;
     ENTITY::SET_ENTITY_VISIBLE(temp, FALSE);
@@ -1299,7 +1340,8 @@ int g_variantLiveriesMenu = -1;
 
 // Preview (0.15.0): the highlighted vehicle, see-through and turning slowly straight ahead of you. In Variants &
 // Presets (and the Look rows) it's the version, built whole from its preset; in the Spawner's lists (Versions, Favorites
-// and Search All too) what the row would spawn. Nothing touches it, and it goes with the row, the page or the menu.
+// and Search All too) what the row would spawn. PS5: a version is made as the Spawner's are, the plain model with the
+// preset put on; the few presets that take the body off (vpresets::bodyless) have none there. Nothing touches it, and it goes with the row, the page or the menu.
 bool g_ghostVariants = true, g_ghostSpawner = true;
 int g_ghostOpacity = 70;
 struct GhostAsk {
@@ -1320,22 +1362,24 @@ void ghostLook(const Vehicle& v) {
     else ENTITY::SET_ENTITY_ALPHA(v, pct * 255 / 100, FALSE);
 }
 
-GhostAsk ghostWanted() {
+GhostAsk ghostWanted(int off = 0) {  // off: the row that many further down
     if (!ui::isOpen()) return {};
-    const int page = ui::currentMenu(), sel = ui::selected();
-    if (page < 0 || sel < 0) return {};
+    const int page = ui::currentMenu(), sel = ui::selected() + off;
+    if (page < 0 || sel < 0 || sel >= int(ui::get(page).items.size())) return {};
     const Entity ref = game::mover();
-    if (!game::exists(ref) || ENTITY::GET_ENTITY_SPEED(ref) >= 3.f) return {};
+    if (!game::exists(ref) || (!ps5::kOn && ENTITY::GET_ENTITY_SPEED(ref) >= 3.f)) return {};  // (PS5: it goes along with you)
     GhostAsk a;
     if (page == g_variantsMenu || page == g_variantLiveriesMenu) {
         const auto& rows = page == g_variantsMenu ? g_variantRows : g_lookRows;
         const auto it = rows.find(sel);
         const Vehicle v = game::vehicle();
-        if (!g_ghostVariants || it == rows.end() || !vpresets::canSpawnFromPreset()) return {};
+        if (!g_ghostVariants || it == rows.end() || !vpresets::canPreview()) return {};
         if (!game::exists(v) || game::modelOf(v) != g_rowsModel) return {};
         a.key = g_rowsModel;
-        a.preset = it->second;
-        a.row = a.preset;
+        a.row = it->second;
+        if (vpresets::canSpawnFromPreset()) a.preset = it->second;
+        else if (vpresets::bodyless(it->second)) return {};
+        else a.setup = util::fmt("preset=0x%08X", it->second);
         return a;
     }
     if (!g_ghostSpawner) return {};
@@ -1371,7 +1415,12 @@ bool ghostBuild(const GhostAsk& a, Vehicle* out) {  // worker fiber
     if (a.preset) {
         ok = vpresets::spawnFromPreset(a.preset, a.key, up, game::heading(ref), game::vehicle(), out);
     } else if (game::modelValid(a.key) || game::modelIsVehicle(a.key)) {
-        game::loadModel(a.key, 3000);
+        if (ps5::kOn) {  // looked at every frame, and only while it's still the row you're on (ghostTick asked for it already)
+            game::requestModel(a.key);
+            for (const double until = util::now() + 3.0; !game::modelLoaded(a.key) && util::now() < until && ghostWanted().row == a.row;) WAIT(0);
+        } else {
+            game::loadModel(a.key, 3000);
+        }
         if (ghostWanted().row == a.row) ok = game::createHelperVehicle(a.key, up, game::heading(ref), out);
         game::releaseModel(a.key);
     }
@@ -1384,6 +1433,51 @@ bool ghostBuild(const GhostAsk& a, Vehicle* out) {  // worker fiber
     return game::exists(*out);
 }
 
+#ifdef KEROSENE_PS5
+// Where it stands, every frame it shows: straight ahead of you on foot or in a car, further out the bigger it is, and to the
+// right of the road while you drive. It follows the way you face a little behind, and the slope ahead (a roof or a drop isn't).
+}  // namespace
+int previewOpacity() { return std::max(10, std::min(100, g_ghostOpacity)); }
+Vector3 previewSpot(double now, bool fresh, float halfLen, float halfWid, float bottom) {
+    static Footprint s_mine;
+    static double s_last = 0, s_nextLook = 0;
+    static float s_face = 0.f, s_rise = 0.f, s_riseTo = 0.f, s_side = 0.f;
+    const float dt = float(std::max(0.0, std::min(0.1, now - s_last)));
+    s_last = now;
+    const Entity ref = game::mover();
+    const bool look = fresh || now >= s_nextLook;
+    if (look) {
+        s_nextLook = now + 0.1;
+        const Vehicle mine = game::vehicle();
+        s_mine = mine.valid() ? footprint(game::modelOf(mine)) : Footprint{0.5f, 0.5f, 1.0f};
+    }
+    const Vector3 at = game::coords(ref);
+    const float h = game::heading(ref), speed = ENTITY::GET_ENTITY_SPEED(ref), reach = std::hypot(halfLen, halfWid);
+    const float sideTo = std::max(0.f, std::min(1.f, (speed - 4.f) / 8.f)) * (s_mine.halfWid + 0.7f * reach);
+    const float k = 1.f - std::exp(-8.f * dt);
+    if (fresh) s_face = h, s_side = sideTo;
+    else s_face += std::remainder(h - s_face, 6.2831853f) * k, s_side += (sideTo - s_side) * k;
+    const float ahead = s_mine.halfLen + 1.5f + reach + 0.6f * std::max(0.f, reach - 4.f);
+    const float x = at.x - std::sin(s_face) * ahead + std::cos(s_face) * s_side, y = at.y + std::cos(s_face) * ahead + std::sin(s_face) * s_side;
+    const float base = at.z - s_mine.bottom;
+    if (look) {
+        float ground = base;
+        if (!game::groundZ(game::vec(x, y, 0.f), &ground) || std::fabs(ground - base) > 1.5f + 0.25f * ahead) ground = base;
+        s_riseTo = ground - base;
+    }
+    s_rise = fresh ? s_riseTo : s_rise + (s_riseTo - s_rise) * k;
+    return game::vec(x, y, base + s_rise + bottom);
+}
+namespace {
+uint64_t g_ghostKey = 0;  // its model
+void ghostPlace(double now, bool fresh) {
+    if (!game::exists(game::mover())) return;
+    const Footprint fp = footprint(g_ghostKey);
+    game::teleport(g_ghost, previewSpot(now, fresh, fp.halfLen, fp.halfWid, fp.bottom));
+    ENTITY::SET_ENTITY_HEADING(g_ghost, g_ghostTurn);
+}
+#endif
+
 void ghostMake(const GhostAsk& a) {  // worker fiber
     if (ghostWanted().row != a.row) return;  // moved on while this waited its turn
     Vehicle v;
@@ -1394,6 +1488,15 @@ void ghostMake(const GhostAsk& a) {  // worker fiber
         return;
     }
     if (ghostWanted().row != a.row) return cleanupReplacedVehicle(v);
+#ifdef KEROSENE_PS5
+    if (!g_ghost.valid()) g_ghostTurn = game::heading(game::mover()) + 2.4f;
+    const Vehicle before = g_ghost;
+    g_ghost = v, g_ghostRow = a.row, g_ghostKey = a.key;
+    ghostPlace(util::now(), true);
+    ghostLook(v);
+    ENTITY::SET_ENTITY_VISIBLE(v, TRUE);
+    if (before.valid()) cleanupReplacedVehicle(before);
+#else
     // Always straight ahead, far enough that it turns without reaching you. Nothing touches it, so what's parked there
     // doesn't matter (a clear spot, as for a real spawn, put the big ones off to the side).
     const Footprint fp = footprint(a.key);
@@ -1415,7 +1518,34 @@ void ghostMake(const GhostAsk& a) {  // worker fiber
     ghostLook(v);
     ENTITY::SET_ENTITY_VISIBLE(v, TRUE);
     if (old.valid()) cleanupReplacedVehicle(old);
+#endif
 }
+
+#ifdef KEROSENE_PS5
+// The highlighted row's model starts streaming in at once, not when its turn comes; once its preview is there, so does the
+// next row's, the way you're going.
+void ghostAhead(const GhostAsk& want) {
+    static uint64_t s_row = 0, s_asked[2] = {};
+    static int s_sel = -1, s_way = 1;
+    static bool s_next = false;
+    auto ask = [](int i, uint64_t key) {
+        if (key == s_asked[i]) return;
+        if (s_asked[i] && s_asked[i] != s_asked[1 - i]) game::releaseModel(s_asked[i]);
+        s_asked[i] = key;
+        if (key && (game::modelValid(key) || game::modelIsVehicle(key))) game::requestModel(key);
+    };
+    if (want.row != s_row) {
+        const int sel = ui::selected();
+        if (sel != s_sel) s_way = sel < s_sel ? -1 : 1;
+        s_row = want.row, s_sel = sel, s_next = false;
+        ask(0, want.key);
+        if (!want.row) ask(1, 0);
+    } else if (want.row && !s_next && g_ghostRow == want.row) {
+        s_next = true;
+        ask(1, ghostWanted(s_way).key);
+    }
+}
+#endif
 
 void ghostTick(double now) {
     static double s_last = 0, s_nextLook = 0;
@@ -1427,10 +1557,18 @@ void ghostTick(double now) {
     if (g_ghost.valid() && !game::exists(g_ghost)) g_ghost = Vehicle{}, g_ghostRow = 0;
     if (g_ghost.valid()) {
         g_ghostTurn = std::fmod(g_ghostTurn + 0.45f * dt, 6.2831853f);
+#ifdef KEROSENE_PS5
+        if (want.row) ghostPlace(now, false);
+#else
         ENTITY::SET_ENTITY_HEADING(g_ghost, g_ghostTurn);
+#endif
         if (!want.row) ENTITY::SET_ENTITY_VISIBLE(g_ghost, FALSE);  // gone for you at once, whatever the worker is doing
         else if (now >= s_nextLook) s_nextLook = now + 0.25, ENTITY::SET_ENTITY_VISIBLE(g_ghost, TRUE), ghostLook(g_ghost);
     }
+#ifdef KEROSENE_PS5
+    ghostAhead(want);
+    g_ghostPick.settle = 0.1;
+#endif
     const auto todo = g_ghostPick.step(now, want.row, g_ghostRow, jobs::busy());
     if (todo == ghost_pick::Do::Nothing) return;
     const bool make = todo == ghost_pick::Do::Make;
@@ -1497,7 +1635,7 @@ int buildVariantLiveriesMenu() {
             if (!s.rows.empty()) sections.push_back(std::move(s));
         }
         int looks = 0;
-        if (g_liveryShow != vvariants::kShowShop && vpresets::canSpawnFromPreset()) {
+        if (g_liveryShow != vvariants::kShowShop && vpresets::canPreview()) {
             const vvariants::Catalog cat = variantsFor(v);
             for (const vvariants::Entry& e : cat.entries) {
                 m.action(util::fmt(i18n::tr("Look: %s").c_str(), e.label.c_str()),
@@ -1575,7 +1713,7 @@ int buildVariantsMenu() {
                  "Shows the highlighted variant in front of your vehicle, see-through and turning slowly, before you pick it. "
                  "Stand still for it. Works on the Look rows of Liveries & Factory Paints too.")
             .saveAs("Variant Preview")
-            .offIf(vpresets::canSpawnFromPreset() ? "" : "The game version you're on can't build variants for a preview.")
+            .offIf(vpresets::canPreview() ? "" : "The game version you're on can't build variants for a preview.")
             .integer("Preview Opacity", &g_ghostOpacity, 10, 100, 10, "%d%%",
                      "How solid the preview looks: 10% is barely there, 100% is a normal vehicle.")
             .saveAs("Variant Preview Opacity");
@@ -1962,6 +2100,7 @@ int buildOptions() {
               "versions too), the tracker, a police siren and nitrous.")
         .link("Drivetrain & Sound", drivetrain, "Transmission, launch control, exhaust, controller bindings and tachometer.")
         .val([] { return i18n::tr(!drive::settings.enabled ? "Off" : drive::settings.mode ? "Automatic" : "Manual"); })
+        .notOnPs5()
         .markNew("0.14.0")  // Daniel210191's #211
         .link("KERO Radio", keroradio::buildMenu(), "Your own songs as a station on the car radio.")
         .markNew("0.15.0")

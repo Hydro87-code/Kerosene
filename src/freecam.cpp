@@ -39,6 +39,10 @@ float lookStick(SHORT v) {
     const float k = (a - 0.15f) / 0.85f;
     return std::copysign(k * (0.35f + 0.65f * k * k), f);
 }
+#ifdef KEROSENE_PS5
+ps5::Flying g_flying;  // the buttons that are the freecam's (ps5_pad.cpp)
+ps5::Flight g_pad;     // and what they ask for this frame
+#endif
 bool g_ownRightStick = false;  // the right stick is the freecam's (the game doesn't get it: pads::keepCameraPad)
 
 void saveState(bool on) {
@@ -108,6 +112,9 @@ void start() {
     g_pitch = toDeg(gr.x);
     g_haveGpRot = false;
     g_rig = {};
+#ifdef KEROSENE_PS5
+    g_flying.begin();
+#endif
     g_hashes.clear();
     util::Ini ini;
     ini.load(util::dataDir() + L"settings.ini");
@@ -153,7 +160,9 @@ void move(float dt) {
     }
     g_lastGpRot = gr;
     g_haveGpRot = true;
-    if (!g_ownRightStick || !spooner::mouseTurn(!ui::isOpen(), true, (std::fabs(gy) + std::fabs(gp)) * 0.01745329252f, g_fov, &mx, &my))
+    if (ps5::kOn) {  // no mouse; the game's camera only where the freecam looks through it
+        if (!g_ownRightStick) yaw += gy, pitch += gp;
+    } else if (!g_ownRightStick || !spooner::mouseTurn(!ui::isOpen(), true, (std::fabs(gy) + std::fabs(gp)) * 0.01745329252f, g_fov, &mx, &my))
         yaw += gy, pitch += gp;
     yaw -= mx * 57.2957795f;
     pitch -= my * 57.2957795f;
@@ -173,7 +182,11 @@ void move(float dt) {
         side += (ui::keyDown('D') ? 1.f : 0.f) - (ui::keyDown('A') ? 1.f : 0.f);
         up += ((ui::keyDown(VK_SPACE) || ui::keyDown('E')) ? 1.f : 0.f) - ((ui::keyDown(VK_CONTROL) || ui::keyDown('Q')) ? 1.f : 0.f);
     }
+#ifdef KEROSENE_PS5
+    const float zoom = g_pad.zoom * 40.f;
+#else
     const float zoom = typing ? 0.f : (ui::keyDown('X') ? 40.f : 0.f) - (ui::keyDown('Z') ? 40.f : 0.f);
+#endif
     if (const float d = g_rig.zoom.step(zoom, dt, 0.12f)) g_fov = std::clamp(g_fov + d, 10.f, 120.f);
     util::Pad pad;
     if (util::padState(&pad)) {
@@ -200,7 +213,11 @@ void move(float dt) {
     fwd = std::max(-1.f, std::min(1.f, fwd));
     side = std::max(-1.f, std::min(1.f, side));
     up = std::max(-1.f, std::min(1.f, up));
+#ifdef KEROSENE_PS5
+    const float mult = g_pad.fast;
+#else
     float mult = (ui::keyDown(VK_SHIFT) ? 4.f : 1.f) * (ui::keyDown(VK_MENU) ? 0.25f : 1.f);
+#endif
     const float v = 10.f * g_speed * mult, ft = cammotion::flyTau(camfeel::smoothing());
     const float k = 0.01745329252f;
     Vector3 f = game::vec(-std::sin(g_yaw * k) * std::cos(g_pitch * k), std::cos(g_yaw * k) * std::cos(g_pitch * k), std::sin(g_pitch * k));
@@ -300,6 +317,19 @@ void tick(double now, float dt) {
 
     Ped p = game::me();
     if (!p.valid()) return;
+#ifdef KEROSENE_PS5
+    g_pad = g_flying.read(now);
+    if (g_pad.step) {  // 0.1x steps up to 1x, then 0.5x, as Noclip's
+        g_speed += float(g_pad.step) * ((g_pad.step > 0 ? g_speed < 0.999f : g_speed < 1.001f) ? 0.1f : 0.5f);
+        g_speed = std::clamp(std::round(g_speed * 20.f) / 20.f, 0.1f, 10.f);
+    }
+    if (g_pad.leave) {
+        if (g_ghost) ghost(false);
+        else util::notify("Freecam off");
+        g_wantOn = false;
+        return stop();
+    }
+#endif
     pads::block(VH_BLOCK_KEYBOARD);  // WASD must not walk the character
     // Nor the left stick (0.12.0). With the script camera the right stick turns the freecam, not the game's camera; the
     // no-clip fallback looks through the game's camera, so that keeps the right stick.
@@ -347,8 +377,13 @@ void tick(double now, float dt) {
 
 void drawHud() {
     if (g_mode == OFF || ui::hidden() || ui::isOpen()) return;
+#ifdef KEROSENE_PS5
+    const std::string s = util::fmt(i18n::tr("FREECAM   %.1fx   FOV %.0f   |   Sticks: fly   L2 / R2: down / up   R1: fast   L1: slow   Up / Down: speed   Left / Right: zoom   Hold %s: exit").c_str(),
+                                    g_speed, g_fov, "Circle");
+#else
     std::string s = util::fmt("FREECAM %s   speed %.1fx   FOV %.0f   |   WASD move  Space/Ctrl up/down  Shift fast  Z/X zoom  %s exit ghost",
                               g_mode == NOCLIP ? i18n::tr("(no-clip)").c_str() : "", g_speed, g_fov, ui::keyName(ui::hotkey(ui::Hotkey::Ghost)).c_str());
+#endif
     float w = float(util::utf8Len(s)) * 0.0125f * 0.56f / ui::winAspect() + ui::PX(24);
     ui::rect(0.5f - w * 0.5f, 0.955f, w, ui::PY(24), 0x0A0713B0);
     ui::rect(0.5f - w * 0.5f, 0.955f, w, ui::PY(2), ui::accent());

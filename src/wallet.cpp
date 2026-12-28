@@ -203,6 +203,14 @@ bool peek(uint64_t p, void* out, size_t n) {
     return true;
 }
 
+// The game's bytes at an address. VIModLoader has each function's first ones, and the values the functions read, but not the
+// instructions further in that show where a value is: on a PS5 those aren't asked for.
+bool sigOk(const Sig& s) {
+    if (ps5::kOn && (s.rva == 0x00051993 || s.rva == 0x011FC939 || s.rva == 0x02EC48AE)) return true;
+    uint8_t now[12] = {};
+    return peek(g_base + s.rva, now, 12) && memcmp(now, s.b, 12) == 0;
+}
+
 // Is this the build the addresses are for, and does every function start with the bytes recorded for it?
 bool check() {
     if (g_state) return g_state > 0;
@@ -218,8 +226,7 @@ bool check() {
         return false;
     }
     for (const Sig& s : kSigs) {
-        uint8_t now[12] = {};
-        if (!peek(g_base + s.rva, now, 12) || memcmp(now, s.b, 12) != 0) {
+        if (!sigOk(s)) {
             g_why = util::fmt("the game's code at %08X isn't the expected one", s.rva);
             util::log("wallet: locked: the bytes at RVA %08X don't match", s.rva);
             return false;
@@ -565,8 +572,7 @@ bool creditSupported(std::string* why) {
     if (!g_payState) {
         g_payState = 1;
         for (const Sig& s : kPaySigs) {
-            uint8_t now[12] = {};
-            if (!peek(g_base + s.rva, now, 12) || memcmp(now, s.b, 12) != 0) {
+            if (!sigOk(s)) {
                 util::log("wallet: paying a character and adding items are off: the bytes at RVA %08X don't match", s.rva);
                 g_payState = -1;
                 break;
@@ -638,8 +644,7 @@ bool bankCreditSupported(std::string* why) {
     if (!s_state) {
         s_state = 1;
         for (const Sig& s : kBankPaySigs) {
-            uint8_t now[12] = {};
-            if (!peek(g_base + s.rva, now, 12) || memcmp(now, s.b, 12) != 0) {
+            if (!sigOk(s)) {
                 util::log("wallet: paying into BuckMe and adding items are off: the bytes at RVA %08X don't match", s.rva);
                 s_state = -1;
                 break;

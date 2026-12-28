@@ -2489,6 +2489,7 @@ void tick(double now) {
         if (exists(wsDir())) cleanup();
         if (g_cfg.consent && g_cfg.enabled) trimPictures();
     }
+    if (ps5::kOn) return;  // no network from a mod there: what was put in its folder is used, nothing is fetched
     // Turned on later (the first page, or Workshop Settings): the saved catalog is read then.
     if (g_cfg.consent && g_cfg.enabled && !g_cacheLoaded && !g_cacheLoading) loadCache();
     pump();

@@ -39,6 +39,10 @@ const wchar_t* kStateFile = L"state.ini";
 double g_stepNext = 0;      // held: the next repeat
 int g_stepKey = 0;          // the key held for it
 int g_stepPad = 0;          // or the pad combo
+#ifdef KEROSENE_PS5
+ps5::Flying g_flying;       // the buttons that are Noclip's (ps5_pad.cpp)
+float g_fast = 1.f;         // R1 / L1 held
+#endif
 struct SpeedKey { int vk, dir; };
 SpeedKey g_owns[4] = {};    // the speed keys that are Noclip's this frame (beginFrame)
 
@@ -165,6 +169,9 @@ void start() {
     if (v.valid()) grab(v, me);
     else grab(me, Ped{});
     g_rig = {};
+#ifdef KEROSENE_PS5
+    g_flying.begin();
+#endif
     g_on = true;
     saveState(true);
 }
@@ -216,7 +223,11 @@ void fly(double now, float dt) {
     fwd = std::max(-1.f, std::min(1.f, fwd));
     side = std::max(-1.f, std::min(1.f, side));
     up = std::max(-1.f, std::min(1.f, up));
+#ifdef KEROSENE_PS5
+    const float mult = g_fast;
+#else
     const float mult = (ui::keyDown(VK_SHIFT) ? 4.f : 1.f) * (ui::keyDown(VK_MENU) ? 0.25f : 1.f);
+#endif
     const float v = 10.f * g_speed * mult, tau = cammotion::flyTau(camfeel::smoothing());
     dt = g_rig.step(dt);
     // Forward follows where the camera looks (pitch included), strafing stays level.
@@ -332,6 +343,15 @@ void tick(double now, float dt) {
         else grab(me, Ped{});
     }
     speedKeys(now);
+#ifdef KEROSENE_PS5
+    const ps5::Flight f = g_flying.read(now);
+    if (f.step) stepSpeed(f.step, now);
+    g_fast = f.fast;
+    if (f.leave) {
+        util::notify("Noclip off");
+        return off();
+    }
+#endif
     pads::block(VH_BLOCK_KEYBOARD | (ui::isOpen() ? VH_BLOCK_PAD_NAV : 0));  // WASD must not walk or drive
     pads::keepCameraPad(false);  // 0.12.0: nor the left stick and triggers; the right stick still turns the game's camera
     fly(now, dt);
@@ -339,12 +359,17 @@ void tick(double now, float dt) {
 
 void drawHud() {
     if (!g_on || ui::hidden() || ui::isOpen()) return;
+#ifdef KEROSENE_PS5
+    const std::string s = util::fmt(i18n::tr("NOCLIP   %.1fx   |   Sticks: fly   L2 / R2: down / up   R1: fast   L1: slow   Up / Down: speed   Hold %s: exit").c_str(),
+                                    g_speed, "Circle");
+#else
     std::string keys;  // "[.] faster  [,] slower", or the numpad's when they have none
     if (const int vk = ui::hotkey(ui::Hotkey::NoclipFaster)) keys = "[" + ui::keyName(vk) + "] faster  ";
     if (const int vk = ui::hotkey(ui::Hotkey::NoclipSlower)) keys += "[" + ui::keyName(vk) + "] slower  ";
     if (keys.empty()) keys = "Num +/- speed  ";
     std::string s = util::fmt("NOCLIP   speed %.1fx   |   WASD move  Space/Ctrl up/down  %sShift fast  Alt slow  %s exit",
                               g_speed, keys.c_str(), ui::keyName(ui::hotkey(ui::Hotkey::Noclip)).c_str());
+#endif
     float w = float(util::utf8Len(s)) * 0.0125f * 0.56f / ui::winAspect() + ui::PX(24);
     ui::rect(0.5f - w * 0.5f, 0.955f, w, ui::PY(24), 0x0A0713B0);
     ui::rect(0.5f - w * 0.5f, 0.955f, w, ui::PY(2), ui::accent());

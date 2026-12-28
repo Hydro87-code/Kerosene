@@ -14,6 +14,7 @@ struct Picker {
     uint64_t row = 0;     // what the highlighted row stands for, 0 none
     double since = 0;
     uint64_t failed = 0;
+    double settle = kSettle;
 
     // shown: the row the preview there now is of (0: there is none). busy: the worker has something to do.
     Do step(double now, uint64_t highlighted, uint64_t shown, bool busy) {
@@ -23,7 +24,7 @@ struct Picker {
         }
         if (busy || row == shown) return Do::Nothing;
         if (!row || row == failed) return shown ? Do::Remove : Do::Nothing;
-        return now - since >= kSettle ? Do::Make : Do::Nothing;  // the old one stays until the new one is there
+        return now - since >= settle ? Do::Make : Do::Nothing;  // the old one stays until the new one is there
     }
 };
 

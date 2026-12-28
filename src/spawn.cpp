@@ -327,15 +327,15 @@ uint64_t resolveStrong(uint32_t handle) {
     return rd64(slots + uint64_t((handle >> 4) & 0xFFFFFF) * stride) & 0x00FFFFFFFFFFFFFFull;
 }
 
-bool finish(uint64_t task, Entity* out, const char* what, std::string* why) {
+bool finish(uint64_t task, Entity* out, const char* what, std::string* why, double most = kMaxWaitS) {
     *out = Entity{};
     if (!readable(task, 0x40)) { *why = "the create native returned no task"; return false; }
     uint64_t holder[4] = {};
     reinterpret_cast<void (*)(void*, void*)>(g_imgLo + kPinRva)(holder, reinterpret_cast<void*>(task));
     uint32_t handle = uint32_t(holder[0]);
     if (!handle) { *why = "couldn't hold the task (pin gave no handle)"; return false; }
-    const double deadline = util::now() + kMaxWaitS;
-    for (int frame = 0; frame < kMaxFrames || util::now() < deadline; ++frame) {
+    const double deadline = util::now() + most;
+    for (int frame = 0; (most >= kMaxWaitS && frame < kMaxFrames) || util::now() < deadline; ++frame) {
         uint64_t at = resolveStrong(handle);
         if (at && readable(at, 0x40)) {
             const uint64_t* q = reinterpret_cast<const uint64_t*>(at);
@@ -353,7 +353,7 @@ bool finish(uint64_t task, Entity* out, const char* what, std::string* why) {
     }
     // A running task must not be released (that corrupted the heap in ViceHook's tests): leave it pinned, and watch it
     // so what it makes when it finishes is taken away again (tickLate).
-    *why = util::fmt("the game hadn't made it after %.0f s", kMaxWaitS);
+    *why = util::fmt("the game hadn't made it after %.0f s", most);
     g_timedOut = true;
     Late l;
     memcpy(l.holder, holder, sizeof(holder));
@@ -361,7 +361,7 @@ bool finish(uint64_t task, Entity* out, const char* what, std::string* why) {
     l.what = what;
     g_late.push_back(l);
     util::log("spawn: %s still being made by the game after %.0f s: not asked for again, and what it makes is removed "
-              "when it lands (%zu waiting)", what, kMaxWaitS, g_late.size());
+              "when it lands (%zu waiting)", what, most, g_late.size());
     return false;
 }
 
@@ -372,7 +372,8 @@ bool ready(std::string* why) {
 }
 }  // namespace
 
-bool vehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out, std::string* why) {
+namespace {
+bool createVehicle(uint64_t key, bool whole, Vector3 pos, float heading, Vehicle* out, std::string* why) {
     std::string w;
     g_timedOut = false;
     if (!why) why = &w;
@@ -390,6 +391,7 @@ bool vehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out, std::string
     memcpy(&cells[4], &pos, 12);
     memcpy(&cells[6], &heading, 4);
     cells[7] = 0x10100;
+    if (whole) cells[8] = 1ull << 40 | 1ull << 48;  // +0x45 and +0x46: KEY is a preset, the vehicle is built whole from it
     cells[10] = 0xBF80000000000000ull;
     cells[13] = token;
     uint64_t task = 0;
@@ -400,7 +402,17 @@ bool vehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out, std::string
         for (uint64_t c : cells) nativePush64(c);
         task = nativeCall()[0];
     }  // the program set back
-    return finish(task, out, "vehicle", why);
+    return whole ? finish(task, out, "vehicle", why, 4.0) : finish(task, out, "vehicle", why);
+}
+}  // namespace
+bool vehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out, std::string* why) {
+    return createVehicle(key, false, pos, heading, out, why);
+}
+// The first 0x58 bytes of this native's arguments are laid out as the game's own create request (vehpresets.cpp's
+// PresetCreateRequest: region, position, heading, the flags from +0x38), so its "KEY is a preset" flags go in the same place.
+// The PS5 build's way: the request itself is at an address of the PC game. Untested in game; refused or not made: false.
+bool vehicleWhole(uint32_t preset, Vector3 pos, float heading, Vehicle* out, std::string* why) {
+    return createVehicle(preset, true, pos, heading, out, why);
 }
 
 bool ped(uint64_t key, Vector3 pos, float heading, Ped* out, std::string* why) {

@@ -101,7 +101,7 @@ void tick(double now) {
     if (before && ms - before > kStalled) g_deaf = now + 0.5;  // a press during the pause was the thread's, and can come in late
     const int key = ui::hotkey(ui::Hotkey::Screenshot);
     g_key = key;
-    if (key) startWatch();
+    if (key && !ps5::kOn) startWatch();
     if (ui::hotkeyPressed(ui::Hotkey::Screenshot) && now >= g_deaf) press();
 
     int saved = 0, failed = 0;

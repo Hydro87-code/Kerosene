@@ -296,6 +296,15 @@ const NativeCheck kChecks[] = {
 };
 }  // namespace
 
+// "v0.15.0-alpha"; the PS5 build says which beta it is, and that it's for the PS5 only.
+static std::string versionShown() {
+#ifdef KEROSENE_PS5
+    return KEROSENE_VERSION_LABEL " (" KEROSENE_EDITION_LABEL ")";
+#else
+    return "v" KEROSENE_VERSION_STRING;
+#endif
+}
+
 // settings.ini's name for a hotkey's pad combo: menu_key -> menu_pad.
 static std::string padIniKey(ui::Hotkey h) {
     std::string k = ui::hotkeyIniKey(h);
@@ -453,8 +462,13 @@ std::string hotkeyValue(ui::Hotkey h) {
         return i18n::tr(ui::captureLonePad() ? "Hold one, press another" : "Key or 1-2 pad buttons...");
     const std::string name = ui::keyName(ui::hotkey(h));
     const bool own = ui::settings.keys[int(h)] > 0 || h == ui::Hotkey::ReloadPlugins;  // ViceHook's key isn't "auto"
-    std::string out = name.empty() ? std::string("-") : own ? name : util::fmt("%s (auto)", name.c_str());
     const int combo = ui::padCombo(h);
+    if (ps5::kOn) {  // "Touch+L1", "L1+Up", both, or "-"
+        std::string pad = ui::padComboName(combo);
+        for (size_t at; (at = pad.find(" + ")) != std::string::npos;) pad.replace(at, 3, "+");
+        return name.empty() ? (pad.empty() ? std::string("-") : pad) : pad.empty() ? name : name + " / " + pad;
+    }
+    std::string out = name.empty() ? std::string("-") : own ? name : util::fmt("%s (auto)", name.c_str());
     if (combo) {
         std::string pad = ui::padComboName(combo);
         for (size_t at; (at = pad.find(" + ")) != std::string::npos;) pad.replace(at, 3, "+");
@@ -478,9 +492,16 @@ void clearHotkey(ui::Hotkey h) {
         else
             ui::vhSetKey(1, VK_INSERT);
     }
-    ui::settings.keys[int(h)] = 0;
+    ui::settings.keys[int(h)] = ps5::kOn ? -1 : 0;  // PS5: gone, the automatic touchpad one too (Reset Shortcuts brings it back)
     ui::settings.pads[int(h)] = 0;
     save();
+    if (ps5::kOn) {
+        if (h == ui::Hotkey::Menu)
+            util::notify("Open / Close Menu: only %s now", hotkeyValue(h).c_str());
+        else
+            util::notify("%s: shortcut removed", i18n::tr(ui::hotkeyLabel(h)).c_str());
+        return ui::refresh();
+    }
     const std::string v = hotkeyValue(h);
     util::notify("%s cleared: %s", i18n::tr(ui::hotkeyLabel(h)).c_str(), v == "-" ? i18n::tr("no key").c_str() : v.c_str());
     ui::refresh();
@@ -561,7 +582,7 @@ void load() {
         const ui::Hotkey h = ui::Hotkey(i);
         if (h == ui::Hotkey::ReloadPlugins) continue;  // ViceHook's key, kept in ViceHook.ini
         const std::string v = util::lower(util::trim(ini.get(ui::hotkeyIniKey(h), "auto")));
-        if (v == "none" && h != ui::Hotkey::Menu) {  // 0.11.0: no key (Esc on its row); the menu always has one
+        if (v == "none" && (h != ui::Hotkey::Menu || ps5::kOn)) {  // 0.11.0: no key (Esc on its row); the menu always has one (PS5: its two buttons)
             s.keys[i] = -1;
             continue;
         }
@@ -634,7 +655,7 @@ void save() {
     ini.set("new_seen", ui::seenNewList());
     for (int i = 0; i < int(ui::Hotkey::Count); ++i) {
         if (i != int(ui::Hotkey::ReloadPlugins))  // ViceHook keeps that key (ViceHook.ini [keys] reload_key)
-            ini.set(ui::hotkeyIniKey(ui::Hotkey(i)), s.keys[i] > 0 ? ui::keyName(s.keys[i]) : std::string(s.keys[i] < 0 ? "none" : "auto"));
+            ini.set(ui::hotkeyIniKey(ui::Hotkey(i)), s.keys[i] > 0 ? ui::keyIniName(s.keys[i]) : std::string(s.keys[i] < 0 ? "none" : "auto"));
         ini.set(padIniKey(ui::Hotkey(i)).c_str(), s.pads[i] ? ui::padComboName(s.pads[i], true) : std::string(i ? "none" : "auto"));
     }
     ini.set("vehicle_plate", vehicles::plate());  // 0.15.0
@@ -902,6 +923,9 @@ int buildMenu() {
             {H::ReloadPlugins, ""},
         };
         static_assert(std::size(kOrder) == size_t(H::Count), "every hotkey on the page");
+        if (ps5::kOn)
+            m.info("How Shortcuts Work", "Touchpad+L2: press the touchpad in, keep it held, then press L2. L1+Right: hold L1, then press Right. "
+                   "Cross on a row changes its shortcut, Right removes it. Reset Shortcuts brings the first ones back.");
         for (const auto& [h, what] : kOrder) {
             if (h == ui::Hotkey::ReloadPlugins) {  // ViceHook's own key (0.11.0)
                 m.action(ui::hotkeyLabel(h),
@@ -944,6 +968,10 @@ int buildMenu() {
                 for (int& k : ui::settings.keys) k = 0;
                 for (int& k : ui::settings.pads) k = 0;
                 save();
+                if (ps5::kOn) {
+                    util::notify("Shortcuts reset");
+                    return ui::refresh();
+                }
                 util::notify("Hotkeys reset: %s / %s / %s / %s / %s / %s", ui::keyName(ui::hotkey(ui::Hotkey::Menu)).c_str(),
                              ui::keyName(ui::hotkey(ui::Hotkey::CleanMode)).c_str(), ui::keyName(ui::hotkey(ui::Hotkey::Ghost)).c_str(),
                              ui::keyName(ui::hotkey(ui::Hotkey::Noclip)).c_str(), ui::keyName(ui::hotkey(ui::Hotkey::FirstPerson)).c_str(),
@@ -961,7 +989,7 @@ int buildMenu() {
     ui::get(diag).rebuild = [vhxM](ui::Menu& m) {
         m.action("Export Diagnostic Log", "Save Kerosene version, paths, loaded addons, Workshop state and the recent ViceHook/VISE log to a single text file on your Desktop (or Kerosene folder) for support. It names folders on your PC, so look through it before you share it.",
                  [] { exportDiagnosticLog(); })
-            .info("Kerosene", "Plugin version.", [] { return std::string("v" KEROSENE_VERSION_STRING); })
+            .info("Kerosene", "Plugin version.", [] { return versionShown(); })
             .info("Game Build", "Kerosene was built and checked against " KEROSENE_GAME_BUILD_STR ".", [] {
                 uint32_t v = getGameVersion();
                 return v == KEROSENE_GAME_BUILD ? std::string(KEROSENE_GAME_BUILD_STR " (OK)") : util::fmt("%u (untested)", v);
@@ -1008,7 +1036,7 @@ int buildMenu() {
     // 0.13.1: what powers Kerosene (libraries, data, research), not who helped: contributors and issue reporters are in
     // docs/CREDITS.md and the changelog.
     ui::get(about)
-        .info("Kerosene", "A story-mode menu for GTA VI, built on the ViceHook SDK.", [] { return std::string("v" KEROSENE_VERSION_STRING); })
+        .info("Kerosene", "A story-mode menu for GTA VI, built on the ViceHook SDK.", [] { return versionShown(); })
         .info("Target", "", [] { return std::string(KEROSENE_GAME_BUILD_STR); })
         .info("ViceHook", "Script hook, overlay and spawn calls: github.com/0x000NULL/vicehook (MIT).")
         .info("GTA VI NativeDB", "Native names and signatures: ScriptHook VI's NativeDB (CC BY 4.0), github.com/modpapi/scripthook-vi.")

@@ -5773,7 +5773,7 @@ int buildMenu() {
         m.action("Nails Anywhere", "The game's own nail salon, for Lucia.", [] {}).soon();
         m.action("Tattoo Anywhere", "The game's own tattoo parlour: tattoos, piercings and grillz.", [] {}).soon();
         m.action("Wardrobe Anywhere", "Open the original game wardrobe here as Jason or Lucia in free roam, including outfits and trunk storage (experimental).",
-                 nativeWardrobe::open).exp().markNew("0.14.1");  // Solilord's #206 (native_wardrobe.cpp)
+                 nativeWardrobe::open).exp().notOnPs5().markNew("0.14.1");  // Solilord's #206 (native_wardrobe.cpp)
         m.info("---- Classic Wardrobe ----", "Kerosene's own pages: every piece as a list, for single changes, layers, body shape and saved outfits.");
         static const std::vector<std::string> kWho = {"Automatic", "Jason", "Lucia"};
         m.list("Character", &g_who, kWho, "Whose wardrobe: automatic is the story character you are (or were before a model change).",
@@ -5822,7 +5822,7 @@ int buildMenu() {
             })
             .markNew("0.11.0");
         m.link("Body Shape", shape, "Reshape the character you play: fat and muscle per body part, chest, hips, "
-               "butt, size, face, clothes fit and bounce. Jason and Lucia keep their own.").exp();
+               "butt, size, face, clothes fit and bounce. Jason and Lucia keep their own.").exp().notOnPs5();
         m.link("Outfits", g_outfitsMenu, "Save what you're wearing, change back, or go back to the original outfit.");
         m.action("Restore Story Outfit", "Put back the mission outfit that was on before the first wardrobe change (the prison jumpsuit, for example).",
                  [] { restoreStoryOutfit(); });

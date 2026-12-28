@@ -94,6 +94,24 @@ KEROSENE_THEME_COLORS(X)
 KEROSENE_THEME_SIZES(X)
 #undef X
 int MaxVisible = 11;
+#ifdef KEROSENE_PS5
+// The description's box is at most this many lines tall, whatever the page; a longer text moves up through it by itself. So
+// the menu keeps its size and its rows, and the loader's shapes go to what can be read now.
+int descBox() {
+#ifndef _WIN32  // the simulator, to try another
+    static const char* const other = getenv("KEROSENE_SIM_DESC");
+    if (other) return atoi(other);
+#endif
+    return 3;
+}
+int g_descLines = 99;    // the lines of it shown at once: the box's, fewer when there's no room for them (drawMenuPaced)
+int g_descHas = 1;       // the lines on show in the last picture
+bool g_descNew = false;  // another text than in the last picture
+int g_rowsLess = 0;  // rows left off the page on show, for its text to fit (drawMenuPaced)
+int rowsShown() { return std::max(std::min(MaxVisible, 4), MaxVisible - g_rowsLess); }
+#else
+inline int rowsShown() { return MaxVisible; }
+#endif
 constexpr float SliderBoxW = 0.076f, ListBoxW = 0.104f;
 constexpr float TitleAspect = 1024.0f / 128.0f;   // Kerosene\titles\*.png canvas
 // Segoe UI (ViceHook's overlay font): baseline 1.079 em below the box top, cap height 0.70 em.
@@ -1043,7 +1061,9 @@ void buildStyles(const util::Ini* ini, float textScale, float sizeScale) {
 }
 
 // Build th:: and the accents for settings.accent: a built-in theme, or a file in themes\.
+int g_themeRev = 0;  // counts themes applied (PS5: the menu's kept picture is worked out again)
 void applyTheme() {
+    ++g_themeRev;
     const int idx = settings.accent;
 #define X(v, d, k) th::v = d;
     KEROSENE_THEME_COLORS(X)
@@ -1374,7 +1394,7 @@ float g_fade = 0.f, g_hl = 0.f;
 bool g_snap = true;
 
 void clampScroll(Frame& f, int n) {
-    int vis = std::min(n, th::MaxVisible);
+    int vis = std::min(n, th::rowsShown());
     if (n <= 0) { f.sel = f.top = 0; return; }
     f.sel = std::max(0, std::min(f.sel, n - 1));
     if (f.sel < f.top) f.top = f.sel;
@@ -1452,6 +1472,14 @@ Menu& Menu::na() { if (!items.empty()) items.back().badge = Badge::NA; return *t
 Menu& Menu::offIf(std::string why) {
     if (!items.empty() && !why.empty()) items.back().badge = Badge::NA, items.back().offWhy = std::move(why);
     return *this;
+}
+// For a row whose game code VIModLoader doesn't have. The PC build's rows are left alone.
+Menu& Menu::notOnPs5() {
+#ifdef KEROSENE_PS5
+    return offIf(i18n::tr(ps5::kNotYet));
+#else
+    return *this;
+#endif
 }
 Menu& Menu::soon() { return offIf(i18n::tr(kSoon)); }
 Menu& Menu::val(std::function<std::string()> v) { if (!items.empty()) items.back().value = std::move(v); return *this; }
@@ -1574,7 +1602,15 @@ int testPageByTitle(const char* title) {
         if (g_menus[size_t(i)].title == title) return i;
     return -1;
 }
-namespace { std::string valueText(const Item& it); }  // Rendering, below
+namespace {
+// A row's value. On a PS5 a "?" on its own (can't be read) looks like a button the loader couldn't draw: in words there.
+std::string valueSaid(const Item& it) {
+    std::string v = it.value ? it.value() : std::string();
+    if (ps5::kOn && v == "?") v = i18n::tr("Unknown");
+    return v;
+}
+std::string valueText(const Item& it);  // Rendering, below
+}  // namespace
 // Simulator only: the value a row shows, in the current language (key: the row's English label); "" if no such row.
 std::string testRowValue(int menu, const char* key) {
     if (menu < 0 || menu >= menuCount()) return "";
@@ -1688,6 +1724,18 @@ Menu& Menu::right(std::function<void()> fn, std::string hint) {
     return *this;
 }
 
+static void dropHidden(Menu& m) {
+#ifdef KEROSENE_PS5
+    m.items.erase(std::remove_if(m.items.begin(), m.items.end(), [](const Item& it) { return ps5::hidden(it.key.empty() ? it.label : it.key); }),
+                  m.items.end());
+#else
+    (void)m;
+#endif
+}
+void dropHiddenRows() {
+    for (Menu& m : g_menus) dropHidden(m);
+}
+
 static void runRebuild(int id) {
     Menu& m = get(id);
     if (m.rebuild) {
@@ -1695,6 +1743,7 @@ static void runRebuild(int id) {
         m.items.clear();
         auto build = m.rebuild;  // a copy: a page may replace its own rebuild
         build(m);
+        dropHidden(m);
         g_building.pop_back();
         remember::pageBuilt(id);  // the first build of a dynamic page gives its rows' defaults
     }
@@ -1811,7 +1860,7 @@ bool isModifier(int vk) {
     return vk == VK_CONTROL || vk == VK_LCONTROL || vk == VK_RCONTROL || vk == VK_MENU || vk == VK_LMENU ||
            vk == VK_RMENU || vk == VK_SHIFT || vk == VK_LSHIFT || vk == VK_RSHIFT;
 }
-bool g_usingPad = false;
+bool g_usingPad = ps5::kOn;
 util::Pad g_padRaw{};      // 0.13.5: the reading pollPad got this frame (addons' pad_state, input.cpp)
 bool g_padRawAny = false;
 DWORD g_pollPressAt[256] = {};      // when the direct pad poll counted a press (GetTickCount)
@@ -1859,6 +1908,7 @@ void padShown(int vk) {
 }
 // settings.ini tap_rescue=0 (#386): no taps added at all, as before 0.14.2 (and no pad thread). Read once.
 bool tapRescueOn() {
+    if (ps5::kOn) return false;  // the loader reads the pad every frame, and a thread here would run on the game's own tick
     static int s_on = -1;
     if (s_on < 0) {
         util::Ini ini;
@@ -1886,7 +1936,7 @@ void forgetWindowKeys() {  // the window lost the keyboard: its releases won't c
     g_msgEdges.clear();
 }
 
-#if defined(_WIN32) && defined(_MSC_VER)
+#if defined(_WIN32) && defined(_MSC_VER) && !defined(KEROSENE_PS5)
 // Xbox pads (and Steam Input / DS4Windows, anything XInput shows), every 4 ms: the taps of the menu's buttons. Its own
 // reference to Kerosene, as the other threads (FreeLibraryAndExitThread); ends on unload. Not ViceHook's getPadState,
 // which is for the script thread only; the layer's SDL pads and the PlayStation pads Kerosene reads over HID still
@@ -2276,9 +2326,19 @@ const char* layerName() {
         default: return "VIctory";
     }
 }
-std::string keyName(int vk) {
+std::string keyIniName(int vk) {
     for (const KeyName& k : kKeyNames) if (k.vk == vk) return k.name;
     return "";
+}
+std::string keyName(int vk) {
+#ifdef KEROSENE_PS5  // what's pressed to type it: the touchpad held in and a button (touchKey)
+    static const std::pair<int, const char*> kTouch[] = {
+        {VK_F1, "Up"}, {VK_F2, "Right"}, {VK_F3, "Down"}, {VK_F4, "Left"}, {VK_F5, "Triangle"}, {VK_F6, "Circle"}, {VK_F7, "Cross"},
+        {VK_F8, "Square"}, {VK_F9, "L1"}, {VK_F10, "R1"}, {VK_F11, "L2"}, {VK_F12, "R2"}, {VK_INSERT, "L3"}, {VK_HOME, "R3"},
+        {'H', "Options"}};
+    for (const auto& [key, button] : kTouch) if (key == vk) return std::string("Touchpad+") + button;
+#endif
+    return keyIniName(vk);
 }
 int keyFromName(const std::string& name) {
     const std::string n = util::lower(util::trim(name));
@@ -2421,6 +2481,9 @@ bool vhReload() {
 }
 // A key you picked that Kerosene keeps: one it can use, and not one the emulator has (it would do both).
 static bool pickedKey(int vk) { return vk && !keyName(vk).empty() && !reservedKey(vk, nullptr); }
+// PS5: the keys the loader types for the touchpad held with a button (F1 to F4 the d-pad, F5 to F8 the four buttons, F9 to
+// F12 the shoulders and triggers, Insert and Home the sticks, H Options). It shows them by those buttons ("Touch+L1").
+bool touchKey(int vk) { return (vk >= VK_F1 && vk <= VK_F12) || vk == VK_INSERT || vk == VK_HOME || vk == 'H'; }
 int autoHotkey(Hotkey h) {
     switch (layer()) {
         case Layer::Darner: return kAutoDarner[int(h)];
@@ -2434,6 +2497,23 @@ int autoHotkey(Hotkey h) {
 // The key in effect: the one you picked, else this emulator's automatic one, else (when a key you picked for
 // another hotkey, or an automatic one before it, has that) the first spare nobody has. Two hotkeys never share a key.
 int hotkey(Hotkey h) {
+    if (ps5::kOn) {
+        // PS5: only what the touchpad held with a button types (touchKey) can be a hotkey's key; the rest have none. Worked
+        // out again only when a pick changes.
+        static int s_for[int(Hotkey::Count)], s_key[int(Hotkey::Count)];
+        static bool s_ready = false;
+        if (!s_ready || memcmp(s_for, settings.keys, sizeof s_for) != 0) {
+            s_ready = true;
+            memcpy(s_for, settings.keys, sizeof s_for);
+            for (int j = 0; j < int(Hotkey::Count); ++j) s_key[j] = touchKey(s_for[j]) ? s_for[j] : 0;
+            for (int j = 0; j < int(Hotkey::Count); ++j) {
+                if (s_key[j] || s_for[j] < 0 || j == int(Hotkey::ReloadPlugins)) continue;
+                const int vk = autoHotkey(Hotkey(j));
+                if (touchKey(vk) && std::find(std::begin(s_key), std::end(s_key), vk) == std::end(s_key)) s_key[j] = vk;
+            }
+        }
+        return s_key[int(h)];
+    }
     if (h == Hotkey::ReloadPlugins) return vhKey(1);  // ViceHook's own key (Insert unless changed), 0 for none
     const int i = int(h);
     if (settings.keys[i] < 0) return 0;  // no key (0.11.0: Esc on its row)
@@ -2503,6 +2583,8 @@ int bindKeyFromName(const std::string& name) {
         const int vk = int(strtol(n.c_str(), nullptr, 16));
         return bindKeyName(vk).empty() ? 0 : vk;
     }
+    if (ps5::kOn)  // as the first PS5 build saved them ("F11")
+        if (const int vk = keyFromName(n)) return vk;
     for (int vk = 1; vk < 256; ++vk) {
         const std::string k = bindKeyName(vk);
         if (!k.empty() && util::lower(k) == n) return vk;
@@ -2522,7 +2604,7 @@ struct PadButton { WORD bit; const char* ini; const char* xbox; const char* ps; 
 const PadButton kPadButtons[] = {
     {0x0100, "LB", "LB", "L1", "L"},       {0x0200, "RB", "RB", "R1", "R"},       {kPadLT, "LT", "LT", "L2", "ZL"},
     {kPadRT, "RT", "RT", "R2", "ZR"},       {0x0040, "LS", "LS", "L3", "L Stick"}, {0x0080, "RS", "RS", "R3", "R Stick"},
-    {0x0020, "View", "View", "Share", "-"}, {0x0010, "Menu", "Menu", "Options", "+"},
+    {0x0020, "View", "View", ps5::kOn ? "Touchpad" : "Share", "-"}, {0x0010, "Menu", "Menu", "Options", "+"},
     {0x1000, "A", "A", "Cross", "B"},       {0x2000, "B", "B", "Circle", "A"},     {0x4000, "X", "X", "Square", "Y"},
     {0x8000, "Y", "Y", "Triangle", "X"},    {0x0001, "Up", "Up", "Up", "Up"},      {0x0002, "Down", "Down", "Down", "Down"},
     {0x0004, "Left", "Left", "Left", "Left"}, {0x0008, "Right", "Right", "Right", "Right"},
@@ -2648,7 +2730,7 @@ void onKeyboard(DWORD key, WORD, BYTE, BOOL, BOOL alt, BOOL wasDown, BOOL isUp) 
         if (t - g_consoleAt.load() > 300) g_consoleMaybe = false;  // a press reached plugins: ViceHook's console is closed
     }
     if (g_capturing && !isUp) {
-        if (isPadKey(int(key)) || isModifier(int(key))) {  // pad buttons: held, for a combo (when only this handler sees
+        if (isPadKey(int(key)) || isModifier(int(key)) || (ps5::kOn && !touchKey(int(key)))) {  // pad buttons: held, for a combo (when only this handler sees
             g_down[key] = true;                          // the pad), never a press; Ctrl / Alt / Shift: held for Alt+E
             return;
         }
@@ -2683,7 +2765,7 @@ void onKeyboard(DWORD key, WORD, BYTE, BOOL, BOOL alt, BOOL wasDown, BOOL isUp) 
         }
         ++g_presses[key];
         g_pressMods[key] = modsFrom(alt);
-        g_usingPad = isPadKey(int(key));
+        g_usingPad = ps5::kOn || isPadKey(int(key));  // (a PS5's keys are its own on-screen keyboard's)
         if (g_typedWanted.load(std::memory_order_relaxed) && !isPadKey(int(key))) noteTyped(int(key), alt);
     }
 }
@@ -2934,6 +3016,16 @@ void padGuard(bool reading, double now) {
         g_heldPrev = down;
         return;
     }
+#ifdef KEROSENE_PS5
+    // The loader can keep the d-pad, Cross and Circle from the game: it does from the moment a hotkey's two buttons are
+    // down together until they're let go, so R1 + Left doesn't also open what Left opens in the game.
+    for (int x = 0; x < 16; ++x)
+        if ((down & kPadNav & (1u << x)) && g_guard[x].state == kGChord) { blockGameInput(VH_BLOCK_PAD_NAV); break; }
+    if (isOpen()) g_menuTook |= WORD(down & ~g_heldPrev & kPadNav);
+    g_heldPrev = down;
+    g_menuTook &= down;
+    return;
+#endif
     layerOnly(all, down, now);
     const WORD heldNow = WORD(down | g_layerPrev);
     if (isOpen()) g_menuTook |= WORD(heldNow & ~g_heldPrev & kPadNav);
@@ -3116,7 +3208,7 @@ static void rescueTaps() {
 }
 
 static void updateInput(double now) {
-    overlayWatch(now, isOpen());
+    if (!ps5::kOn) overlayWatch(now, isOpen());
     pollPad();
     rescueTaps();
     for (int k = 0; k < 256; ++k) {
@@ -3881,6 +3973,15 @@ struct ShapeCalls {
     double tried = -1e9;
     bool saidPoly = false, saidMask = false;
 } g_sh;
+#ifdef KEROSENE_PS5
+#include "ps5_draw.inl"
+#define drawRect rec::rect
+#define drawText rec::text
+#define drawImage rec::image
+#define PS5_PART(n) const rec::Part ps5Part(n)  // what's drawn to the end of the block can be left out when there's no room
+#else
+#define PS5_PART(n) ((void)0)
+#endif
 void resolveShapes() {
     if (g_sh.poly && g_sh.maskOn && g_sh.maskOff) return;
     const double now = util::now();
@@ -3894,8 +3995,19 @@ void resolveShapes() {
     find("drawPoly", g_sh.poly);
     find("beginMask", g_sh.maskOn);
     find("endMask", g_sh.maskOff);
+#ifdef KEROSENE_PS5  // the picture kept between changes (ps5_draw.inl)
+    auto front = [](auto& call, auto& real, auto mine) {
+        if (call && call != mine) real = call, call = mine;
+    };
+    front(g_sh.poly, rec::g_poly, &rec::poly);
+    front(g_sh.maskOn, rec::g_maskOn, &rec::maskOn);
+    front(g_sh.maskOff, rec::g_maskOff, &rec::maskOff);
+#endif
 }
 bool havePoly() {
+#ifdef KEROSENE_PS5
+    if (rec::g_square) return false;
+#endif
     resolveShapes();
     if (!g_sh.poly && !g_sh.saidPoly) {
         g_sh.saidPoly = true;
@@ -4040,7 +4152,12 @@ void text(const std::string& s, float x, float cy, float size, uint32_t c, int a
         resolveText();
         const FontSlot& f = g_fonts[size_t(g_font)];
         if (g_vt.textFont) {
+#ifdef KEROSENE_PS5
+            rec::g_textFont = g_vt.textFont;
+            rec::textFont(s.c_str(), x, cy + g_textDy - size * (f.cap - settings.textNudge), size, c, align, f.vh);
+#else
             g_vt.textFont(s.c_str(), x, cy + g_textDy - size * (f.cap - settings.textNudge), size, c, align, f.vh);
+#endif
             return;
         }
     }
@@ -4049,7 +4166,7 @@ void text(const std::string& s, float x, float cy, float size, uint32_t c, int a
 
 namespace {
 void textShadow(const std::string& s, float x, float cy, float size, uint32_t c, int align) {
-    text(s, x + PX(1), cy + PY(1), size, th::Shadow, align);
+    { PS5_PART(1); text(s, x + PX(1), cy + PY(1), size, th::Shadow, align); }
     text(s, x, cy, size, c, align);
 }
 // Bands a gradient needs: one per ~3 levels of the largest channel change (a flat colour is one rect).
@@ -4058,9 +4175,23 @@ int gradSteps(uint32_t a, uint32_t b, int px, int cap) {
     for (int sh = 0; sh < 32; sh += 8) d = std::max(d, std::abs(int((a >> sh) & 0xFF) - int((b >> sh) & 0xFF)));
     return std::max(1, std::min({px, cap, (d + 2) / 3}));
 }
+// PS5: the loader draws four or more touching bands of one length as one smooth gradient, so five say as much as forty.
+// The first and last have the gradient's own end colours (a band with no alpha at all wouldn't be drawn: at least 1).
+constexpr int kPs5Bands = 5;
+uint32_t ps5Band(uint32_t a, uint32_t b, int i) {
+    const uint32_t c = LerpColor(a, b, float(i) / float(kPs5Bands - 1));
+    return (c & 0xFFu) ? c : (c | 2u);
+}
 void vgrad(float x, float y, float w, float h, uint32_t top, uint32_t bot) {
     int p0 = int(std::round(y * g_winH)), p1 = int(std::round((y + h) * g_winH));
     int rows = std::max(1, p1 - p0), steps = gradSteps(top, bot, rows, 32);
+    if (ps5::kOn && steps >= kPs5Bands) {
+        for (int i = 0; i < kPs5Bands; ++i) {
+            const int a = p0 + rows * i / kPs5Bands, b = p0 + rows * (i + 1) / kPs5Bands;
+            rect(x, a / g_winH, w, (b - a) / g_winH, ps5Band(top, bot, i));
+        }
+        return;
+    }
     const bool solid = (Faded(top) & 0xFFu) == 0xFFu && (Faded(bot) & 0xFFu) == 0xFFu;
     for (int i = 0; i < steps; ++i) {
         int a = p0 + rows * i / steps, b = p0 + rows * (i + 1) / steps;
@@ -4074,6 +4205,20 @@ void vgrad(float x, float y, float w, float h, uint32_t top, uint32_t bot) {
 void hgrad(float x, float y, float w, float h, uint32_t l, uint32_t r) {
     int p0 = int(std::round(x * g_winW)), p1 = int(std::round((x + w) * g_winW));
     int cols = std::max(1, p1 - p0), steps = gradSteps(l, r, cols, 40);
+    if (ps5::kOn && steps >= kPs5Bands) {
+#ifdef KEROSENE_PS5
+        int widest = 0;
+        for (int sh = 8; sh < 32; sh += 8) widest = std::max(widest, std::abs(int((l >> sh) & 0xFF) - int((r >> sh) & 0xFF)));
+        const int shapes = widest >= 28 ? 2 : widest / 7 + 1;  // what the loader makes of them
+        for (int i = 0; i < kPs5Bands; ++i) {
+            const int a = p0 + cols * i / kPs5Bands, b = p0 + cols * (i + 1) / kPs5Bands;
+            rec::g_free = i >= shapes;
+            rect(a / g_winW, y, (b - a) / g_winW, h, ps5Band(l, r, i));
+        }
+        rec::g_free = false;
+#endif
+        return;
+    }
     const bool solid = (Faded(l) & 0xFFu) == 0xFFu && (Faded(r) & 0xFFu) == 0xFFu;
     for (int i = 0; i < steps; ++i) {
         int a = p0 + cols * i / steps, b = p0 + cols * (i + 1) / steps;
@@ -4111,8 +4256,31 @@ void fillRounded(const RBox& b, uint8_t grad, uint32_t c, uint32_t ca, uint32_t 
     const std::vector<float> shape = outline(b);
     if (!grad) { polyPx(shape, Faded(c)); return; }
     const bool vert = grad == 1;
+    if (ps5::kOn && vert) {  // the rounded ends in thin bands that follow the curve, the straight middle as vgrad's five
+        const float r0 = std::max(b.r[0], b.r[1]), r1 = std::max(b.r[2], b.r[3]), all = std::max(1.f, b.y1 - b.y0);
+        auto at = [&](float y) { return Faded(LerpColor(ca, cb, std::clamp((y - b.y0) / all, 0.f, 1.f))); };
+        auto ends = [&](float from, float to) {
+            const float step = std::max(2.f, std::ceil((to - from) / 8.f));
+            for (float y = from; y < to; y += step) {
+                const float e = std::min(to, y + step);
+                polyPx(clipToBox(shape, b.x0, y, b.x1, e), at((y + e) * 0.5f));
+            }
+        };
+        const float m0 = std::min(b.y1, std::round(b.y0 + r0)), m1 = std::max(m0, std::round(b.y1 - r1));
+        ends(b.y0, m0);
+        const int rows = int(m1 - m0), n = std::min(gradSteps(at(m0), at(m1), std::max(1, rows), 32), kPs5Bands);
+        for (int i = 0; i < n && rows > 0; ++i) {
+            const float y = m0 + float(rows * i / n), e = m0 + float(rows * (i + 1) / n);
+            const uint32_t c2 = n >= kPs5Bands ? at(m0 + float(rows) * float(i) / float(n - 1)) : at((y + e) * 0.5f);
+            if ((c2 & 0xFFu) == 0) continue;
+            g_drew = true;
+            drawRect(b.x0 / g_winW, y / g_winH, (b.x1 - b.x0) / g_winW, (e - y) / g_winH, c2);
+        }
+        ends(m1, b.y1);
+        return;
+    }
     const float p0 = vert ? b.y0 : b.x0, p1 = vert ? b.y1 : b.x1;
-    const int len = std::max(1, int(p1 - p0)), steps = gradSteps(ca, cb, len, vert ? 32 : 40);
+    const int len = std::max(1, int(p1 - p0)), steps = gradSteps(ca, cb, len, ps5::kOn ? 12 : vert ? 32 : 40);
     const bool solid = (Faded(ca) & 0xFFu) == 0xFFu && (Faded(cb) & 0xFFu) == 0xFFu;
     for (int i = 0; i < steps; ++i) {
         const float a = p0 + float(len * i / steps), e = p0 + float(len * (i + 1) / steps) + ((i + 1 < steps && solid) ? 1.f : 0.f);
@@ -4192,7 +4360,12 @@ const MaskGrid& maskGrid(const RBox& b, const RBox* clip) {
             m.grid[size_t(gy) * size_t(m.gw) + size_t(gx)] = uint8_t(std::max(0.f, std::min(1.f, 0.5f - d / cell)) * 255.f + 0.5f);
         }
     g_maskGrids.push_front(std::move(m));
-    if (g_maskGrids.size() > 8) g_maskGrids.pop_back();
+    if (g_maskGrids.size() > 8) {
+        g_maskGrids.pop_back();
+#ifdef KEROSENE_PS5
+        rec::g_stale = true;  // the kept picture may name it
+#endif
+    }
     return g_maskGrids.front();
 }
 
@@ -4223,7 +4396,12 @@ void themeImage(int tex, float x, float y, float w, float h, float op) {
                 const double t = std::floor(now * animHz()) / animHz();
                 frame = int(std::fmod(t * 1000.0, double(gi.ms)) / double(gi.ms) * double(gi.frames)) % gi.frames;
             }
+#ifdef KEROSENE_PS5
+            rec::g_frame = g_vt.imageFrame;
+            return rec::frame(tex, frame, x, y, w, h, op);
+#else
             return g_vt.imageFrame(tex, frame, x, y, w, h, op);
+#endif
         }
     }
     drawImage(tex, x, y, w, h, op);
@@ -4291,6 +4469,7 @@ void drawPicture(const Style& s, float x, float y, float w, float h) {
 // A shadow (or glow) round a box: 4 layers growing to its size, each a fifth of its colour's alpha (glow_size's look).
 void drawShadow(const Style& s, float x, float y, float w, float h) {
     if (!(s.shadowColor & 0xFFu) || s.shadowSize <= 0.f) return;
+    PS5_PART(2);
     inset(s, x, y, w, h);
     const uint32_t ga = s.shadowColor & 0xFF;
     const uint32_t col = WithA(s.shadowColor, uint32_t(ga * g_alpha / 5.f));
@@ -4398,7 +4577,7 @@ std::string cased(const std::string& s, uint8_t c) {
 }
 // A part's text: its shadow (one pixel down and right) when it has one, then the text.
 void label(const std::string& s, float x, float cy, float size, uint32_t col, uint32_t shadow, int align) {
-    if (shadow & 0xFFu) text(s, x + PX(1), cy + PY(1), size, shadow, align);
+    if (shadow & 0xFFu) { PS5_PART(1); text(s, x + PX(1), cy + PY(1), size, shadow, align); }
     text(s, x, cy, size, col, align);
 }
 // Text widths (0.11.0): each character's own advance in the overlay's font, Segoe UI Semibold, in em. ASCII from
@@ -4818,12 +4997,48 @@ void pickDone(int menu, int index) {
     done(menu, index);
 }
 // 0.13.0: one of the menu's own keys pressed (not a hotkey's): / Search All, = add or take off a favorite.
+constexpr WORD kPadSquare = 0x4000, kPadTriangle = 0x8000, kPadL1 = 0x0100;
 bool menuKey(int vk1, int vk2) {
     return (g_pressedNow[vk1] && !hotkeyUsesKey(vk1)) || (g_pressedNow[vk2] && !hotkeyUsesKey(vk2));
 }
 
+#ifdef KEROSENE_PS5
+// Square: Search All, typing. Triangle: the selected row in or out of Favorites; held, the page you're on. Neither while
+// another button is held (a shortcut of yours), nor when it's a shortcut on its own.
+constexpr double kPageHold = 0.6;
+bool padMenuButtons() {
+    static double s_down = 0, s_last = 0;
+    const double now = util::now();
+    if (now - s_last > 0.2) s_down = 0;  // the menu was closed meanwhile
+    s_last = now;
+    const WORD live = WORD(g_padNow & ~g_padSwallow), fresh = WORD(live & ~g_padPrev);
+    if (fresh == kPadSquare && live == kPadSquare && !settingsm::hotkeyUsesPad(kPadSquare, nullptr)) {
+        search::open(true);
+        return true;
+    }
+    if (fresh == kPadTriangle && live == kPadTriangle && !settingsm::hotkeyUsesPad(kPadTriangle, nullptr)) s_down = now;
+    if (!s_down) return false;
+    if (live & ~kPadTriangle) {
+        s_down = 0;
+    } else if (!live) {
+        s_down = 0;
+        favorites::toggleSelected();
+        return true;
+    } else if (now - s_down >= kPageHold) {
+        s_down = 0;
+        g_padSwallow |= kPadTriangle;
+        favorites::toggleCurrentPage();
+        return true;
+    }
+    return false;
+}
+#endif
+
 void navigate() {
     if (g_nav.empty()) return;
+#ifdef KEROSENE_PS5
+    if (!g_pick && !g_capturing && padMenuButtons()) return;
+#endif
     if (!g_pick && !g_capturing && menuKey(VK_OEM_2, VK_DIVIDE)) {  // / : Search All, typing
         search::open(true);
         return;
@@ -4837,8 +5052,8 @@ void navigate() {
     Frame& f = g_nav.back();
     std::vector<Item>& items = get(f.menu).items;
     const int n = int(items.size());
-    // Shift+Up / Shift+Down on a page that can be reordered (Favorites): the row moves.
-    const bool shift = g_down[VK_SHIFT] || g_down[VK_LSHIFT] || g_down[VK_RSHIFT];
+    // Shift+Up / Shift+Down (PS5: L1 held) on a page that can be reordered (Favorites): the row moves.
+    const bool shift = ps5::kOn ? (g_padNow & ~g_padSwallow & kPadL1) != 0 : g_down[VK_SHIFT] || g_down[VK_LSHIFT] || g_down[VK_RSHIFT];
     if (n > 0 && shift && get(f.menu).reorder && (g_btn[B_UP].fired || g_btn[B_DOWN].fired)) {
         const int to = f.sel + (g_btn[B_UP].fired ? -1 : 1);
         auto reorder = get(f.menu).reorder;  // a copy: it rebuilds the page
@@ -4880,9 +5095,9 @@ void navigate() {
             // One of the two: an adjustment may refresh the page, and `it` is gone after that.
             if (g_btn[B_LEFT].fired) adjust(it, -1);
             else if (g_btn[B_RIGHT].fired) adjust(it, +1);
-        } else if (n > th::MaxVisible) {
+        } else if (n > th::rowsShown()) {
             // Long lists: Left / Right jump a page.
-            int page = th::MaxVisible - 1;
+            int page = th::rowsShown() - 1;
             const int pageBefore = f.sel;
             if (g_btn[B_LEFT].fired) { f.sel = std::max(0, f.sel - page); g_snap = true; }
             if (!it.onRight && g_btn[B_RIGHT].fired) { f.sel = std::min(n - 1, f.sel + page); g_snap = true; }
@@ -5186,7 +5401,7 @@ std::string valueText(const Item& it) {
         // 0.12.1: key names (Spooner > Controls) as on the key; translated, "Down" was 倒地 (a downed bodyguard) in Chinese
         return it.rawOpts && o != "None" ? o : i18n::tr(o);
     }
-    default: return it.value ? it.value() : std::string();
+    default: return valueSaid(it);
     }
 }
 float fraction(const Item& it) {
@@ -5393,7 +5608,7 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
         arrow(">", right, cy, sel && th::SelectedArrow ? th::SelectedArrow : arrowColour(sel, acc), 2);
         end = right - PX(18);
         if (it.swatch) end = drawSwatch(it.swatch(), end, cy);
-        std::string v = it.value ? it.value() : std::string();
+        std::string v = valueSaid(it);
         if (!v.empty()) {
             text(v, end, cy, th::TextSmall, th::TextMuted, 2);
             end -= estW(v, th::TextSmall) + PX(8);
@@ -5404,7 +5619,7 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
     case Type::Info: {
         float r = right;
         if (it.swatch) r = end = drawSwatch(it.swatch(), right, cy);
-        std::string v = it.value ? it.value() : std::string();
+        std::string v = valueSaid(it);
         if (!v.empty()) {
             v = fit(v, th::ListBoxW + PX(20), th::TextSmall);
             text(v, r, cy, th::TextSmall, it.type == Type::Info ? th::TextDim : th::TextMuted, 2);
@@ -5440,6 +5655,24 @@ std::string breadcrumb(float maxW, float size, uint8_t textCase) {
 // without footer_text: text_muted at 0x70).
 void footerCell(const char* t, float x, float w, float cy, bool active) {
     const Style& s = S(PFooter);
+#ifdef KEROSENE_PS5
+    // The hints every page has are pictures of their words (tools/gen_ps5_hints.ps1): one shape each, not one a letter.
+    static const std::pair<const char*, const char*> kHints[] = {
+        {"Square: Search", "search"}, {"Triangle: Favorite", "favorite"}, {"D-Pad L/R: Page", "page"}, {"D-Pad L/R: Adjust", "adjust"},
+        {"Cross: Select", "select"}, {"Circle: Back", "back"}, {"R1+Left: Close", "close"}};
+    static int s_tex[std::size(kHints)];
+    static bool s_loaded = false;
+    if (!s_loaded) {
+        s_loaded = true;
+        for (size_t i = 0; i < std::size(kHints); ++i) s_tex[i] = loadTexture(std::string("ps5\\hint_") + kHints[i].second + ".png");
+    }
+    if (s.text == 0xA59CBDFF && g_font <= 0 && s.textCase == 0 && !(s.textShadow & 0xFFu))
+        for (size_t i = 0; i < std::size(kHints); ++i)
+            if (s_tex[i] >= 0 && std::strcmp(t, kHints[i].first) == 0) {
+                const float em = s.textSize / 26.f, hh = 40.f * em, ww = 256.f * em * (g_winH / g_winW);
+                return drawImage(s_tex[i], SnapX(x + (w - ww) * 0.5f), SnapY(cy - hh * 0.5f), ww, hh, (active ? 1.f : 0.45f) * g_alpha);
+            }
+#endif
     const uint32_t idle = s.has(QText) ? WithA(s.text, (s.text & 0xFF) * 0x70 / 0xFF) : WithA(th::TextMuted, 0x70);
     label(cased(t, s.textCase), x + w * 0.5f, cy, s.textSize, active ? s.text : idle, s.textShadow, 1);
 }
@@ -5600,6 +5833,24 @@ void lights(float x, float y, float w, float bh, float t) {
     const float bulbH = 0.17f * bh, glowH = 0.46f * bh;
     const float wire = PY(1.6f) > 0.0012f * bh ? PY(1.6f) : 0.0012f * bh;
     int idx = 0;
+#ifdef KEROSENE_PS5
+    static const int s_swag[2] = {loadTexture("xmas\\swag_left.png"), loadTexture("xmas\\swag_right.png")};
+    static const int s_lit[Colours] = {loadTexture("xmas\\lit_red.png"), loadTexture("xmas\\lit_gold.png"), loadTexture("xmas\\lit_green.png"),
+                                       loadTexture("xmas\\lit_blue.png"), loadTexture("xmas\\lit_white.png")};
+    if (s_swag[0] >= 0 && s_swag[1] >= 0 && *std::min_element(s_lit, s_lit + Colours) >= 0) {
+        // 12 pictures for the 76 shapes below: a side's wire, unlit bulbs and holly are one, a lit bulb with its glow another
+        // (tools/gen_ps5_lights.py has the same places and sizes).
+        for (int side = 0; side < 2; ++side) {
+            drawImage(s_swag[side], side ? x + 0.73f * w : x, y, 0.27f * w, 0.72f * bh, g_alpha);
+            const float x0 = side ? 0.775f : 0.045f;
+            for (int j = 0; j < kPer; ++j, ++idx) {
+                const float u = (float(j) + 0.5f) / float(kPer);
+                sprite(s_lit[idx % Colours], x + (x0 + 0.18f * u) * w, y + (0.17f + 1.2f * u * (1.f - u)) * bh + bulbH * 0.62f, glowH, 1.f, lit(idx, t));
+            }
+        }
+        return;
+    }
+#endif
     for (int side = 0; side < 2; ++side) {
         // beside the logo (the middle 52% of the banner), from holly at the top corners
         const float x0 = side ? 0.775f : 0.045f, x1 = side ? 0.955f : 0.225f, y0 = 0.17f, sag = 0.30f;
@@ -5836,6 +6087,23 @@ void drawCardFace(const Card& c, float cx, float top, float cw, float ch, float 
     const uint32_t acc = accent(), acc2 = accent2();
     const Style& frame = S(PMenu);  // the card wears the menu's frame: its glow, border and corners
     const float padX = PX(14), padY = PY(12);
+#ifdef KEROSENE_PS5
+    // PS5: the picture, its name on a dark band and an accent line: a dozen shapes and the name's letters
+    rect(cx - PX(1), top - PY(1), cw + PX(2), ch + PY(2), 0x0A0712F0);
+    const float band = PY(34);
+    if (c.tex >= 0 && c.iconAspect > 0.f) {
+        const float room = ch - band, ih = std::min(room * .86f, cw * .92f * (g_winW / g_winH) / c.iconAspect), iw = ih * c.iconAspect * (g_winH / g_winW);
+        drawImage(c.tex, cx + (cw - iw) * .5f, top + (room - ih) * .5f, iw, ih, g_alpha);
+    } else if (c.tex >= 0) {
+        drawImage(c.tex, cx, top, cw, ch, g_alpha);
+    }
+    rect(cx, top + ch - band, cw, band, 0x06040CC8);
+    rect(cx, top + ch - PY(2), cw, PY(2), acc);
+    rect(cx, top, cw, PY(2), acc2);
+    text(fit(c.title, cw - padX * 2.f, th::TextRow), cx + padX, top + ch - band * .5f, th::TextRow, th::TextSel, 0);
+    (void)padY, (void)ease, (void)frame;
+    return;
+#endif
     // glow (the theme's), then the picture or what stands in for it
     drawShadow(frame, cx, top, cw, ch);
     // A rounded menu (menu_radius, corner_radius): everything on the card is cut to the same corners.
@@ -5949,6 +6217,10 @@ void drawCard(Menu& m, const Frame& f, float x, float w, float menuTop) {
     else if (c.tex != g_cardShown.tex) g_cardShown.tex = c.tex, g_cardShown.since = util::now();
     const float in = std::min(1.f, float(util::now() - g_cardShown.since) / 0.20f);
     const float ease = 1.f - (1.f - in) * (1.f - in) * (1.f - in);  // ease-out cubic
+#ifdef KEROSENE_PS5
+    if (in < 1.f) rec::g_smooth = true;
+    else if (c.loading) rec::g_moving = true;
+#endif
     const float menuAlpha = g_alpha;
     g_alpha = menuAlpha * (0.25f + 0.75f * ease);
     const Style& frame = S(PMenu);
@@ -5982,14 +6254,17 @@ void drawMenu() {
     const bool builtinXmas = settings.accent == kChristmasAccent;
     const bool snowOn = (builtinXmas || g_look.snow) && settings.snow;
 
+#ifdef KEROSENE_PS5
+    rec::g_moving = rec::g_moving || g_wide.pKind != 0;
+#endif
     // 0. The layout first, so the frame (glow, rounded corners, a picture behind the whole menu) knows the menu's height.
     const float menuTop = y;
     const bool showBanner = sBanner.visible, showTitle = sTitle.visible;
     const bool searchBar = m.search != nullptr;
     const float barH = sSearch.height >= 0.f ? sSearch.height : th::RowH + PY(16);  // Search All's bar
-    const int vis = std::min(n, th::MaxVisible);
+    const int vis = std::min(n, th::rowsShown());
     const float listH = float(std::max(vis, 1)) * th::RowH;
-    const bool scroll = n > th::MaxVisible;
+    const bool scroll = n > th::rowsShown();
     const bool hints = settings.showHints && sFooter.visible;
     float yDesc = menuTop;
     if (showBanner) yDesc += th::BannerH;
@@ -6017,7 +6292,10 @@ void drawMenu() {
     if (jobs::busy()) desc = i18n::tr("Working: ") + i18n::tr(jobs::current()) + "...   " + desc;
     desc = cased(desc, sDesc.textCase);
     const float descPadX = sDesc.padX >= 0.f ? sDesc.padX : th::PadX, descPadY = sDesc.padY >= 0.f ? sDesc.padY : PY(6);
-    const float descW = w - descPadX * 2.f - PX(6);
+    float descW = w - descPadX * 2.f - PX(6);
+#ifdef KEROSENE_PS5  // a line no longer than the loader can keep whole in one row of its picture (ps5_draw.inl)
+    descW = std::min(descW, 25.4f * th::TextDesc * (g_winH / g_winW));
+#endif
     const float footerH = settings.showHints && sFooter.visible ? th::FooterRowH * 2.f + PY(4) : 0.f;
     const float room = 1.f - PY(6) - footerH - yDesc;
     // The page: its text size and the most lines any of its rows' descriptions take. Its rows are hashed every frame (a
@@ -6056,6 +6334,9 @@ void drawMenu() {
                 s_pageSize = th::TextDesc * k;
                 s_pageLines = 1;
                 for (const std::string& t : texts) s_pageLines = std::max(s_pageLines, wrap(t, descW, s_pageSize, size_t(-1)).size());
+#ifdef KEROSENE_PS5
+                s_pageLines = std::min(s_pageLines, size_t(th::descBox()));
+#endif
                 if (descPadY * 2.f + s_pageSize * 1.38f * float(s_pageLines) <= room) break;
             }
             s_pageSig = sig;
@@ -6071,9 +6352,14 @@ void drawMenu() {
     static float s_descW = -1.f, s_descSize = 0.f;
     static int s_descFont = 0;
     static std::vector<std::string> s_lines;
+    static double s_descSince = 0;  // PS5: when the text came up
     if (desc != s_descKey || descW != s_descW || s_descSize != s_pageSize || s_descFont != sDesc.font) {
         TextScope ts(sDesc);
         s_lines = wrap(desc, descW, s_pageSize, size_t(-1));
+        s_descSince = util::now();
+#ifdef KEROSENE_PS5
+        th::g_descNew = true;
+#endif
         s_descKey = desc;
         s_descW = descW;
         s_descSize = s_pageSize;
@@ -6083,7 +6369,18 @@ void drawMenu() {
     const float descSize = s_descSize;
     const float lineH = descSize * 1.38f;
     // Never shorter than the page's longest (a "Working: ..." note or a text past the widest 64 can be longer).
-    float descH = descPadY * 2.f + lineH * float(std::max<size_t>(std::max<size_t>(lines.size(), 1), s_pageLines));
+    size_t boxLines = std::max<size_t>(std::max<size_t>(lines.size(), 1), s_pageLines), firstLine = 0, showLines = lines.size();
+#ifdef KEROSENE_PS5
+    boxLines = std::min(boxLines, size_t(th::descBox()));
+    showLines = std::min(lines.size(), size_t(std::max(1, std::min(th::g_descLines, th::descBox()))));
+    th::g_descHas = int(showLines);
+    if (const size_t over = lines.size() - showLines) {  // time to read what's there, then a line at a time, and round again
+        constexpr double kFirst = 1.2, kLine = 1.9;  // seconds: before it moves (and a line's worth for each line there), and per line
+        const double hold = kFirst + kLine * double(showLines), t = std::fmod(util::now() - s_descSince, hold * 2 + kLine * double(over - 1));
+        if (t >= hold) firstLine = std::min(over, 1 + size_t((t - hold) / kLine));
+    }
+#endif
+    float descH = descPadY * 2.f + lineH * float(boxLines);
     if (sDesc.height >= 0.f) descH = std::max(descH, sDesc.height);
     float yEnd = yDesc;
     if (sDesc.visible) yEnd += descH;
@@ -6123,17 +6420,25 @@ void drawMenu() {
         drawPicture(sBanner, x, y, w, th::BannerH);
         // The holiday banner (0.11.0): its pictures when Kerosene\xmas has them, else the plain snow.
         const bool holiday = builtinXmas && xmas::fancy(), fancySnow = snowOn && xmas::fancy();
+#ifdef KEROSENE_PS5
+        rec::g_moving = rec::g_moving || snowOn;
+#endif
         const float xt = xmas::clock(snowOn);
         xmas::g_bx = x; xmas::g_by = y; xmas::g_bw = w; xmas::g_bh = th::BannerH;
+        {
+        PS5_PART(2);
         if (holiday) {
             xmas::backdrop(x, y, w, th::BannerH, xt);
         }
         if (fancySnow) xmas::snowfall(x, y, w, th::BannerH, xt, false);
         else if (snowOn) xmas::snow(x, y, w, th::BannerH, 34, 0xC8);
         if (g_wide.pKind && g_wide.pArea == 0) particles::draw(x, y, w, th::BannerH, acc, acc2);  // the theme's particles
+        }
         if (g_look.bannerLines)
-            for (int i = 0; i < 3; ++i)
+            for (int i = 0; i < 3; ++i) {
+                PS5_PART(1);
                 rect(x, y + th::BannerH - PY(7.f + i * 6.f), w, PY(1), WithA(acc2, uint32_t(0x34 - i * 0x10)));
+            }
         hgrad(x, y, w, PY(2), acc, acc2);
         if (sLogo.visible) {
             PartAlpha la(sLogo);
@@ -6149,11 +6454,18 @@ void drawMenu() {
                 text("KEROSENE", cx, cy, 0.044f, acc, 1);
             }
         }
-        if (g_look.version) {   // green when the update check says it's the latest (or newer), red when an update is out (updates.cpp)
+        if (g_look.version || ps5::kOn) {   // green when the update check says it's the latest (or newer), red when an update is out (updates.cpp)
+#ifdef KEROSENE_PS5
+            // The PS5 build says what it is on every theme: the version with its beta number, and "PS5 ONLY" over it.
+            const float vx = x + w - PX(12), vy = y + th::BannerH - PY(17), vs = th::TextFooter - 0.001f;
+            textShadow(KEROSENE_VERSION_LABEL, vx, vy, vs, 0xFFFFFFFF, 2);
+            textShadow(KEROSENE_EDITION_LABEL, vx, vy - PY(17), vs, WithA(LerpColor(acc2, 0xFFFFFFFF, 0.35f), 0xFF), 2);
+#else
             const uint32_t verCol = settings.versionState == 1 ? 0x5BE38AFF : settings.versionState == 2 ? 0xFF5468FF : WithA(th::TextDim, 0xC0);
             if (settings.versionState) text("v" KEROSENE_VERSION_STRING, x + w - PX(12) + PX(1), y + th::BannerH - PY(17) + PY(1),
                                             th::TextFooter - 0.001f, 0x00000090, 2);  // a shadow, so the colour reads on any banner
             text("v" KEROSENE_VERSION_STRING, x + w - PX(12), y + th::BannerH - PY(17), th::TextFooter - 0.001f, verCol, 2);
+#endif
         }
         // kerosene.gg, bottom left opposite the version, on every theme: "kerosene" in soft white, ".gg" in the
         // accent, under a soft accent glow. Two-tone without measuring text: the whole name is drawn in the accent,
@@ -6164,13 +6476,15 @@ void drawMenu() {
             const float sx = SnapX(x + PX(12)), sy = SnapY(y + th::BannerH - PY(17)), sz = th::TextFooter - 0.001f;
             const uint32_t glow = WithA(acc, 0x4A), ggCol = WithA(LerpColor(acc, 0xFFFFFFFF, 0.35f), 0xFF);
             static const int kOff[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
-            text(site, sx + PX(1), sy + PY(1), sz, 0x000000B0, 0);  // a dark shadow, so it reads on any banner
+            { PS5_PART(1); text(site, sx + PX(1), sy + PY(1), sz, 0x000000B0, 0); }  // a dark shadow, so it reads on any banner
+            if (!ps5::kOn)  // (PS5: without the glow, four texts less a frame)
             for (const auto& o : kOff) text(site, sx + PX(float(o[0])), sy + PY(float(o[1])), sz, glow, 0);
-            text(site, sx, sy, sz, ggCol, 0);
+            if (ps5::kOn) text(".gg", sx + textWidth("kerosene", sz), sy, sz, ggCol, 0);
+            else text(site, sx, sy, sz, ggCol, 0);
             text("kerosene", sx, sy, sz, 0xFFFFFFFF, 0);
         }
-        if (holiday) xmas::lights(x, y, w, th::BannerH, xt);
-        if (fancySnow) xmas::snowfall(x, y, w, th::BannerH, xt, true);
+        if (holiday) { PS5_PART(3); xmas::lights(x, y, w, th::BannerH, xt); }
+        if (fancySnow) { PS5_PART(2); xmas::snowfall(x, y, w, th::BannerH, xt, true); }
         if (holiday) {
             xmas::edges(x, y, w, th::BannerH);  // icicles on top, the candy cane at the bottom
         }
@@ -6357,6 +6671,7 @@ void drawMenu() {
             float rowY = y + float(i) * th::RowH, cy = rowY + th::RowH * 0.5f;
             const bool alt = (idx & 1) != 0;
             if (!sel && alt && sAlt.visible) {
+                PS5_PART(1);
                 PartAlpha aa(sAlt);
                 drawBox(sAlt, x, rowY, w, th::RowH);
             }
@@ -6440,8 +6755,13 @@ void drawMenu() {
         rect(x, y + PY(6), PX(2), descH - PY(12), acc2);
         const int da = sDesc.align < 0 ? 0 : sDesc.align;
         const float dx = da == 1 ? x + w * 0.5f : da == 2 ? x + w - descPadX : x + descPadX + PX(4);
-        for (size_t i = 0; i < lines.size(); ++i)
-            label(lines[i], dx, y + descPadY + lineH * (float(i) + 0.5f), descSize, sDesc.text, sDesc.textShadow, da);
+        if (showLines < lines.size()) {  // PS5: where in the text you are
+            const float bh = descH - PY(12), part = 1.f / float(lines.size());
+            rect(x + w - PX(5), y + PY(6), PX(2), bh, WithA(acc2, 0x30));
+            rect(x + w - PX(5), y + PY(6) + bh * part * float(firstLine), PX(2), bh * part * float(showLines), acc2);
+        }
+        for (size_t i = 0; i < showLines; ++i)
+            label(lines[firstLine + i], dx, y + descPadY + lineH * (float(i) + 0.5f), descSize, sDesc.text, sDesc.textShadow, da);
         drawBorder(sDesc, x, y, w, descH);
         y += descH;
     }
@@ -6454,7 +6774,7 @@ void drawMenu() {
         const bool pickLink = g_pick && cur && cur->type == Type::Link;  // Key Bindings: Right binds the page
         const bool alternate = cur && (bool(cur->onRight) || pickLink);
         const std::string rightHint = pickLink ? std::string("Bind This Page") : cur ? cur->rightHint : std::string();
-        bool page = !adj && !alternate && n > th::MaxVisible;
+        bool page = !adj && !alternate && n > th::rowsShown();
         drawShadow(sFooter, x, y, w, fh * 2.f + PY(4));
         drawFill(sFooter, x, y, w, fh * 2.f + PY(4));
         drawPicture(sFooter, x, y, w, fh * 2.f + PY(4));
@@ -6474,9 +6794,16 @@ void drawMenu() {
             footerCell(i18n::tr("Backspace / -: Back").c_str(), x + w / 3.f, w / 3.f, r2, true);
             footerCell((keyName(hotkey(Hotkey::Menu)) + ": " + i18n::tr("Close")).c_str(), x + w * 2.f / 3.f, w / 3.f, r2, true);
         } else {
-            footerCell(i18n::tr("D-Pad: Navigate").c_str(), x, w * 0.5f, r1, true);
-            footerCell((alternate ? i18n::tr("D-Pad Right") + ": " + i18n::tr(rightHint) : i18n::tr(page ? "D-Pad L/R: Page" : "D-Pad L/R: Adjust")).c_str(),
-                       x + w * 0.5f, w * 0.5f, r1, adj || page || alternate);
+            const std::string side = alternate ? i18n::tr("D-Pad Right") + ": " + i18n::tr(rightHint) : i18n::tr(page ? "D-Pad L/R: Page" : "D-Pad L/R: Adjust");
+            if (ps5::kOn && !g_pick) {  // what Square and Triangle do, in place of the d-pad's up and down
+                static const std::string s_search = "Square: Search", s_favorite = "Triangle: Favorite";
+                footerCell(s_search.c_str(), x, w * 0.27f, r1, true);
+                footerCell(s_favorite.c_str(), x + w * 0.27f, w * 0.30f, r1, true);
+                footerCell(side.c_str(), x + w * 0.57f, w * 0.43f, r1, adj || page || alternate);
+            } else {
+                footerCell(i18n::tr("D-Pad: Navigate").c_str(), x, w * 0.5f, r1, true);
+                footerCell(side.c_str(), x + w * 0.5f, w * 0.5f, r1, adj || page || alternate);
+            }
             // The labels of the pad in use: Xbox A / B / RB, PlayStation cross / circle / R1, Nintendo B / A / R (by
             // position: the bottom button selects, as A does on Xbox). The translated Xbox labels with the button swapped.
             const int fam = util::padFamily();
@@ -6485,8 +6812,8 @@ void drawMenu() {
                 if (s.compare(0, n, from) == 0) s.replace(0, n, to);
                 return s;
             };
-            const char* sel = fam == 1 ? "\xE2\x9C\x95" : fam == 2 ? "B" : "A";   // cross (U+2715)
-            const char* back = fam == 1 ? "\xE2\x97\x8B" : fam == 2 ? "A" : "B";  // circle (U+25CB)
+            const char* sel = ps5::kOn ? "Cross" : fam == 1 ? "\xE2\x9C\x95" : fam == 2 ? "B" : "A";   // cross (U+2715)
+            const char* back = ps5::kOn ? "Circle" : fam == 1 ? "\xE2\x97\x8B" : fam == 2 ? "A" : "B";  // circle (U+25CB)
             const char* shoulder = fam == 1 ? "R1" : fam == 2 ? "R" : "RB";
             footerCell(relabel(i18n::tr(g_pick ? "A: Bind This Row" : "A: Select"), "A", sel).c_str(), x, w / 3.f, r2, true);
             footerCell(relabel(i18n::tr("B: Back"), "B", back).c_str(), x + w / 3.f, w / 3.f, r2, true);
@@ -6502,7 +6829,7 @@ void drawMenu() {
         y += PY(2);
     }
     g_menuBottom = y;
-    if (g_wide.pKind && g_wide.pArea == 1) particles::draw(x, menuTop, w, y - menuTop, acc, acc2);  // over the whole menu
+    if (g_wide.pKind && g_wide.pArea == 1) { PS5_PART(2); particles::draw(x, menuTop, w, y - menuTop, acc, acc2); }  // over the whole menu
     g_clip.on = false;
     drawFrameBorder(sMenu, x, menuTop, w, y, y - menuTop);  // frame around the whole menu
 
@@ -6525,7 +6852,86 @@ void drawMenu() {
     }
     g_alpha = 1.f;
 }
+
+#ifdef KEROSENE_PS5
+// The menu's picture worked out again only when it can have changed: at once on any input, while the highlight or the fade
+// moves, while a name is typed or a button is picked, and when what's selected or shown changed; else ten times a second
+// (values that change by themselves, a job's end) or at the theme's own pace while something in it moves.
+void drawMenuPaced(double now) {
+    static double s_at = -1e9;
+    static uint64_t s_sig = 0;
+    uint64_t sig = 1469598103934665603ull;
+    auto mix = [&sig](uint64_t v) { sig = (sig ^ v) * 1099511628211ull; };
+    auto mixF = [&mix](float f) { uint32_t b; memcpy(&b, &f, sizeof b); mix(b); };
+    if (!g_nav.empty()) {
+        const Frame& f = g_nav.back();
+        mix(g_nav.size()), mix(uint64_t(f.menu)), mix(uint64_t(f.sel)), mix(uint64_t(f.top)), mix(get(f.menu).items.size());
+    }
+    mixF(g_fade), mixF(g_hl), mixF(g_winW), mixF(g_winH);
+    mix(uint64_t(settings.accent)), mix(uint64_t(g_themeRev)), mix(g_capturing), mix(bool(g_pick)), mix(jobs::busy()), mix(uint64_t(g_newGen));
+    bool input = g_text.active || g_capturing;
+    for (const BtnState& b : g_btn) input = input || b.fired || b.pressed;
+    input = input || WORD(g_padNow ^ g_padPrev) != 0;
+    const double pace = rec::g_smooth ? 0.0 : rec::g_moving ? 1.0 / std::max(1.0, double(animHz())) : 0.1;
+    if (input || rec::g_stale || sig != s_sig || now - s_at >= pace || now < s_at) {
+        // What the loader has room for (ps5_draw.inl): first without what's only for looks, then with square corners (from
+        // then on, whatever the page), then with fewer of the description's lines at once
+        // (it moves through them), and only then with fewer rows. Kept while the page is open (the lines: while the text is
+        // the same), so nothing changes back and forth.
+        static int s_page = -1, s_part = 0, s_theme = -1, s_less = 0, s_desc = 99;
+        const int page = g_nav.empty() ? -1 : g_nav.back().menu;
+        auto rows = [&](int less) {
+            if (less == th::g_rowsLess) return;
+            th::g_rowsLess = less;
+            Frame& f = g_nav.back();
+            clampScroll(f, int(get(f.menu).items.size()));
+            g_hl = float(f.sel - f.top);
+        };
+        if (int(g_themeRev) != s_theme) s_theme = int(g_themeRev), rec::g_square = false, s_part = 0, s_page = -1;
+        if (page != s_page) s_page = page, s_part = 0, s_less = 0;
+        rows(s_less);
+        th::g_descLines = s_desc;
+        bool alone = true;  // the menu by itself fits; what follows is for a notification beside it, only while that's there
+        for (;;) {
+            rec::begin();
+            drawMenu();
+            rec::end();
+            if (th::g_descNew) {
+                th::g_descNew = false;
+                if (th::g_descLines != 99) { th::g_descLines = s_desc = 99; continue; }
+            }
+            if (alone) {
+                s_part = std::max(s_part, rec::partFor(false));
+                alone = rec::cost(s_part, false) > ps5::kMenuRoom;
+                if (!alone) s_less = th::g_rowsLess, s_desc = th::g_descLines;
+            }
+            rec::g_part = std::max(s_part, rec::partFor(true));  // a notification: only while it's there
+            if (rec::cost(rec::g_part, true) <= ps5::kMenuRoom || page < 0) break;
+            if (rec::g_poly1 && !rec::g_square) { rec::g_square = true, s_part = 0; continue; }
+            if (!alone && !rec::others()) break;
+            if (th::g_descHas > 1) { th::g_descLines = th::g_descHas - 1; continue; }
+            if (!alone) break;  // the menu doesn't change size for a notification
+            const int shown = std::min(th::rowsShown(), int(get(page).items.size()));
+            if (shown <= 4) break;
+            rows(th::MaxVisible - shown + 1);
+        }
+        rec::dump();
+        s_at = now, s_sig = sig;
+    } else {
+        g_drew = true;
+    }
+    rec::play();
+}
+#endif
 }  // namespace
+#ifdef KEROSENE_PS5
+int descOnShow() { return th::g_descHas; }
+int rowsOnShow() { return g_nav.empty() ? 0 : std::min(th::rowsShown(), int(get(g_nav.back().menu).items.size())); }
+void drewShapes(int n) { rec::other(n); }
+int menuCost() { return rec::cost(rec::g_part, false); }
+int menuCostBeside() { return rec::cost(rec::g_part, true); }
+void drewText(const char* s, float size) { rec::otherText(s, size); }
+#endif
 
 // The ScooterBros card (0.14.2, Daniel210191's #257): the menu's card in the same theme, apart from the menu's selection
 // and its last picture. On the left, its edge level with the game's minimap inset (62 px of 3840), centred a little above
@@ -6913,7 +7319,8 @@ static void disableMenuControlActions(double now) {
     if (s_enabled < 0) {
         util::Ini ini;
         ini.load(util::dataDir() + L"settings.ini");
-        s_enabled = ini.geti("menu_control_actions", 1) != 0 ? 1 : 0;
+        s_enabled = ini.geti("menu_control_actions", 1);
+        s_enabled = s_enabled == 0 ? 0 : ps5::kOn && s_enabled == 2 ? 2 : 1;
         if (!s_enabled) util::log("ui: menu_control_actions=0: in-game action guard while menu is open is off");
     }
     if (!s_enabled || !game::nativeOk(0xF863094301664992ull)) return;
@@ -6964,6 +7371,12 @@ static void disableMenuControlActions(double now) {
         "INPUT_GAME_MENU_ACCEPT", "INPUT_GAME_MENU_CANCEL", "INPUT_GAME_MENU_TAB_LEFT", "INPUT_GAME_MENU_TAB_RIGHT",
         "INPUT_GAME_MENU_TAB_LEFT_ALT", "INPUT_GAME_MENU_TAB_RIGHT_ALT",
     };
+#ifdef KEROSENE_PS5
+    // PS5: the loader itself keeps the d-pad, Cross and Circle from the game while the menu is open, on every action they
+    // have, so only what the other buttons do is left to turn off: Square, Triangle, L1, R1, L3 and R3 (and the touchpad's
+    // character wheel). 46 calls a frame instead of 176. settings.ini menu_control_actions=2 has the whole list back.
+    if (s_enabled == 1) return ps5::menuActionsOff();
+#endif
     constexpr size_t kCount = sizeof(kActions) / sizeof(kActions[0]);
     static uint32_t s_hashes[kCount];
     static bool s_hashed = false;
@@ -6983,9 +7396,11 @@ static void disableMenuControlActions(double now) {
 
 void tick(double now, float dt) {
     ++g_frameNo;
-    worldsmithNoteTick(now);
-    shadderInsertTick();
-    displayCaptureTick(now);
+    if (!ps5::kOn) {  // PC emulators and Windows only
+        worldsmithNoteTick(now);
+        shadderInsertTick();
+        displayCaptureTick(now);
+    }
     updateInput(now);
     const bool wasOpenOrToggling = g_open || g_btn[B_TOGGLE].pressed;
     captureTick(now);
@@ -7002,8 +7417,8 @@ void tick(double now, float dt) {
             int step = 0;
             if (g_btn[B_UP].fired && !g_down[VK_NUMPAD8]) step = -1;
             if (g_btn[B_DOWN].fired && !g_down[VK_NUMPAD2]) step = +1;
-            if (g_pressedNow[VK_PRIOR]) step = -(th::MaxVisible - 1);
-            if (g_pressedNow[VK_NEXT]) step = th::MaxVisible - 1;
+            if (g_pressedNow[VK_PRIOR]) step = -(th::rowsShown() - 1);
+            if (g_pressedNow[VK_NEXT]) step = th::rowsShown() - 1;
             if (step && n > 0) {
                 f.sel = std::max(0, std::min(n - 1, f.sel + step));
                 clampScroll(f, n);
@@ -7042,7 +7457,7 @@ void tick(double now, float dt) {
     if (g_open || g_text.active || g_capturing || now < g_menuActionsUntil) {  // never with the menu long closed
         disableMenuControlActions(now);
     }
-    typingGuard(g_text.active);
+    if (!ps5::kOn) typingGuard(g_text.active);  // (no window to keep keys from on a PS5)
 
     // Animation
     ensureTheme();
@@ -7057,8 +7472,13 @@ void tick(double now, float dt) {
         if (std::fabs(hlT - g_hl) < 0.002f) g_hl = hlT;
     }
     static double nextMetrics = 0;
-    if (now >= nextMetrics) { updateWindowMetrics(); nextMetrics = now + 0.5; }
+    if (now >= nextMetrics) { updateWindowMetrics(); nextMetrics = now + (ps5::kOn ? 5.0 : 0.5); }
+#ifdef KEROSENE_PS5
+    rec::nextFrame();
+    if (g_fade > 0.001f) drawMenuPaced(now);
+#else
     if (g_fade > 0.001f) drawMenu();
+#endif
     drawToasts(dt);  // 0.13.1: Kerosene's own notifications (over or beside the menu)
     studio::tick(now);  // 0.13.5: the Theme Studio saves, follows Undo / Redo keys, shows changes made elsewhere
 }
