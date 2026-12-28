@@ -58,6 +58,7 @@
 namespace util {
 std::string fmt(const char* f, ...);
 void notify(const char* f, ...);  // corner notification (skipped in clean recording mode) + one log line
+void answer(const char* f, ...);  // the answer to a button just pressed: always shown
 void toast(const char* f, ...);   // corner notification only: for when the same event already has its own log line
 bool isWarning(const char* english);  // 0.13.1: a warning or error notice, by its English wording (Couldn't, can't, ...)
 void log(const char* f, ...);     // ViceHook.log, prefixed "[Kerosene]"

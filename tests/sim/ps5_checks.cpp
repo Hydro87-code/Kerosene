@@ -99,7 +99,7 @@ static void padCheck(ps5sim::Harness& h) {
     auto noted = [&](const char* what) { return std::any_of(h.notes->begin(), h.notes->end(), [&](const std::string& s) { return s.find(what) != std::string::npos; }); };
 
     printf("== labels\n");
-    CHK(noted("v0.15.0 BETA 6, PS5 ONLY: R1 + Left opens the menu"), "the start notification: version, beta, PS5 only, the buttons");
+    CHK(noted("v0.15.0 BETA 7, PS5 ONLY: R1 + Left opens the menu"), "the start notification: version, beta, PS5 only, the buttons");
     CHK(std::string(KEROSENE_VERSION_STRING).find("ps5-beta") != std::string::npos, "version text %s", KEROSENE_VERSION_STRING);
 
     printf("== the menu\n");
@@ -553,9 +553,10 @@ static bool paintCheck(ps5sim::Harness& h) {
     CHK(hypotf(c[0] - a[0], c[1] - a[1]) < 0.2f, "and back");
     ui::close(); h.frames(30);
     // Replace a Garage Vehicle: the one picked becomes the one you're in, the others stay, and one the game can't place is refused.
+    bool console = false;
     auto garage = [&](const char* mine) {
         ui::close(); h.frames(10);
-        h.garage({{"tempesta", 0xAAAA0001u}, {"banshee", 0xAAAA0002u}, {"stockade", 0u}});
+        h.garage({{"tempesta", 0xAAAA0001u}, {"banshee", 0xAAAA0002u}, {"stockade", 0u}}, console);
         h.car(mine); h.frames(400);
         ui::open(); h.frames(10); ui::push(shop); h.frames(60);
         CHK(h.select("Replace a Garage Vehicle"), "Replace a Garage Vehicle, in a %s", mine);
@@ -573,9 +574,14 @@ static bool paintCheck(ps5sim::Harness& h) {
     garage("patriot3");
     pick(nameOf("banshee"));
     CHK(h.stored(0xAAAA0002u, "patriot3", false) && h.stored(0xAAAA0001u, "tempesta", true), "the Banshee's place has the Patriot (1992), the other car stays");
+    console = true;  // from here as a console gave it (28 Dec)
+    garage("patriot3");
+    pick(nameOf("banshee"));
+    CHK(h.stored(0xAAAA0002u, "patriot3", false) && h.stored(0xAAAA0001u, "tempesta", true), "the same when only the item's data has the record");
     garage("patriot3");
     pick(nameOf("stockade"));
     CHK(h.stored(0xAAAA0001u, "tempesta", true) && h.stored(0xAAAA0002u, "banshee", false), "no record found: nothing changed");
+    CHK(!h.notes->empty() && h.notes->back().find("can't be found") != std::string::npos, "and it says so");
     garage("patriot3"); h.registered(true);
     pick(nameOf("tempesta"));
     CHK(h.stored(0xAAAA0001u, "tempesta", true), "a registered car isn't put in twice");
@@ -586,7 +592,7 @@ static bool paintCheck(ps5sim::Harness& h) {
     pick(nameOf("tempesta"));
     CHK(h.stored(0xAAAA0001u, "tempesta", true), "a boat isn't put in a garage");
     // An empty garage: said so, with what to do; and the log button changes nothing
-    ui::close(); h.frames(10); h.garage({}); h.car("patriot3"); h.frames(400);
+    ui::close(); h.frames(10); h.garage({}, true); h.car("patriot3"); h.frames(400);
     ui::open(); h.frames(10); ui::push(shop); h.frames(60);
     h.select("Replace a Garage Vehicle"); tap(0x1000); h.frames(10);
     CHK(h.select("Empty Garage or Spot?"), "an empty garage says what to do");

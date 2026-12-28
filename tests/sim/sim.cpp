@@ -580,6 +580,7 @@ static bool g_simRegistered = false;
 static std::map<uint32_t, std::pair<uint64_t, bool>> g_simStored;
 static std::map<std::pair<uint32_t, uint32_t>, uint32_t> g_simParked;
 static int g_simSetups = 0;
+static bool g_simShortList = false;  // as on a console: the list has one record only, a place says nothing, the item's data does
 static std::map<uint64_t, std::map<uint32_t, uint32_t>> g_simFitted;
 static std::map<uint32_t, uint32_t> g_simItemSlot;
 static std::set<uint32_t> g_simTakes;  // the PS5 build's shop check: what the fit native takes
@@ -681,10 +682,15 @@ uint64_t* nativeCall() {
     else if (n == "IS_VEHICLE_STOLEN") g_ret[0] = g_simStolen.count(E(0));
     else if (n == "_0xFDD11D31045E5532") {
         static uint8_t arr[0x28 + 64 * 4]; memset(arr, 0, sizeof arr);
-        uint64_t q = 0; for (auto& r : g_simStored) memcpy(arr + 0x28 + 4 * q++, &r.first, 4);
+        uint64_t q = 0; for (auto& r : g_simStored) if (!g_simShortList || !q) memcpy(arr + 0x28 + 4 * q++, &r.first, 4);
         memcpy(arr + 0x10, &q, 8); *(uint64_t*)E(0) = (uint64_t)arr;
     }
-    else if (n == "_0x6A0BD979BF17687F") { auto f = g_simParked.find({uint32_t(E(0)), uint32_t(E(1))}); if (f != g_simParked.end()) { *(uint32_t*)E(2) = f->second; g_ret[0] = 1; } }
+    else if (n == "_0x6A0BD979BF17687F") { auto f = g_simParked.find({uint32_t(E(0)), uint32_t(E(1))}); if (f != g_simParked.end() && !g_simShortList) { *(uint32_t*)E(2) = f->second; g_ret[0] = 1; } }
+    else if (n == "_INVENTORY_GET_FULL_INVENTORY_ITEM_DATA" && g_simShortList) {  // laid out as a console's log has it
+        static uint32_t d[64]; memset(d, 0, sizeof d);
+        auto f = g_inv.find(((uint64_t*)E(1))[0]);
+        if (f != g_inv.end()) { d[0] = 0x11DEA620u, d[1] = 0x804u, d[3] = f->second.slot, d[5] = 0x957494ECu, d[8] = g_simParked[{0xAB0DE001u, f->second.slot}], d[9] = 0x30, d[10] = 0xAB0DE001u, d[13] = 1, d[14] = 0xA9A65866u; g_ret[0] = (uint64_t)d; }
+    }
     else if (n == "_0xD5388D88F2465FEB") g_ret[0] = g_simStored.count(uint32_t(E(0))) && g_simStored[uint32_t(E(0))].second;
     else if (n == "_0x2D38D84FA78DE555") { auto f = g_simStored.find(uint32_t(E(2))); if (f != g_simStored.end() && alive(E(0))) { f->second = {W[E(0)].model, E(3) != 0}; g_ret[0] = 1; } }
     else if (n == "_0x07F708582FFBA237") { if (g_simStored.count(uint32_t(E(0)))) { ++g_simSetups; g_ret[0] = 0x5E700001u; } }
@@ -5741,7 +5747,8 @@ static int ps5Run(const std::string& what) {
     h.fitted = [](uint32_t slot, int64_t put) { auto& s = g_simFitted[g_playerVeh][slot]; if (put >= 0) s = uint32_t(put); return s; };
     h.stolen = [] { return g_simStolen.count(g_playerVeh) > 0; };
     // your garage: a car a spot (its model, its record); returns nothing left behind in it
-    h.garage = [](const std::vector<std::pair<std::string, uint32_t>>& cars) {
+    h.garage = [](const std::vector<std::pair<std::string, uint32_t>>& cars, bool console) {
+        g_simShortList = console;
         g_inv.clear(), g_simStored.clear(), g_simParked.clear(), g_simInvId = 0;
         invAdd(1, 0, 0x48C58E62u, false); invAdd(2, 1, 0x4F31C2D3u, false);
         invAdd(3, 2, 0x350BCC77u, false); g_inv[3].slot = 0x3DABBFA7u;

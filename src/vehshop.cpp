@@ -1038,21 +1038,21 @@ bool registeredAlready(const Vehicle& v) {
 }
 void readyForShop() {
     const Vehicle v = game::vehicle();
-    if (!game::exists(v)) return util::notify("Get in a vehicle first");
-    if (registeredAlready(v)) return util::notify("This vehicle is registered already");
-    if (!game::nativeOk(0x200DA36593CD037Eull)) return util::notify("VIModLoader can't do this on a PS5 yet");
+    if (!game::exists(v)) return util::answer("Get in a vehicle first");
+    if (registeredAlready(v)) return util::answer("This vehicle is registered already");
+    if (!game::nativeOk(0x200DA36593CD037Eull)) return util::answer("VIModLoader can't do this on a PS5 yet");
     const bool was = VEHICLE::IS_VEHICLE_STOLEN(v);
     VEHICLE::SET_VEHICLE_IS_STOLEN(v, TRUE);
     const bool now = VEHICLE::IS_VEHICLE_STOLEN(v), keys = vnokey::unlock(v);
     util::log("paint shop: %s ready: stolen %d -> %d, unlocked %d, sprayable %d, tracker %s", models::vehicleName(game::modelOf(v)).c_str(),
               was, now, keys, VEHICLE::IS_VEHICLE_SPRAYABLE(v) ? 1 : 0, vtrackers::status(v).c_str());
     vtrackers::watch(v, true, std::string(), true);  // says how the tracker went
-    if (!now) util::notify("The game didn't mark it as stolen: the shop may not offer Register");
+    if (!now) util::answer("The game didn't mark it as stolen: the shop may not offer Register");
 }
 void moveIntoShop() {
     const Vehicle v = game::vehicle();
-    if (!game::exists(v)) return util::notify("Get in a vehicle first");
-    if (ENTITY::GET_ENTITY_SPEED(v) > 1.f) return util::notify("Stop in front of the shop's door first");
+    if (!game::exists(v)) return util::answer("Get in a vehicle first");
+    if (ENTITY::GET_ENTITY_SPEED(v) > 1.f) return util::answer("Stop in front of the shop's door first");
     if (g_moved.size() >= 10) g_moved.erase(g_moved.begin());
     const Vector3 from = ENTITY::GET_ENTITY_COORDS(v, FALSE), to = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(v, game::vec(0.f, float(g_moveBy), 0.1f));
     g_moved.push_back({v, from});
@@ -1061,7 +1061,7 @@ void moveIntoShop() {
 }
 void undoMove() {
     while (!g_moved.empty() && !game::exists(g_moved.back().v)) g_moved.pop_back();
-    if (g_moved.empty()) return util::notify("Nothing to undo");
+    if (g_moved.empty()) return util::answer("Nothing to undo");
     ENTITY::SET_ENTITY_COORDS_NO_OFFSET(g_moved.back().v, g_moved.back().from, FALSE, FALSE, FALSE, -1.0f);
     g_moved.pop_back();
 }
@@ -1078,7 +1078,7 @@ void buildRegister(ui::Menu& m) {
                 "if it isn't all the way in.", [] { moveIntoShop(); })
         .integer("Move Distance", &g_moveBy, 3, 14, 1, "%d m", "How far Move Forward goes.")
         .action("Undo Move", "Puts the vehicle back where it was before the last move.", [] { undoMove(); })
-        .action("Good to Know", "The shop has the last word: it can still refuse some models, like police and military ones. Registering "
+        .action("Good to Know", "The shop has the last word: it still refuses some models, like police and military ones, whatever is done here. Registering "
               "goes into your save, so keep an older save first.", [] {});
 }
 

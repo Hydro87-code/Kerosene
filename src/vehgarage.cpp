@@ -7,8 +7,10 @@
 // game's scripts use to store a vehicle again: no item is added, moved or removed, so a garage can't lose a place.
 // The item keeps the old model's name: what the game makes of the two together isn't known until it's tried on a console.
 //
-// Which record a vehicle has is asked in three ways, and an answer only counts when it's an id in the game's own list
-// of records. Two vehicles with the same record, or one with none, are never written to.
+// Which record a vehicle has: its item's own data says, when the slot and property in it are the ones it was found under
+// (read on a console, 28 Dec: 15 vehicles, and the game's list of records gave 4 ids, none of them the one picked, so beta 6,
+// which took only ids on that list, refused every time). The other two ways still need the id on the list. Two vehicles with
+// the same record, or one with none, are never written to, and the update call says no to a record that isn't there.
 // An empty place can't be filled from here: VIModLoader can add the item, but nothing it has sets which record the item
 // points to (the PC mods write that into the game's memory), and an item without one would be a broken entry in the save.
 // Write Garage Details to the Log is for finding that out. Until then: any car a shop registers, parked, then replaced.
@@ -94,26 +96,29 @@ uint32_t idIn(const uint8_t* p, size_t n, const std::vector<uint32_t>& ids) {
     }
     return found;
 }
+// The item's data (a script object: 8 bytes of its class, then the fields): +0x0C slot, +0x14 the car's serial, +0x20 record,
+// +0x24 flags, +0x28 property, +0x38 the preset (joaat of the stock one: A9A65866).
 uint32_t recordOf(int inventory, const Car& c, const inv::PartRec& rec, const std::vector<uint32_t>& ids, bool say) {
+    uint32_t d[16] = {};
+    if (game::nativeOk(kFullItem)) {
+        alignas(16) uint64_t g[4] = {c.guid[0], c.guid[1], 0, 0};
+        const uint64_t at = uint64_t(vh::invoke<Any>(kFullItem, inventory, g));
+        if (vpresets::readable(at, sizeof(d))) memcpy(d, reinterpret_cast<const void*>(at), sizeof(d));
+    }
+    if (say) {
+        std::string s;
+        for (uint32_t v : d) s += util::fmt("%08X ", v);
+        util::log("garage: item data %s", s.c_str());
+    }
+    if (d[3] == c.slot && d[10] == c.property && c.slot && c.property) return d[8];  // 0: the game has none for it
+    const auto listed = [&](uint32_t id) { return id && std::find(ids.begin(), ids.end(), id) != ids.end(); };
     if (game::nativeOk(kParkedAt)) {
         alignas(16) uint64_t out[2] = {};
         vh::invoke<BOOL>(kParkedAt, Hash(c.property), Hash(c.slot), reinterpret_cast<Any>(out));
-        const uint32_t id = uint32_t(out[0]);
-        if (say) util::log("garage: place %08X in %08X: %08X", c.slot, c.property, id);
-        if (id && std::find(ids.begin(), ids.end(), id) != ids.end()) return id;
+        if (say) util::log("garage: place %08X in %08X: %08X", c.slot, c.property, uint32_t(out[0]));
+        if (listed(uint32_t(out[0]))) return uint32_t(out[0]);
     }
-    if (const uint32_t id = idIn(rec.b + 0x28, sizeof(rec.b) - 0x28, ids)) return id;
-    if (!game::nativeOk(kFullItem)) return 0;
-    alignas(16) uint64_t g[4] = {c.guid[0], c.guid[1], 0, 0};
-    const uint64_t at = uint64_t(vh::invoke<Any>(kFullItem, inventory, g));
-    if (!vpresets::readable(at, 0x100)) return 0;
-    const uint8_t* p = reinterpret_cast<const uint8_t*>(at);
-    if (say) {  // for a log sent in: where the id would be
-        std::string s;
-        for (int o = 0; o < 0x100; o += 4) { uint32_t v; memcpy(&v, p + o, 4); s += util::fmt("%08X ", v); }
-        util::log("garage: item data %s", s.c_str());
-    }
-    return idIn(p, 0x100, ids);
+    return idIn(rec.b + 0x28, sizeof(rec.b) - 0x28, ids);
 }
 
 void read() {
@@ -184,32 +189,31 @@ bool flies(uint64_t key) {
 void start() {
     const Vehicle v = game::vehicle();
     if (g_pending.on) return;
-    if (!game::exists(v)) return util::notify("Get in a vehicle first");
-    if (flies(game::modelOf(v))) return util::notify("Only cars, trucks and bikes go in a garage");
+    if (!game::exists(v)) return util::answer("Get in a vehicle first");
+    if (flies(game::modelOf(v))) return util::answer("Only cars, trucks and bikes go in a garage");
     if (game::nativeOk(0xCB9B2320262E3240ull) && DECORATOR::DECOR_EXIST_ON(v, kRegisteredDecor))
-        return util::notify("This vehicle is registered already");
+        return util::answer("This vehicle is registered already");
     const Car want = g_pick;
     read();  // the garages as they are now
     const Car* c = nullptr;
     for (const Car& o : g_cars)
         if (o.guid[0] == want.guid[0] && o.guid[1] == want.guid[1] && o.item == want.item && o.slot == want.slot) c = &o;
-    if (!c) return util::notify("Your garages changed: pick the vehicle again");
+    if (!c) return util::answer("Your garages changed: pick the vehicle again");
     if (!c->record) {
         inv::PartRec rec;
         const int id = vh::invoke<int>(kInventoryOf, game::me());
         if (inv::recOf(id, c->guid, &rec)) recordOf(id, *c, rec, records(), true);
-        return util::notify("Nothing changed: the game's record of that vehicle can't be found");
+        return util::answer("Nothing changed: the game's record of that vehicle can't be found");
     }
     vtrackers::watch(v, true, std::string(), true);
+    util::answer("Replacing it: stay in the vehicle");
     g_pending = {true, v, *c, util::now() + 1.5};
 }
 void finish() {
     const Vehicle v = g_pending.v;
     const Car c = g_pending.car;
     g_pending.on = false;
-    if (!game::exists(v) || !(game::vehicle() == v)) return util::notify("Nothing changed: stay in the vehicle until it's done");
-    const std::vector<uint32_t> ids = records();
-    if (std::find(ids.begin(), ids.end(), c.record) == ids.end()) return util::notify("Nothing changed: the game's record of that vehicle can't be found");
+    if (!game::exists(v) || !(game::vehicle() == v)) return util::answer("Nothing changed: stay in the vehicle until it's done");
     const BOOL keeps = vh::invoke<BOOL>(kKeepsDamage, int(c.record));
     const bool done = vh::invoke<BOOL>(kUpdate, v, int(c.record), keeps) != FALSE;
     const std::string mine = models::vehicleName(game::modelOf(v));
@@ -224,8 +228,8 @@ void finish() {
     }
     util::log("garage: %s over %s (record %08X, item %08X): %d, setup %08X, its item %08X", mine.c_str(), c.name.c_str(), c.record, c.item,
               done, setup, item);
-    if (!done) return util::notify("The game refused it: nothing changed");
-    util::notify("%s took the place of %s. Take it out of that garage to check, before you save", mine.c_str(), label(c).c_str());
+    if (!done) return util::answer("The game refused it: nothing changed. Its record of that vehicle isn't there");
+    util::answer("%s took the place of %s. Take it out of that garage to check, before you save", mine.c_str(), label(c).c_str());
     g_readAt = -100;
 }
 
@@ -242,7 +246,10 @@ void details() {
         util::log("garage: record %s", s.c_str());
         recordOf(id, c, rec, ids, true);
     }
-    util::notify("Garage details written to the log: %d vehicles", int(g_cars.size()));
+    std::string list;
+    for (uint32_t r : ids) list += util::fmt("%08X ", r);
+    util::log("garage: the game's list of records: %s", list.c_str());
+    util::answer("Garage details written to the log: %d vehicles", int(g_cars.size()));
     ui::refresh();
 }
 
