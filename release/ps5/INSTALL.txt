@@ -1,13 +1,16 @@
-Kerosene for PS5 - v0.15.0 BETA 7 (0.15.0-ps5-beta.7)
+Kerosene for PS5 - v0.15.0 BETA 8 (0.15.0-ps5-beta.8)
 PS5 ONLY: for VIModLoader. It is not the PC version; don't put it in a PC mods folder.
 
 INSTALL
   1. Set up VIModLoader (github.com/flashierpeak/VIModLoader).
   2. Close GTA VI. Copy Kerosene.asi and the Kerosene folder to  /data/GTAVI-MODS/  on the console.
-     Updating from beta 3 to 6: Kerosene.asi is enough. From beta 1 or 2: copy both again and let them replace the old files.
+     Updating from beta 3 to 7: Kerosene.asi is enough. From beta 1 or 2: copy both again and let them replace the old files.
      Your own settings.ini, vehicles_saved.ini and outfits aren't in this download, so they stay as they are.
      Use the newest VIModLoader (beta 0.33 or later).
-  3. Start the game. "Kerosene v0.15.0 BETA 7, PS5 ONLY" shows when it's ready.
+  3. Start the game. "Kerosene v0.15.0 BETA 8, PS5 ONLY" shows when it's ready.
+
+NEW IN BETA 8 (tried in a simulator, not yet on a console)
+  Heal & Restore Vitals  the meal buffs last 14 hours of game time now, not 10 minutes.
 
 NEW IN BETA 7 (tried in a simulator, not yet on a console)
   Replace a Garage     finds the game's record of each vehicle now. Beta 6 refused every time.

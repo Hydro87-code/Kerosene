@@ -81,11 +81,14 @@ void cleanUp(const Ped& p) {
 #ifdef KEROSENE_PS5
 // The buffs a meal gives (health, stamina, Focus), with Heal & Restore Vitals: the three switches the game's own script
 // throws for them, each (ped, on, quiet), beside filling the bar and its screen effect (Shared, 1AF731 / 489C8 / 5483DC on
-// leonidapedia.wiki). The game's script keeps the time of its own; these are timed here, and off again after.
+// leonidapedia.wiki). The game's script keeps the time of its own; these are timed here, by the game's clock (14 hours
+// of it, as asked for on 28 Dec; 10 real minutes until beta 7), and off again after. Sleeping passes the time as it would.
 constexpr uint64_t kBuffs[] = {0xB47AFE1F79A7F3ABull, 0x5C7300FDB87C96D6ull, 0x21568C7116B0B85Bull};
-constexpr double kBuffTime = 600.0;
+constexpr uint64_t kClockEpoch = 0xED1BC94D87027417ull;  // VI_GET_CLOCK_EPOCH_SECONDS
+constexpr double kBuffTime = 14 * 3600.0, kRealPerGame = 1.0 / 30.0;  // game seconds; a game hour is 2 minutes
 Ped g_buffed;
-double g_buffsEnd = 0;
+double g_buffsLeft = 0, g_buffsAt = 0;  // game seconds left; when that was last counted down
+int64_t g_buffsClock = 0;
 void buffsOff() {
     if (g_buffed.valid() && game::exists(g_buffed))
         for (uint64_t b : kBuffs) if (game::nativeOk(b)) vh::invoke<void>(b, g_buffed, FALSE, TRUE);
@@ -98,11 +101,27 @@ bool buffsOn(const Ped& p) {
     for (uint64_t b : kBuffs) if (!game::nativeOk(b)) return false;
     if (g_buffed.valid() && g_buffed != p) buffsOff();
     for (uint64_t b : kBuffs) vh::invoke<void>(b, p, TRUE, FALSE);
-    g_buffed = p, g_buffsEnd = util::now() + kBuffTime;
+    g_buffed = p, g_buffsLeft = kBuffTime, g_buffsAt = util::now();
+    g_buffsClock = game::nativeOk(kClockEpoch) ? vh::invoke<int>(kClockEpoch) : 0;
     PED::_RESTORE_PED_STAMINA(p, 1.0f);
     GRAPHICS::_ANIMPOSTFX_PLAY_TAG(0xC884D4A1u);
-    util::log("player: the food buffs are on for %.0f minutes", kBuffTime / 60.0);
+    util::log("player: the food buffs are on for %.0f game hours", kBuffTime / 3600.0);
     return true;
+}
+// Once a second. A clock put back (Set Time) or stopped takes nothing off.
+void buffsTick(double now) {
+    if (!g_buffed.valid() || now - g_buffsAt < 1.0) return;
+    if (game::nativeOk(kClockEpoch)) {
+        const int64_t clock = vh::invoke<int>(kClockEpoch);
+        if (clock > g_buffsClock) g_buffsLeft -= double(clock - g_buffsClock);
+        g_buffsClock = clock;
+    } else {
+        g_buffsLeft -= (now - g_buffsAt) / kRealPerGame;
+    }
+    g_buffsAt = now;
+    if (g_buffsLeft > 0) return;
+    buffsOff();
+    util::log("player: the food buffs are over");
 }
 #endif
 
@@ -1385,7 +1404,7 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
             const bool fed = buffsOn(game::me());  // first: a buff may raise what full is
             heal();
             refillFocus();
-            util::notify(fed ? "Healed, with the food buffs for 10 minutes" : "Healed");
+            util::notify(fed ? "Healed, with the food buffs for 14 game hours" : "Healed");
 #else
             heal(); util::notify("Healed");
 #endif
@@ -1664,7 +1683,7 @@ void tick(double now) {
     vestTick(p, now);
     blockReactions();
 #ifdef KEROSENE_PS5
-    if (g_buffed.valid() && now >= g_buffsEnd) buffsOff();
+    buffsTick(now);
 #endif
     if (S.focus && now >= g_nextFocus) {  // a quarter second: Focus drains while you aim, a capped charge keeps it topped up
         g_nextFocus = now + 0.25;

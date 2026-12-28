@@ -5745,6 +5745,7 @@ static int ps5Run(const std::string& what) {
     h.preset = [] { return g_applied.count(g_playerVeh) ? g_applied[g_playerVeh] : 0u; };
     h.shop = [](const std::map<uint32_t, uint32_t>& slots, const std::set<uint32_t>& takes) { g_simShop = true, g_simItemSlot = slots, g_simTakes = takes; };
     h.fitted = [](uint32_t slot, int64_t put) { auto& s = g_simFitted[g_playerVeh][slot]; if (put >= 0) s = uint32_t(put); return s; };
+    h.clock = [](int seconds) { g_wfEpoch0 += seconds; };
     h.stolen = [] { return g_simStolen.count(g_playerVeh) > 0; };
     // your garage: a car a spot (its model, its record); returns nothing left behind in it
     h.garage = [](const std::vector<std::pair<std::string, uint32_t>>& cars, bool console) {
