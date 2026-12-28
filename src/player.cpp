@@ -81,11 +81,11 @@ void cleanUp(const Ped& p) {
 #ifdef KEROSENE_PS5
 // The buffs a meal gives (health, stamina, Focus), with Heal & Restore Vitals: the three switches the game's own script
 // throws for them, each (ped, on, quiet), beside filling the bar and its screen effect (Shared, 1AF731 / 489C8 / 5483DC on
-// leonidapedia.wiki). The game's script keeps the time of its own; these are timed here, by the game's clock (14 hours
-// of it, as asked for on 28 Dec; 10 real minutes until beta 7), and off again after. Sleeping passes the time as it would.
+// leonidapedia.wiki). The game's script keeps the time of its own; these are timed here, by the game's clock (24 hours
+// of it, as asked for on 28 Dec; 14 in beta 8, 10 real minutes before), and off again after. Sleeping passes the time as it would.
 constexpr uint64_t kBuffs[] = {0xB47AFE1F79A7F3ABull, 0x5C7300FDB87C96D6ull, 0x21568C7116B0B85Bull};
 constexpr uint64_t kClockEpoch = 0xED1BC94D87027417ull;  // VI_GET_CLOCK_EPOCH_SECONDS
-constexpr double kBuffTime = 14 * 3600.0, kRealPerGame = 1.0 / 30.0;  // game seconds; a game hour is 2 minutes
+constexpr double kBuffTime = 24 * 3600.0, kRealPerGame = 1.0 / 30.0;  // game seconds; a game hour is 2 minutes
 Ped g_buffed;
 double g_buffsLeft = 0, g_buffsAt = 0;  // game seconds left; when that was last counted down
 int64_t g_buffsClock = 0;
@@ -1404,7 +1404,7 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
             const bool fed = buffsOn(game::me());  // first: a buff may raise what full is
             heal();
             refillFocus();
-            util::notify(fed ? "Healed, with the food buffs for 14 game hours" : "Healed");
+            util::notify(fed ? "Healed, with the food buffs for 24 game hours" : "Healed");
 #else
             heal(); util::notify("Healed");
 #endif

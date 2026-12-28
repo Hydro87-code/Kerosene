@@ -215,7 +215,7 @@ const Pair kTexts[] = {
     {"Freecam field of view (Z / X while flying).",
      "Freecam field of view (D-pad left / right while flying)."},
     {"Full health and all six vitals (armour too, while you wear a vest), and washes off blood and dries you.",
-     "Full health and all six vitals (armour too, while you wear a vest), and the buffs a meal gives for health, stamina and Focus, for 14 hours of game time. Washes off blood and dries you."},
+     "Full health and all six vitals (armour too, while you wear a vest), and the buffs a meal gives for health, stamina and Focus, for 24 hours of game time. Washes off blood and dries you."},
     {"Ghost Observer Hotkey",
      "Ghost Observer Shortcut"},
     {"Go to any row and press Enter to add it (Right on a page's row adds the page). Quicker: = on any row, Shift+= for the page you're on.",

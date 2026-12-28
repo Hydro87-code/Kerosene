@@ -99,7 +99,7 @@ static void padCheck(ps5sim::Harness& h) {
     auto noted = [&](const char* what) { return std::any_of(h.notes->begin(), h.notes->end(), [&](const std::string& s) { return s.find(what) != std::string::npos; }); };
 
     printf("== labels\n");
-    CHK(noted("v0.15.0 BETA 8, PS5 ONLY: R1 + Left opens the menu"), "the start notification: version, beta, PS5 only, the buttons");
+    CHK(noted("v0.15.0 BETA 9, PS5 ONLY: R1 + Left opens the menu"), "the start notification: version, beta, PS5 only, the buttons");
     CHK(std::string(KEROSENE_VERSION_STRING).find("ps5-beta") != std::string::npos, "version text %s", KEROSENE_VERSION_STRING);
 
     printf("== the menu\n");
@@ -599,14 +599,14 @@ static bool buffCheck(ps5sim::Harness& h) {
     CHK(calls(1) == "0 0 0 ", "nothing before (%s)", calls(1).c_str());
     h.pad(0x1000); h.frames(2); h.pad(0); h.frames(10);
     CHK(calls(1) == "1 1 1 ", "health, stamina and Focus on (%s)", calls(1).c_str());
-    CHK(std::any_of(h.notes->begin(), h.notes->end(), [](const std::string& s) { return s.find("food buffs for 14 game hours") != std::string::npos; }), "and it says so");
+    CHK(std::any_of(h.notes->begin(), h.notes->end(), [](const std::string& s) { return s.find("food buffs for 24 game hours") != std::string::npos; }), "and it says so");
     ui::close(); h.frames(120);
-    h.clock(13 * 3600); h.frames(120);
-    CHK(calls(0) == "0 0 0 ", "still on after 13 game hours (%s)", calls(0).c_str());
+    h.clock(23 * 3600); h.frames(120);
+    CHK(calls(0) == "0 0 0 ", "still on after 23 game hours (%s)", calls(0).c_str());
     h.clock(-6 * 3600); h.frames(120);
     CHK(calls(0) == "0 0 0 ", "the clock put back: still on (%s)", calls(0).c_str());
     h.clock(2 * 3600); h.frames(120);
-    CHK(calls(0) == "1 1 1 ", "off after 14 (%s)", calls(0).c_str());
+    CHK(calls(0) == "1 1 1 ", "off after 24 (%s)", calls(0).c_str());
 #undef CHK
     return true;
 }
