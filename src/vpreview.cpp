@@ -204,6 +204,13 @@ std::wstring findStore(std::string* tried) {
     };
     if (std::wstring p = tryDirs(dirs, "settings.ini game_folder="); !p.empty()) return p;
 #if defined(_WIN32) && defined(_MSC_VER)
+#ifdef KEROSENE_PS5
+    {  // VIModLoader keeps the game's file under the folder mods run in
+        wchar_t here[1024] = {};
+        if (GetCurrentDirectoryW(1023, here))
+            if (std::wstring p = tryDirs({here}, "the loader's folder"); !p.empty()) return p;
+    }
+#endif
     // the running game first: the files it has open, then the ones mapped into memory (right under every layer)
     int open = 0, mapped = 0;
     dirs.clear();
@@ -259,7 +266,7 @@ void openStoreIfDue() {
             const std::wstring root = gameDirFromStore(path);
             if (!root.empty()) g_gameDir = root;
         }
-        g_storeWhy = path.empty() ? "The game's picture file wasn't found (ViceHook.log says where Kerosene looked)" : ok ? "" : why;
+        g_storeWhy = path.empty() ? (ps5::kOn ? "The game's pictures need a newer VIModLoader" : "The game's picture file wasn't found (ViceHook.log says where Kerosene looked)") : ok ? "" : why;
         if (!ok)  // asked again on the next pictures wanted after kLookAgain (the game may not have its files open yet)
             for (auto& [model, e] : g_entries)
                 if (e.state == State::None) e = Entry{};
@@ -373,8 +380,10 @@ bool start() {
 }
 
 #ifdef KEROSENE_PS5
-// PS5: the pictures are files, Kerosene/pictures/<kind>/<the picture's key>.png, made on a PC from that player's own copy of
-// the game (tools/ps5_pictures.cpp). The loader reads each when it's first shown, on its own; none there: no card.
+// PS5: the pictures come from the console's own copy of the game, as on a PC: VIModLoader shows its ttdb_ui.ttpf to mods in the
+// PC's layout. Only where it can't be read, files stand in: Kerosene/pictures/<kind>/<the picture's key>.png, made on a PC
+// from that player's own copy of the game (tools/ps5_pictures.cpp).
+bool filesInstead() { return !g_storeOpen && g_lookedAt.load() > 0; }  // looked for, and not there
 int pictureFile(const char* kind, uint64_t key, float* aspect) {
     static std::map<uint64_t, std::pair<int, float>> known;
     const auto [it, fresh] = known.try_emplace(key, -1, 2.f);
@@ -401,9 +410,9 @@ bool fillVehicle(const models::Model* m, ui::Card* c) {
     c->tags.push_back(m->name);
     c->aspect = 2.f;
 #ifdef KEROSENE_PS5
-    c->tex = pictureFile("vehicles", ttpf::name64(textureName(m->name)), nullptr);
-    return c->tex >= 0;
-#else
+    if (filesInstead()) c->tex = pictureFile("vehicles", ttpf::name64(textureName(m->name)), nullptr);
+    if (c->tex >= 0) return true;
+#endif
     if (!start()) {
         c->note = i18n::tr(g_storeWhy);
         return true;
@@ -439,7 +448,6 @@ bool fillVehicle(const models::Model* m, ui::Card* c) {
         return true;
     }
     return true;
-#endif
 }
 
 // The card for a vehicle row (ui::cardFor "vehicle": "<model key>|<setup>").
@@ -458,11 +466,15 @@ bool fill(const std::string& id, ui::Card* c) {
 bool fillTexture(uint64_t key, ui::Card* c, bool icon) {
     if (!key || !ui::settings.pictures) return false;
 #ifdef KEROSENE_PS5
-    float aspect = 1.f;
-    c->tex = pictureFile(icon ? "icons" : "animals", key, &aspect);
-    if (icon) c->iconAspect = aspect;
-    return c->tex >= 0;
-#else
+    if (filesInstead()) {
+        float aspect = 1.f;
+        c->tex = pictureFile(icon ? "icons" : "animals", key, &aspect);
+        if (c->tex >= 0) {
+            if (icon) c->iconAspect = aspect;
+            return true;
+        }
+    }
+#endif
     if (!start()) return false;
     const std::string entry = util::fmt("#%016llX", (unsigned long long)key);
     std::lock_guard<std::mutex> lk(g_lock);
@@ -494,7 +506,6 @@ bool fillTexture(uint64_t key, ui::Card* c, bool icon) {
         return true;
     }
     return false;
-#endif
 }
 // A row's id (fixed-width hex: "%016llX" for models, "%08X" for items) in one of the tables; malformed ids (an old
 // favorite) fail closed.

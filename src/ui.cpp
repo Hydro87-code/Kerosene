@@ -6096,6 +6096,8 @@ void drawCardFace(const Card& c, float cx, float top, float cw, float ch, float 
         drawImage(c.tex, cx + (cw - iw) * .5f, top + (room - ih) * .5f, iw, ih, g_alpha);
     } else if (c.tex >= 0) {
         drawImage(c.tex, cx, top, cw, ch, g_alpha);
+    } else if (!c.loading && !c.note.empty()) {
+        text(fit(c.note, cw - padX * 2.f, th::TextSmall), cx + cw * .5f, top + (ch - band) * .5f, th::TextSmall, th::TextDim, 1);
     }
     rect(cx, top + ch - band, cw, band, 0x06040CC8);
     rect(cx, top + ch - PY(2), cw, PY(2), acc);

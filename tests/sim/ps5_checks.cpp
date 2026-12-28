@@ -2,7 +2,9 @@
 // keyboard, a mouse or a PC; KEROSENE_SIM_PS5=check works the menu with the pad alone.
 #include "kerosene.h"
 #include "ps5_harness.h"
+#include <chrono>
 #include <fstream>
+#include <thread>
 namespace pads { bool drivingMask(unsigned int hide); }
 
 #ifdef KEROSENE_PS5
@@ -97,7 +99,7 @@ static void padCheck(ps5sim::Harness& h) {
     auto noted = [&](const char* what) { return std::any_of(h.notes->begin(), h.notes->end(), [&](const std::string& s) { return s.find(what) != std::string::npos; }); };
 
     printf("== labels\n");
-    CHK(noted("v0.15.0 BETA 4, PS5 ONLY: R1 + Left opens the menu"), "the start notification: version, beta, PS5 only, the buttons");
+    CHK(noted("v0.15.0 BETA 5, PS5 ONLY: R1 + Left opens the menu"), "the start notification: version, beta, PS5 only, the buttons");
     CHK(std::string(KEROSENE_VERSION_STRING).find("ps5-beta") != std::string::npos, "version text %s", KEROSENE_VERSION_STRING);
 
     printf("== the menu\n");
@@ -375,7 +377,9 @@ static bool everyPage(ps5sim::Harness& h) {
     return true;
 }
 
-static bool havePictures() { return GetFileAttributesW((util::dataDir() + L"pictures").c_str()) != INVALID_FILE_ATTRIBUTES; }
+// The game's own picture file (KEROSENE_SIM_TTPF, ps5_store.cpp makes one), or without it a pictures folder.
+static bool gamePictures() { const char* s = getenv("KEROSENE_SIM_TTPF"); return s && *s && util::fileExists(util::toWide(s)); }
+static bool havePictures() { return gamePictures() || GetFileAttributesW((util::dataDir() + L"pictures").c_str()) != INVALID_FILE_ATTRIBUTES; }
 
 namespace ui { int testPageByTitle(const char* title); }
 // Rebuild Vehicle: a variant built whole is swapped in for the car you're in; where the game makes none, the car you have
@@ -590,11 +594,15 @@ static bool followCheck(ps5sim::Harness& h) {
     CHK(small > 4.f && small < 12.f, "a car's stands near you (%.1f m)", small);
     // the picture beside the menu, if there are pictures here
     if (havePictures()) {
-        h.shot("card");
-        std::ifstream in(h.root + "/card.txt");
+        const char* from = gamePictures() ? "mem:512x256" : "pictures";
         bool shown = false;
-        for (std::string s; std::getline(in, s);) shown = shown || (s[0] == 'I' && s.find("pictures") != std::string::npos);
-        CHK(shown, "its picture beside the menu");
+        for (int i = 0; i < 100 && !shown; ++i) {  // (read on a thread of its own)
+            h.frames(1), std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            h.shot("card");
+            std::ifstream in(h.root + "/card.txt");
+            for (std::string s; std::getline(in, s);) shown = shown || (s[0] == 'I' && s.find(from) != std::string::npos);
+        }
+        CHK(shown, "its picture beside the menu, from the %s", gamePictures() ? "game's own file" : "pictures folder");
     }
     const uint64_t first = g.empty() ? 0 : g[0];
     int frames = 0;
@@ -623,8 +631,9 @@ static bool followCheck(ps5sim::Harness& h) {
     ui::close(); h.frames(120);
     CHK(ghosts().empty() && h.others().size() == was.size(), "gone with the menu");
     if (havePictures()) {
-        const std::string card = h.phoneCard(0xc5dfeb180225a12aull);
-        CHK(card.find("vehicles") != std::string::npos, "the ScooterBros card has the vehicle's picture (%s)", card.c_str());
+        std::string card;
+        for (int i = 0; i < 100 && card.empty(); ++i) card = h.phoneCard(0xc5dfeb180225a12aull), h.frames(1), std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        CHK(card.find(gamePictures() ? "mem:512x256" : "vehicles") != std::string::npos, "the ScooterBros card has the vehicle's picture (%s)", card.c_str());
         ui::settings.scooterPreview = false;
         CHK(h.phoneCard(0xc5dfeb180225a12aull).empty(), "and none with its switch off");
         ui::settings.scooterPreview = true;

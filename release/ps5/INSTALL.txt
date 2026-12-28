@@ -1,14 +1,16 @@
-Kerosene for PS5 - v0.15.0 BETA 4 (0.15.0-ps5-beta.4)
+Kerosene for PS5 - v0.15.0 BETA 5 (0.15.0-ps5-beta.5)
 PS5 ONLY: for VIModLoader. It is not the PC version; don't put it in a PC mods folder.
 
 INSTALL
   1. Set up VIModLoader (github.com/flashierpeak/VIModLoader).
   2. Close GTA VI. Copy Kerosene.asi and the Kerosene folder to  /data/GTAVI-MODS/  on the console.
-     Updating from beta 3: Kerosene.asi is enough. From beta 1 or 2: copy both again and let them replace the old files. Your own
-     settings.ini, vehicles_saved.ini and outfits aren't in this download, so they stay as they are.
-     Pictures (optional): copy the "pictures" folder from your own pictures zip into the Kerosene folder, so it's
-     /data/GTAVI-MODS/Kerosene/pictures. Without it everything works, the picture cards just stay hidden.
-  3. Start the game. "Kerosene v0.15.0 BETA 4, PS5 ONLY" shows when it's ready.
+     Updating from beta 3 or 4: Kerosene.asi is enough. From beta 1 or 2: copy both again and let them replace the old files.
+     Your own settings.ini, vehicles_saved.ini and outfits aren't in this download, so they stay as they are.
+     Use the newest VIModLoader (beta 0.33 or later).
+  3. Start the game. "Kerosene v0.15.0 BETA 5, PS5 ONLY" shows when it's ready.
+
+NEW IN BETA 5 (tried in a simulator, not yet on a console)
+  Pictures             in the menu and the Scooter Bros app without a pictures folder: they come from the game on your console.
 
 NEW IN BETA 4 (tried in a simulator, not yet on a console)
   Remove Tracker       says which tracker the vehicle has, "Fitted (Military)", or "None", instead of a question mark.
@@ -23,7 +25,7 @@ NEW IN BETA 4 (tried in a simulator, not yet on a console)
 NEW IN BETA 3 (tried in a simulator, not yet on a console)
   Previews             Vehicle Spawner, variants and Ped Spawner show what you'd get, quicker, moving along with you.
                        While you drive it's ahead to the right. Big planes are shown further out.
-  Pictures             back in the menu and in the Scooter Bros app (needs the pictures folder).
+  Pictures             back in the menu and in the Scooter Bros app (beta 5 needs no pictures folder for them).
   Descriptions         long ones scroll by themselves.
   Mod Shop             lists the slots and parts of the vehicle you're in.
   Heal & Restore Vitals  also gives the meal buffs (health, stamina, Focus) for 10 minutes.

@@ -5647,6 +5647,8 @@ static int ps5Run(const std::string& what) {
     simVhExports()["endMask"] = reinterpret_cast<FARPROC>(&ps5sim::maskOff);
     simVhExports()["getPadKind"] = reinterpret_cast<FARPROC>(&ps5sim::padKind);
     simVhExports()["getLayerName"] = reinterpret_cast<FARPROC>(&ps5sim::layerName);
+    simVhExports()["createTextureFromPixels"] = reinterpret_cast<FARPROC>(&simCreatePx);
+    simVhExports()["setTexturePixels"] = reinterpret_cast<FARPROC>(&simSetPx);
     ps5sim::Harness h;
     h.root = g_root;
     h.frames = [](int n) { frames(n); };

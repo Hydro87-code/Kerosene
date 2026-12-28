@@ -16,9 +16,9 @@
 #undef KEROSENE_VERSION_STRING
 #undef KEROSENE_VERSION_TAG
 #define KEROSENE_VERSION_TAG "beta"
-#define KEROSENE_VERSION_STRING "0.15.0-ps5-beta.4"
+#define KEROSENE_VERSION_STRING "0.15.0-ps5-beta.5"
 // What people read: the banner, the start notification, Settings > About.
-#define KEROSENE_VERSION_LABEL "v0.15.0 BETA 4"
+#define KEROSENE_VERSION_LABEL "v0.15.0 BETA 5"
 #define KEROSENE_EDITION_LABEL "PS5 ONLY"
 #undef KEROSENE_GAME_BUILD_STR
 #define KEROSENE_GAME_BUILD_STR "1.0.2.1"
