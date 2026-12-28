@@ -137,7 +137,8 @@ void tick(double now) {
                         finish(j, j.removes ? "tracker off, still off 5 s later" : "no tracker");
                         done = true;
                     }
-                } else if (!l.known && j.step == 0 && !j.loud && !kitMayTrack(j.v)) {
+                } else if (!l.known && j.step == 0 && !j.loud && !j.fixed && !kitMayTrack(j.v)) {
+                    // (A version may be on a preset only the running game lists, which the table above doesn't know.)
                     // The slot can't be read, and no preset of its kit has a tracker: nothing to take off.
                     finish(j, "no preset of its kit has a tracker");
                     done = true;

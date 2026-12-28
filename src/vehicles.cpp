@@ -510,7 +510,7 @@ std::vector<Spot> roadSlots(const Vector3& from, float heading, const Footprint&
 // before ahead of you, for when you're moving). On the Road: the road slots first. Its height: the ground there plus
 // the model's own base height, when that ground is on your level. False when nothing nearby is clear: a crowded spot
 // makes nothing rather than an overlap.
-bool findSpot(const Footprint& fp, bool sideFirst, Spot* out, bool besideYou = false) {  // besideYou: whatever Placement says
+bool findSpot(const Footprint& fp, bool sideFirst, Spot* out) {
     Ped me = game::me();
     if (!game::exists(me)) return false;
     const Vehicle mine = game::vehicle();
@@ -525,7 +525,7 @@ bool findSpot(const Footprint& fp, bool sideFirst, Spot* out, bool besideYou = f
     float baseZ = rp.z - rf.bottom;
     { float gz; if (game::groundZ(rp, &gz) && gz <= rp.z + 0.5f && gz > rp.z - rf.bottom - 3.f) baseZ = gz; }
 
-    if (g_place == 1 && !besideYou && ui::settings.experimental) {
+    if (g_place == 1 && ui::settings.experimental) {
         for (const Spot& s : roadSlots(rp, rh, fp)) {
             if (clear(Box{s.pos.x, s.pos.y, s.ground + fp.bottom, s.heading, fp.halfLen, fp.halfWid}, obs)) {
                 *out = s;
@@ -1046,7 +1046,7 @@ void cycleVersion(int dir) {
     if (vpresets::bodyless(p)) jobs::post("Applying a preset", [v, p] { vpresets::applyKeepingBody(v, p); });  // waits frames
     else vpresets::apply(v, p);
     rememberPreset(v, p);
-    if (vtrackers::enabled() && vtrackers::presetHasTracker(list[size_t(idx)])) vtrackers::watch(v, true, name);  // keep the look, lose the tracker
+    if (vtrackers::enabled()) vtrackers::watch(v, true, name);  // keep the look, lose the tracker
     g_versionText = util::fmt("%d of %d", idx + 1, n);
     util::log("presets: %s preset 0x%08X (%d of %d)", name.c_str(), list[size_t(idx)], idx + 1, n);
     util::notify(i18n::tr("%s: preset %s").c_str(), name.c_str(), g_versionText.c_str());
@@ -1170,7 +1170,7 @@ void applyVariantPreset(const Vehicle& v, const vvariants::Entry& entry, int idx
                 cleanupReplacedVehicle(v);
                 rememberPreset(fresh, p);
                 vshop::forgetCar();
-                if (vtrackers::enabled() && vtrackers::presetHasTracker(p)) vtrackers::watch(fresh, true, entry.label);
+                if (vtrackers::enabled()) vtrackers::watch(fresh, true, entry.label);
                 g_versionText = util::fmt("%d of %d", idx + 1, total);
                 util::log("variants: rebuilt %s whole (preset 0x%08X, kit 0x%08X, %d of %d)",
                           entry.label.c_str(), p, vpresets::kitOf(fresh), idx + 1, total);
@@ -1186,7 +1186,7 @@ void applyVariantPreset(const Vehicle& v, const vvariants::Entry& entry, int idx
                 vpresets::applyKeepingBody(v, p);
                 rememberPreset(v, p);
                 vshop::forgetCar();
-                if (vtrackers::enabled() && vtrackers::presetHasTracker(p)) vtrackers::watch(v, true, entry.label);
+                if (vtrackers::enabled()) vtrackers::watch(v, true, entry.label);
                 g_versionText = util::fmt("%d of %d", idx + 1, total);
                 util::log("variants: fallback applied %s live (preset 0x%08X, %d of %d)",
                           entry.label.c_str(), p, idx + 1, total);
@@ -1208,7 +1208,7 @@ void applyVariantPreset(const Vehicle& v, const vvariants::Entry& entry, int idx
         vshop::forgetCar();
     }
     rememberPreset(v, p);
-    if (vtrackers::enabled() && vtrackers::presetHasTracker(p)) vtrackers::watch(v, true, entry.label);
+    if (vtrackers::enabled()) vtrackers::watch(v, true, entry.label);
     g_versionText = util::fmt("%d of %d", idx + 1, total);
     util::log("variants: applied %s (preset 0x%08X, kit 0x%08X, %d of %d)",
               entry.label.c_str(), p, entry.kit, idx + 1, total);
@@ -1297,7 +1297,7 @@ void applyLook(const Vehicle& v, const vvariants::Entry& e) {
 int g_variantsMenu = -1;
 int g_variantLiveriesMenu = -1;
 
-// Preview (0.15.0): the highlighted vehicle, see-through and turning slowly in a clear spot ahead of you. In Variants &
+// Preview (0.15.0): the highlighted vehicle, see-through and turning slowly straight ahead of you. In Variants &
 // Presets (and the Look rows) it's the version, built whole from its preset; in the Spawner's lists (Versions, Favorites
 // and Search All too) what the row would spawn. Nothing touches it, and it goes with the row, the page or the menu.
 bool g_ghostVariants = true, g_ghostSpawner = true;
@@ -1393,19 +1393,24 @@ void ghostMake(const GhostAsk& a) {  // worker fiber
         util::log("preview: model 0x%016llX, preset 0x%08X: the game didn't make it", (unsigned long long)a.key, a.preset);
         return;
     }
-    // A spot with room for it to turn all the way round, clear of you and every vehicle.
-    Footprint room = footprint(a.key);
-    room.halfLen = room.halfWid = std::hypot(room.halfLen, room.halfWid);
-    Spot spot;
-    if (ghostWanted().row != a.row || !findSpot(room, false, &spot, true)) {
-        g_ghostPick.failed = a.row;  // forgotten again as soon as another row is highlighted
-        return cleanupReplacedVehicle(v);
-    }
-    if (!g_ghost.valid()) g_ghostTurn = spot.heading + 2.4f;  // its front corner towards you; the next ones carry on turning
+    if (ghostWanted().row != a.row) return cleanupReplacedVehicle(v);
+    // Always straight ahead, far enough that it turns without reaching you. Nothing touches it, so what's parked there
+    // doesn't matter (a clear spot, as for a real spawn, put the big ones off to the side).
+    const Footprint fp = footprint(a.key);
+    const Entity ref = game::mover();
+    const Vehicle mine = game::vehicle();
+    const Footprint own = mine.valid() ? footprint(game::modelOf(mine)) : Footprint{0.5f, 0.5f, 1.0f};
+    const Vector3 at = game::coords(ref);
+    const float h = game::heading(ref);
+    const float ahead = own.halfLen + 1.5f + std::hypot(fp.halfLen, fp.halfWid);
+    const float x = at.x - std::sin(h) * ahead, y = at.y + std::cos(h) * ahead, base = at.z - own.bottom;
+    float ground = base;  // the slope ahead is followed; a roof or a drop isn't
+    if (!game::groundZ(game::vec(x, y, 0.f), &ground) || std::fabs(ground - base) > 1.5f + 0.25f * ahead) ground = base;
+    if (!g_ghost.valid()) g_ghostTurn = h + 2.4f;  // its front corner towards you; the next ones carry on turning
     const Vehicle old = g_ghost;
     g_ghost = v;
     g_ghostRow = a.row;
-    game::teleport(v, game::vec(spot.pos.x, spot.pos.y, spot.ground + room.bottom));
+    game::teleport(v, game::vec(x, y, ground + fp.bottom));
     ENTITY::SET_ENTITY_HEADING(v, g_ghostTurn);
     ghostLook(v);
     ENTITY::SET_ENTITY_VISIBLE(v, TRUE);
@@ -1778,7 +1783,7 @@ int buildSpawner() {
     ui::get(id).rebuild = [](ui::Menu& m) {
         m.toggle("Spawn Inside", &g_spawnInside, "Puts you in the driver's seat as soon as it spawns. Off: it "
                  "appears in the nearest clear spot ahead.")
-            .toggle("Preview", &g_ghostSpawner, "Shows the highlighted vehicle in a clear spot ahead of you, see-through and turning "
+            .toggle("Preview", &g_ghostSpawner, "Shows the highlighted vehicle in front of you, see-through and turning "
                     "slowly, before you spawn it. Stand still for it. Works in Versions, Favorites and Search All too.")
             .saveAs("Spawner Preview")
             .integer("Preview Opacity", &g_ghostOpacity, 10, 100, 10, "%d%%",
