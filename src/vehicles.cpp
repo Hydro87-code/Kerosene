@@ -13,6 +13,7 @@
 #include "plane_boost.h"
 #include "handling_tune.h"
 #include "vehvariants.h"
+#include "ghost_pick.h"
 #include "vhx.h"
 
 #include <map>
@@ -438,6 +439,7 @@ void prune() {
 
 // Everything a new vehicle must keep clear of, as it is right now: the vehicles around you (traffic, parked cars,
 // the one you're in, every one this spawner made that still exists) and you.
+Vehicle g_ghost;  // the variant preview: see-through, nothing touches it (below)
 std::vector<Box> obstacles() {
     std::vector<Vehicle> vs = game::nearbyVehicles(60.f, 64);
     Vehicle mine = game::vehicle();
@@ -447,7 +449,7 @@ std::vector<Box> obstacles() {
     for (size_t i = 0; i < vs.size(); ++i) {
         bool dup = false;
         for (size_t j = 0; j < i && !dup; ++j) dup = vs[j] == vs[i];
-        if (dup || !game::exists(vs[i])) continue;
+        if (dup || !game::exists(vs[i]) || vs[i] == g_ghost) continue;
         out.push_back(boxOf(vs[i]));
     }
     Ped me = game::me();
@@ -1288,12 +1290,101 @@ void applyLook(const Vehicle& v, const vvariants::Entry& e) {
 
 int g_variantsMenu = -1;
 int g_variantLiveriesMenu = -1;
+
+// Preview (Variants & Presets, and the Look rows): the highlighted version, built whole from its preset, see-through and
+// turning slowly in front of the vehicle you're in. Nothing touches it, and it goes with the row, the page or the menu.
+bool g_ghostOn = true;
+int g_ghostOpacity = 70;
+uint32_t g_ghostPreset = 0;  // what g_ghost was built from
+float g_ghostTurn = 0.f;
+uint64_t g_rowsModel = 0;  // the model the rows below are for
+ghost_pick::Picker g_ghostPick;
+std::map<int, uint32_t> g_variantRows, g_lookRows;  // row -> the preset it stands for
+
+void ghostLook(const Vehicle& v) {
+    const int pct = std::max(10, std::min(100, g_ghostOpacity));
+    if (pct >= 100) ENTITY::RESET_ENTITY_ALPHA(v);
+    else ENTITY::SET_ENTITY_ALPHA(v, pct * 255 / 100, FALSE);
+}
+
+uint32_t ghostWanted() {
+    if (!g_ghostOn || !ui::isOpen()) return 0;
+    const int page = ui::currentMenu();
+    const auto* rows = page == g_variantsMenu ? &g_variantRows : page == g_variantLiveriesMenu ? &g_lookRows : nullptr;
+    if (!rows) return 0;
+    const auto it = rows->find(ui::selected());
+    if (it == rows->end() || !vpresets::canSpawnFromPreset()) return 0;
+    const Vehicle v = game::vehicle();
+    if (!game::exists(v) || game::modelOf(v) != g_rowsModel) return 0;
+    return ENTITY::GET_ENTITY_SPEED(v) < 3.f ? it->second : 0;
+}
+
+void ghostRemove() {  // worker fiber
+    const Vehicle old = g_ghost;
+    g_ghost = Vehicle{};
+    g_ghostPreset = 0;
+    cleanupReplacedVehicle(old);
+}
+
+void ghostMake(uint32_t preset) {  // worker fiber
+    if (ghostWanted() != preset) return;  // moved on while this waited its turn
+    const Vehicle mine = game::vehicle();
+    const uint64_t key = game::modelOf(mine);
+    const Footprint fp = footprint(key);
+    const Vector3 at = game::coords(mine);
+    const float h = game::heading(mine);
+    // Made overhead, where it can't push anything, and brought down once it's see-through and untouchable.
+    Vehicle v;
+    if (!vpresets::spawnFromPreset(preset, key, game::vec(at.x, at.y, at.z + 18.f), h, mine, &v) || !game::exists(v)) {
+        g_ghostPick.failed = preset;
+        util::log("variants: no preview of preset 0x%08X: the game didn't build it", preset);
+        return;
+    }
+    ENTITY::SET_ENTITY_COLLISION(v, FALSE, FALSE, FALSE);
+    ENTITY::FREEZE_ENTITY_POSITION(v, TRUE);
+    ENTITY::SET_ENTITY_INVINCIBLE(v, TRUE);
+    ghostLook(v);
+    // Room for both to turn: half its length past your front, and a bit.
+    const float ahead = fp.halfLen * 2.f + 2.5f;
+    const float x = at.x - std::sin(h) * ahead, y = at.y + std::cos(h) * ahead, base = at.z - fp.bottom;
+    float gz = base;
+    if (!game::groundZ(game::vec(x, y, 0.f), &gz) || std::fabs(gz - base) > 2.5f) gz = base;
+    if (!g_ghost.valid()) g_ghostTurn = h + 2.4f;  // its front corner towards you; the next ones carry on turning
+    const Vehicle old = g_ghost;
+    g_ghost = v;
+    g_ghostPreset = preset;
+    game::teleport(v, game::vec(x, y, gz + fp.bottom));
+    ENTITY::SET_ENTITY_HEADING(v, g_ghostTurn);
+    if (old.valid()) cleanupReplacedVehicle(old);
+}
+
+void ghostTick(double now) {
+    static double s_last = 0, s_nextLook = 0;
+    const float dt = float(std::max(0.0, std::min(0.1, now - s_last)));
+    s_last = now;
+    const uint32_t want = ghostWanted();
+    if (g_ghost.valid() && !game::exists(g_ghost)) g_ghost = Vehicle{}, g_ghostPreset = 0;
+    if (g_ghost.valid()) {
+        g_ghostTurn = std::fmod(g_ghostTurn + 0.45f * dt, 6.2831853f);
+        ENTITY::SET_ENTITY_HEADING(g_ghost, g_ghostTurn);
+        if (!want) ENTITY::SET_ENTITY_VISIBLE(g_ghost, FALSE);  // gone for you at once, whatever the worker is doing
+        else if (now >= s_nextLook) s_nextLook = now + 0.25, ENTITY::SET_ENTITY_VISIBLE(g_ghost, TRUE), ghostLook(g_ghost);
+    }
+    const auto todo = g_ghostPick.step(now, want, g_ghostPreset, jobs::busy());
+    if (todo == ghost_pick::Do::Nothing) return;
+    const bool make = todo == ghost_pick::Do::Make;
+    jobs::post("Variant preview", [make, want] {
+        if (make) ghostMake(want);
+        else ghostRemove();
+    });
+}
 int g_liveryShow = vvariants::kShowFactory;  // Liveries & Factory Paints > Show
 
 int buildVariantLiveriesMenu() {
     if (g_variantLiveriesMenu >= 0) return g_variantLiveriesMenu;
     g_variantLiveriesMenu = ui::create("Liveries & Factory Paints", "vehicle_variants");
     ui::get(g_variantLiveriesMenu).rebuild = [](ui::Menu& m) {
+        g_lookRows.clear();
         // First, in a vehicle or not: Remember Options puts it back when the session starts.
         m.list("Show", &g_liveryShow, {"Factory", "Mod Shop", "All"},
                "Factory: what this model's own versions spawn with in the game files. Mod Shop: what only a shop puts on it. "
@@ -1355,6 +1446,8 @@ int buildVariantLiveriesMenu() {
                              if (cur.valid()) applyLook(cur, e);
                          })
                     .val([] { return i18n::tr("Factory"); });
+                g_lookRows[int(m.items.size()) - 1] = e.preset;
+                g_rowsModel = game::modelOf(v);
                 ++looks;
             }
         }
@@ -1414,8 +1507,16 @@ int buildVariantsMenu() {
     if (g_variantsMenu >= 0) return g_variantsMenu;
     const int liveriesPage = buildVariantLiveriesMenu();
     g_variantsMenu = ui::create("Variants & Presets", "vehicle_variants");
-    ui::get(g_variantsMenu).remember = false;
     ui::get(g_variantsMenu).rebuild = [liveriesPage](ui::Menu& m) {
+        g_variantRows.clear();
+        m.toggle("Preview", &g_ghostOn,
+                 "Shows the highlighted variant in front of your vehicle, see-through and turning slowly, before you pick it. "
+                 "Stand still for it. Works on the Look rows of Liveries & Factory Paints too.")
+            .saveAs("Variant Preview")
+            .offIf(vpresets::canSpawnFromPreset() ? "" : "The game version you're on can't build variants for a preview.")
+            .integer("Preview Opacity", &g_ghostOpacity, 10, 100, 10, "%d%%",
+                     "How solid the preview looks: 10% is barely there, 100% is a normal vehicle.")
+            .saveAs("Variant Preview Opacity");
         const Vehicle v = game::vehicle();
         if (!game::exists(v)) {
             m.title = i18n::tr("Variants & Presets");
@@ -1423,13 +1524,15 @@ int buildVariantsMenu() {
                    "Sit in any vehicle (Rhino Tank, APC, police car, civilian car...) to switch its factory variant, mod kit, or department livery.");
             return;
         }
+        g_rowsModel = game::modelOf(v);
         std::string title;
         const vvariants::Catalog cat = variantsFor(v, &title);
         m.title = util::fmt(i18n::tr("%s — Variants").c_str(), title.c_str());
 
         m.toggle("Rebuild Vehicle (Working Turrets)", &g_variantRebuild,
                  "Builds the selected variant fresh in-place from the preset so APC turrets and secondary-kit bodies/lights work properly. Off: applies cosmetically onto the current car.")
-            .saveAs("Variant Rebuild Vehicle");
+            .saveAs("Variant Rebuild Vehicle")
+            .noSave();
 
         m.link("Liveries & Factory Paints...", liveriesPage,
                "Switch individual liveries, wraps, and factory paints across all kits for this vehicle.");
@@ -1472,6 +1575,7 @@ int buildVariantsMenu() {
                 if (sameKit) return i18n::tr("Current Kit");
                 return e.kit ? util::fmt("Kit %08X", e.kit) : std::string();
             });
+            if (!isActive) g_variantRows[int(m.items.size()) - 1] = e.preset;
         }
 
         m.info("Current Mod Kit",
@@ -1906,6 +2010,7 @@ void tick(double now) {
     vautodrive::tick(now);
     vcustom::tick(now);
     vshop::tick(now);
+    ghostTick(now);
     // A vehicle that sinks through the ground in its first second is put back where it was made, once.
     for (size_t i = 0; i < g_watch.size();) {
         Watch& w = g_watch[i];
