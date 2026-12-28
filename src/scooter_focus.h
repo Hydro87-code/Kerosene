@@ -19,17 +19,8 @@ struct Identity {
     uint32_t serial = 0, variant = 0, saveKey = 0;
     bool valid() const { return model && serial && serial != UINT32_MAX && saveKey && saveKey != UINT32_MAX; }
 };
-// What the app shows: which of its screens, the highlighted row (on the service screen: the highlighted action) and its car.
-struct View {
-    enum class Page { None, List, Service } page = Page::None;
-    uint32_t area = 0, row = 0, count = 0;
-    uint32_t id = 0;  // the screen's own id, also of a screen that's neither
-    Identity car;
-    bool open() const { return page != Page::None; }
-};
 class Focus {
     Identity current{};
-    View seen{};
     static constexpr uint32_t appId = 0xbb08193c, phoneId = 0xc44a10d7, listId = 0xb05c3242, serviceId = 0x3d4d7e7b;
     struct Header {
         uint64_t type;
@@ -76,11 +67,6 @@ class Focus {
             !phone.active(phoneId) || !arena.contains(a.screen, sizeof(screen)) ||
             !read(a.screen, &screen, sizeof(screen)) || !screen.header.active(appId))
             return false;
-        seen.page = screen.page == listId ? View::Page::List : screen.page == serviceId ? View::Page::Service : View::Page::None;
-        seen.id = screen.page, seen.area = a.area, seen.row = a.row;
-        if (seen.page == View::Page::List && a.area <= 2 && arena.contains(a.list, 0x14) &&
-            (!read(a.list + 0x10, &seen.count, sizeof(seen.count)) || seen.count > 1024))
-            seen.count = 0;
         if ((screen.page != listId && screen.page != serviceId) || !a.record || a.record == UINT32_MAX || !a.model ||
             a.model == UINT64_MAX)
             return true;
@@ -97,14 +83,8 @@ class Focus {
 
   public:
     Identity identity() const { return current; }
-    View view() const {
-        View v = seen;
-        v.car = current;
-        return v;
-    }
     void reset() {
         current = {};
-        seen = {};
         arena = {};
         owner = offset = 0;
         next = 0;
@@ -113,7 +93,6 @@ class Focus {
     bool bound() const { return owner != 0; }
     template <class Read> uint64_t poll(Arena live, Read read, double now, bool phoneUp) {
         current = {};
-        seen = {};
         if (!live.valid()) {
             reset();
             return 0;

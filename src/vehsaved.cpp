@@ -319,32 +319,6 @@ std::string usedText() {
     return n ? util::fmt("%d / %d", n, slots()) : std::string();
 }
 
-bool saveSnapshot(const std::string& name, const std::string& model, uint64_t key, uint32_t kit,
-                  const std::vector<std::pair<uint32_t, uint32_t>>& slotList, const std::vector<uint32_t>& partList,
-                  int* outSlot) {
-    if (!key) return false;
-    int slot = 0;
-    for (int i = 1, most = slots(); i <= most && slot <= 0; ++i)
-        if (read(i).empty()) slot = i;
-    if (slot <= 0) {
-        util::notify("All %d slots are full: replace one, delete one, or Add More Slots", slots());
-        return false;
-    }
-    Saved s;
-    s.name = name;
-    s.model = model;
-    s.key = key;
-    s.kit = kit;
-    s.slots = slotList;
-    s.parts = partList;
-    if (!write(slot, s)) {
-        util::notify("Couldn't write vehicles_saved.ini");
-        return false;
-    }
-    if (outSlot) *outSlot = slot;
-    return true;
-}
-
 int buildMenu() {
     if (g_page >= 0) return g_page;
     g_page = ui::create("Saved Vehicles", "vehicle_saved");

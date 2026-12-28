@@ -39,50 +39,6 @@ void teleportTo(Vector3 p, float heading, bool haveHeading, const std::string& l
     teleport::go(r);
 }
 
-// Safehouse beds: where you said each lead's bed is (safehouse_beds.txt: name|x|y|z|heading). The game's files don't say it in
-// a way Kerosene can read, and the story moves the safehouse, so you mark it yourself, standing there.
-struct Bed { bool set = false; Vector3 pos{}; float heading = 0.f; };
-Bed g_beds[2];
-double g_bedArmed[2] = {};
-constexpr const char* kLeads[2] = {"Jason", "Lucia"};
-std::wstring bedPath() { return util::dataDir() + L"safehouse_beds.txt"; }
-int leadNow() {  // 0 Jason, 1 Lucia, -1 while you're somebody else
-    switch (uint32_t(PLAYER::VI_GET_PLAYER_CHARACTER_HASH(0))) {
-        case 0x072B3FF4u: case 0x257E5BACu: return 0;
-        case 0xD058819Fu: case 0x2FE5AF54u: return 1;
-        default: return -1;
-    }
-}
-bool bedReady(int* who) {
-    *who = leadNow();
-    if (*who < 0) return util::notify("Play as Jason or Lucia first"), false;
-    if (game::exists(game::vehicle())) return util::notify("Get out of the vehicle first"), false;
-    return true;
-}
-void goToBed() {
-    int who;
-    if (!bedReady(&who)) return;
-    if (!g_beds[who].set)
-        return util::notify(i18n::tr("%s's bed isn't set yet: stand beside it and choose Set Safehouse Bed Here").c_str(), kLeads[who]);
-    teleportTo(g_beds[who].pos, g_beds[who].heading, true, util::fmt(i18n::tr("%s's bed").c_str(), kLeads[who]));
-}
-void setBed() {
-    int who;
-    if (!bedReady(&who)) return;
-    if (teleport::busy()) return util::notify("Still teleporting");
-    if (g_beds[who].set && util::now() >= g_bedArmed[who]) {
-        g_bedArmed[who] = util::now() + 3.0;
-        return util::notify(i18n::tr("%s already has a bed: press again to replace it").c_str(), kLeads[who]);
-    }
-    g_bedArmed[who] = 0;
-    g_beds[who] = {true, game::coords(game::me()), game::heading(game::me())};
-    std::string out = "# Kerosene safehouse beds: name|x|y|z|heading (radians)\n";
-    for (int i = 0; i < 2; ++i)
-        if (const Bed& b = g_beds[i]; b.set) out += util::fmt("%s|%.3f|%.3f|%.3f|%.4f\n", kLeads[i], b.pos.x, b.pos.y, b.pos.z, b.heading);
-    if (!util::writeFile(bedPath(), out)) return util::notify("Couldn't save safehouse_beds.txt");
-    util::notify(i18n::tr("%s's safehouse bed set here").c_str(), kLeads[who]);
-}
-
 // Back to the last spot you teleported from. It's a place you were standing, so it's put back exactly,
 // held there until the ground around it has streamed in (no fall through unloaded collision).
 void undoTeleport() {
@@ -172,16 +128,7 @@ void load() {
         if (p.size() > 4 && !util::trim(p[4]).empty() && !readNumber(p[4], heading)) continue;
         g_marks.push_back({util::trim(p[0]), game::vec(x, y, z), heading});
     }
-    for (const std::string& raw : util::readLines(bedPath())) {
-        const std::vector<std::string> p = util::split(util::trim(raw), '|');
-        Bed b;
-        b.set = true;
-        float x, y, z;
-        if (p.size() < 5 || !readNumber(p[1], x) || !readNumber(p[2], y) || !readNumber(p[3], z) || !readNumber(p[4], b.heading)) continue;
-        b.pos = game::vec(x, y, z);
-        for (int i = 0; i < 2; ++i) if (util::trim(p[0]) == kLeads[i]) g_beds[i] = b;
-    }
-    util::log("bookmarks: %zu loaded, beds: Jason %d, Lucia %d", g_marks.size(), g_beds[0].set, g_beds[1].set);
+    util::log("bookmarks: %zu loaded", g_marks.size());
 }
 
 // 0.11.0: Teleport, one page for every way to move yourself (was Teleport & Bookmarks plus Locations on the main menu):
@@ -201,15 +148,6 @@ int buildMenu() {
             const float d = game::dist(game::coords(game::mover()), g_undo.back().pos);
             return d < 1000.f ? util::fmt("%.0f m back", d) : util::fmt("%.1f km back", d / 1000.f);
         })
-        .action("Teleport to Safehouse Bed", "Puts the character you play beside their bed, once you've set where it is. On foot only.",
-                [] { goToBed(); })
-        .val([] {
-            const int who = leadNow();
-            return who < 0 ? std::string() : g_beds[who].set ? std::string(kLeads[who]) : i18n::tr("not set");
-        })
-        .action("Set Safehouse Bed Here", "Stand beside the bed and choose this. Jason and Lucia each have their own; set it again when "
-                "the safehouse changes.",
-                [] { setBed(); })
         .link("Locations", locations::menuId(), "1,400+ named places in Leonida: search, nearest, by region or category, interiors.")
         .link("Saved Locations", g_listMenu, "Your own saved spots, by name: save where you stand or where the "
               "freecam is, then go back to them.")

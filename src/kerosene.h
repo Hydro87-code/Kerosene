@@ -347,20 +347,7 @@ std::vector<std::pair<uint32_t, std::string>> findParts(const std::string& text,
 namespace vsaved {
 int buildMenu();
 std::string usedText();  // "3 / 10"
-bool saveSnapshot(const std::string& name, const std::string& model, uint64_t key, uint32_t kit,
-                  const std::vector<std::pair<uint32_t, uint32_t>>& slots, const std::vector<uint32_t>& parts,
-                  int* outSlot);
 }  // namespace vsaved
-// Owned Vehicles (Scooter Bros) (vehowned.cpp): your owned cars, ordered through the game's Scooter Bros app.
-namespace scooter { struct OwnedRecord; struct View; }
-namespace vowned {
-int buildMenu();
-std::string countText();  // "4" when owned vehicles are found
-void notePhoneCar(uint32_t saveKey, uint64_t modelKey, uint32_t serial = 0);
-bool ordering();          // an order is being made in the app: vpreview reads the app then, whatever its own switch says
-void setSimRecords(const std::vector<scooter::OwnedRecord>& records);
-void clearSimRecords();
-}  // namespace vowned
 // Vehicle presets (vehpresets.cpp, 0.9.2): a police / taxi / news car is the plain model with one of the game's
 // police (taxi, news) presets applied, which puts it on that kit with its parts and livery.
 namespace vpresets {
@@ -888,7 +875,6 @@ namespace vpreview {
 void init();        // registers the picture cards: vehicles, and (0.14.2, #151) animals, weapons, items, props
 bool* enabled();    // Vehicle Spawner > Vehicle Pictures
 void shutdown();    // DllMain detach: its thread stops (no natives)
-const scooter::View& phoneView();  // what the ScooterBros app shows, as drawPhone last read it
 void drawPhone(double now);  // 0.14.2 (#257): the ScooterBros card, every frame on the UI fiber (game build 1.0.2.1)
 std::wstring gameFolder();   // (0.15.0, #381) the game's root folder (with closing backslash), or "" when not found yet; never waits
 bool lookForPictures();      // (0.15.0) the game's picture file is open (ttpf.h); else it's looked for on its own thread; never waits

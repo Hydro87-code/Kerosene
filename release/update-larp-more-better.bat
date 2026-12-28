@@ -7,7 +7,7 @@ if "%SRC:~-1%"=="\" set "SRC=%SRC:~0,-1%"
 
 echo ========================================================================
 echo   Kerosene Fork One-Click Updater for larp-more-better
-echo   Adds: Owned Vehicles (Scooter Bros) + Variants ^& Presets
+echo   Adds: Variants ^& Presets
 echo ========================================================================
 echo.
 
@@ -149,7 +149,6 @@ echo   UPDATE COMPLETE!
 echo ========================================================================
 echo.
 echo Start GTA VI through larp-more-better and press F4 ^(or RB + D-pad Left^):
-echo   - Vehicle ^> Owned Vehicles ^(Scooter Bros^)
 echo   - Vehicle ^> Variants ^& Presets  ^(also in Vehicle Modifications^)
 echo.
 pause

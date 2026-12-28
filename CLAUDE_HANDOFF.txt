@@ -224,8 +224,7 @@ E. CI Workflow & Release Gating
      publish_release=true (or update GitHub Release v0.15.0-scooter-bros) ONLY when asked.
 ================================================================================
 
-UPDATE 2026-12-27: Owned Vehicles now goes through the game's own app
-  At the user's request, selecting an owned car no longer spawns it. src/scooter_order.h opens the phone, the
-  Scooter Bros app and the car's request screen; the player confirms the request (the final press is not automated
-  yet). Kerosene's own spawn, ownership bind, old-car removal and the "Spawn Inside" toggle are gone, so the notes
-  above about them no longer apply. Log lines: "owned vehicles: app: ...". Not yet checked in game.
+UPDATE 2026-12-28: Owned Vehicles (Scooter Bros) was removed
+  At the user's request the whole feature is gone (spawning, ownership, courier, the app driver), and so is the short-lived
+  Teleport to Safehouse Bed. Everything above about Owned Vehicles is history; don't bring it back unless they ask.
+  Variants & Presets, the controller input guard and the original Kerosene's ScooterBros Preview card stay.

@@ -58,7 +58,6 @@ jobs:
           vehicles_saved.ini, outfits, and themes intact), and tells you when it's done.
 
           New features in this fork (press F4 / RB + D-pad Left in game):
-            - Vehicle > Owned Vehicles (Scooter Bros) — spawns & binds your real personal vehicle
             - Vehicle > Variants & Presets — live all-kit discovery, working APC turrets, liveries
             - PS5 / DualSense menu input blocking (no phone/actions opening while browsing)
           "@ | Set-Content -Encoding UTF8 "$stage/HOW-TO-UPDATE.txt"
@@ -89,6 +88,6 @@ jobs:
           } else {
             gh release create $tag "dist/Kerosene-larp-more-better-update.zip" "build/Kerosene.asi" `
               --target scooter-bros-spawner `
-              --title "Kerosene 0.15.0 — Owned Vehicles (Scooter Bros) + Variants & Presets" `
+              --title "Kerosene 0.15.0 — Variants & Presets" `
               --notes "One-click update zip for larp-more-better. Extract Kerosene-larp-more-better-update.zip and double-click update-larp-more-better.bat."
           }

@@ -18,8 +18,6 @@
 #include <map>
 #include <set>
 
-namespace vowned { void tick(double now); }  // vehowned.cpp: an order in the Scooter Bros app
-
 namespace vehicles {
 namespace {
 // ---- spawner state ----
@@ -508,7 +506,7 @@ std::vector<Spot> roadSlots(const Vector3& from, float heading, const Footprint&
 // before ahead of you, for when you're moving). On the Road: the road slots first. Its height: the ground there plus
 // the model's own base height, when that ground is on your level. False when nothing nearby is clear: a crowded spot
 // makes nothing rather than an overlap.
-bool findSpot(const Footprint& fp, bool sideFirst, Spot* out, bool allowRoad = true) {
+bool findSpot(const Footprint& fp, bool sideFirst, Spot* out) {
     Ped me = game::me();
     if (!game::exists(me)) return false;
     const Vehicle mine = game::vehicle();
@@ -523,7 +521,7 @@ bool findSpot(const Footprint& fp, bool sideFirst, Spot* out, bool allowRoad = t
     float baseZ = rp.z - rf.bottom;
     { float gz; if (game::groundZ(rp, &gz) && gz <= rp.z + 0.5f && gz > rp.z - rf.bottom - 3.f) baseZ = gz; }
 
-    if (allowRoad && g_place == 1 && ui::settings.experimental) {
+    if (g_place == 1 && ui::settings.experimental) {
         for (const Spot& s : roadSlots(rp, rh, fp)) {
             if (clear(Box{s.pos.x, s.pos.y, s.ground + fp.bottom, s.heading, fp.halfLen, fp.halfWid}, obs)) {
                 *out = s;
@@ -743,7 +741,7 @@ void spawnNow(const Request& req) {
     // No Key Needed (0.10.1): unlocked and its immobilizer cleared on the UI fiber (vnokey::tick), so it starts without
     // the Key Cloner.
     if (vnokey::enabled()) vnokey::watch(v);
-    if (then) then(v);  // Saved / Owned Vehicles: every part put back (waits frames: this is the worker)
+    if (then) then(v);  // Saved Vehicles: every part put back (waits frames: this is the worker)
     g_last = v;
     g_lastName = label;
 
@@ -1645,11 +1643,7 @@ int buildSpawner() {
             .val([] { return game::exists(g_last) ? g_lastName : std::string(); })
             .action("Delete All Spawned", "Remove every vehicle this spawner made that's still in the world.", [] { deleteAllSpawned(); })
             .val([] { return g_spawned.empty() ? std::string() : util::fmt("%zu", g_spawned.size()); })
-            .link("Owned Vehicles (Scooter Bros)", vowned::buildMenu(),
-                  "Find any of your owned cars in the game's own Scooter Bros app straight from the menu, or put its paint, wheels and mods on the vehicle you're in.")
-            .val([] { return vowned::countText(); })
             .link("Search All Vehicles", g_searchMenu, "Find any vehicle by name.")
-
             .action("Spawn by Model Name...",
                     "Type a model name exactly as in the game files (e.g. banshee), or a 64-bit key (0x...).", [] {
                 ui::textInput("Model name or 0x key:", "", [](const std::string& typed) {
@@ -1717,7 +1711,6 @@ int buildOptions() {
     const int shop = vshop::buildMenu();
     const int wheels = vshop::wheelsMenu();
     const int saved = vsaved::buildMenu();
-    const int owned = vowned::buildMenu();
     const int variants = buildVariantsMenu();
     const int autoDrive = vautodrive::buildMenu();
     const int perfM = ui::create("Performance", "vehicle_performance");
@@ -1781,9 +1774,6 @@ int buildOptions() {
         .markNew("0.11.1")
         .link("Variants & Presets", variants,
               "Switch the vehicle you're in between all of its factory variants, mod kits, and department liveries (Rhino military/news, APC turret/no-turret/police, police counties, taxi).")
-        .link("Owned Vehicles (Scooter Bros)", owned,
-              "Find any of your owned cars in the game's own Scooter Bros app straight from the menu, or put its paint, wheels and mods on the vehicle you're in.")
-        .val([] { return vowned::countText(); })
         .link("Saved Vehicles", saved, "Save the vehicle you're in exactly as it is (paint, parts, wheels...) and "
               "spawn it again any time. 10 slots, up to 200.")
         .val([] { return vsaved::usedText(); })
@@ -1910,7 +1900,6 @@ int buildOptions() {
 }
 
 void tick(double now) {
-    vowned::tick(now);
     vtrackers::tick(now);
     vnokey::tick(now);
     vfuel::tick(now);
