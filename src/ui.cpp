@@ -18,6 +18,7 @@
 #include "menu_stack.h"
 #include "row_step.h"
 #include "control_actions.h"
+#include "menu_linger.h"
 #if defined(_WIN32) && defined(_MSC_VER)
 #include <xinput.h>  // 0.14.2 (#335): the pad tap thread's XINPUT_STATE (no import: looked up by ordinal)
 #endif
@@ -1332,7 +1333,8 @@ std::vector<Frame> g_nav;
 std::vector<uint32_t> g_builtAt;  // per page: the frame its rows were last built by findRef (one build per page a frame)
 uint32_t g_frameNo = 1;
 std::vector<int> g_building;      // pages whose rebuild() is running now (never built again from inside it)
-bool g_open = false, g_blockLinger = false;
+bool g_open = false;
+menu_linger::Linger g_linger;  // after the menu closes: its buttons kept from the game a moment (menu_linger.h)
 
 // ---- A theme's sounds (0.13.5) ----------------------------------------------------------------------------------------
 // sound_nav (moving, and a value changing), sound_select, sound_back, sound_toggle, sound_open, sound_close, sound_error
@@ -1767,6 +1769,7 @@ void open() {
     if (g_nav.empty()) push(0);
     else refresh();
     g_open = true;
+    g_linger.opened();
     reloadThemes();  // pick up theme files added while the menu was closed
     g_snap = true;
     playSfx(SfxOpen);
@@ -1777,7 +1780,7 @@ std::function<void(int, int)> g_pick;  // pickRow (Key Bindings): the next Enter
 void close() {
     if (g_open) playSfx(SfxClose);
     g_open = false;
-    g_blockLinger = true;
+    g_linger.closed();
     if (g_pick) {
         g_pick = nullptr;
         util::notify("Key binding cancelled");
@@ -3224,6 +3227,19 @@ static bool anyMenuKeyHeld() {
     for (const BtnState& s : g_btn)
         if (s.down) return true;
     return false;
+}
+// The menu's buttons after it closed: until they're let go, for a moment at most. One still read as held by then most
+// likely lost its release: said in the log, and the game has its buttons back.
+static bool menuLingers(double now) {
+    bool stuck = false;
+    const bool keep = g_linger.keep(now, anyMenuKeyHeld(), &stuck);
+    if (stuck) {
+        std::string held;
+        for (int vk : kMenuNavKeys)
+            if (g_down[vk]) held += util::fmt(" 0x%02X", vk);
+        util::log("ui: the menu closed with a button still read as held (%s ): the game has its buttons back", held.c_str());
+    }
+    return keep;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -7014,17 +7030,16 @@ void tick(double now, float dt) {
             g_keepAllUntil = std::max(g_keepAllUntil, now + 0.15);
         }
         const bool keepAll = g_capturing || now < g_keepAllUntil || g_typedLinger;
-        if (g_open || keepAll || (g_blockLinger && anyMenuKeyHeld())) {
+        const bool lingers = !g_open && menuLingers(now);
+        if (g_open || keepAll || lingers) {
             // Only the menu's own keys (WASD still walks and drives), every key while a hotkey is being set; the pad's
             // d-pad, A and B whichever way the layer reads the pad (pads.cpp).
             pads::block((keepAll ? VH_BLOCK_KEYBOARD : pads::kBlockMenuKeys) | VH_BLOCK_PAD_NAV);
-            g_menuActionsUntil = std::max(g_menuActionsUntil, now + 0.30);
-        } else {
-            g_blockLinger = false;
-            if (wasOpenOrToggling) g_menuActionsUntil = std::max(g_menuActionsUntil, now + 0.30);
         }
+        // The game's actions: off while the menu is open, and a moment after it closes whatever is held.
+        if (wasOpenOrToggling || g_open) g_menuActionsUntil = now + menu_linger::kActionsMost;
     }
-    if (g_open || g_text.active || g_capturing || now < g_menuActionsUntil) {
+    if (g_open || g_text.active || g_capturing || now < g_menuActionsUntil) {  // never with the menu long closed
         disableMenuControlActions(now);
     }
     typingGuard(g_text.active);

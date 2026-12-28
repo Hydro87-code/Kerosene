@@ -28,6 +28,12 @@ scooter_test=$(mktemp)
 trap 'rm -f -- "$scooter_test"' 0
 g++ -std=c++17 -O2 -Wall -Wextra -Werror ../scooter_focus_test.cpp -o "$scooter_test" && "$scooter_test"
 )
+# After the menu closes: its buttons go back to the game, a stuck one included.
+(
+linger_test=$(mktemp)
+trap 'rm -f -- "$linger_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../menu_linger_test.cpp -o "$linger_test" && "$linger_test"
+)
 # The open menu's d-pad: the game's actions on it, from the game's table of actions.
 (
 actions_test=$(mktemp)
