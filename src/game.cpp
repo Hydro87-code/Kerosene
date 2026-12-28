@@ -1320,7 +1320,7 @@ bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out) {
     }
     show(*out);
     remember(*out);
-    addons::entitySpawned(KEROSENE_ENTITY_VEHICLE, key, *out);
+    if (!g_quietSpawns) addons::entitySpawned(KEROSENE_ENTITY_VEHICLE, key, *out);
     return true;
 }
 // An object (a prop, Spawn by Hash, 0.12.0; the same create as Kyuhl's Spooner, #106): Kerosene's own slot first, then
@@ -1345,6 +1345,12 @@ bool createObject(uint64_t key, Vector3 pos, Object* out, bool dynamic) {
 bool createHelperPed(uint64_t key, Vector3 pos, float heading, Ped* out) {
     QuietSpawn quiet;
     return createPed(key, pos, heading, out);
+}
+
+// The same for a vehicle only shown for a moment (the vehicle preview).
+bool createHelperVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out) {
+    QuietSpawn quiet;
+    return createVehicle(key, pos, heading, out);
 }
 
 bool createPed(uint64_t key, Vector3 pos, float heading, Ped* out) {

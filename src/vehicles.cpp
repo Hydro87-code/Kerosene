@@ -439,7 +439,9 @@ void prune() {
 
 // Everything a new vehicle must keep clear of, as it is right now: the vehicles around you (traffic, parked cars,
 // the one you're in, every one this spawner made that still exists) and you.
-Vehicle g_ghost;  // the variant preview: see-through, nothing touches it (below)
+Vehicle g_ghost;           // the vehicle preview: see-through, nothing touches it (ghostTick)
+ghost_pick::Picker g_ghostPick;
+uint64_t g_ghostSkip = 0;  // the row just spawned: no preview of it on top of the real one
 std::vector<Box> obstacles() {
     std::vector<Vehicle> vs = game::nearbyVehicles(60.f, 64);
     Vehicle mine = game::vehicle();
@@ -508,7 +510,7 @@ std::vector<Spot> roadSlots(const Vector3& from, float heading, const Footprint&
 // before ahead of you, for when you're moving). On the Road: the road slots first. Its height: the ground there plus
 // the model's own base height, when that ground is on your level. False when nothing nearby is clear: a crowded spot
 // makes nothing rather than an overlap.
-bool findSpot(const Footprint& fp, bool sideFirst, Spot* out) {
+bool findSpot(const Footprint& fp, bool sideFirst, Spot* out, bool besideYou = false) {  // besideYou: whatever Placement says
     Ped me = game::me();
     if (!game::exists(me)) return false;
     const Vehicle mine = game::vehicle();
@@ -523,7 +525,7 @@ bool findSpot(const Footprint& fp, bool sideFirst, Spot* out) {
     float baseZ = rp.z - rf.bottom;
     { float gz; if (game::groundZ(rp, &gz) && gz <= rp.z + 0.5f && gz > rp.z - rf.bottom - 3.f) baseZ = gz; }
 
-    if (g_place == 1 && ui::settings.experimental) {
+    if (g_place == 1 && !besideYou && ui::settings.experimental) {
         for (const Spot& s : roadSlots(rp, rh, fp)) {
             if (clear(Box{s.pos.x, s.pos.y, s.ground + fp.bottom, s.heading, fp.halfLen, fp.halfWid}, obs)) {
                 *out = s;
@@ -643,7 +645,8 @@ std::string variantName(const std::string& model, const vpresets::Setup& s, cons
 //  Off: up to the Spawn Limit (the oldest go first, never the one you're in), each in its own clear spot.
 // Puts the requested version on a new car: a captured car's exact preset (the one of its kit's presets that gives its
 // parts), or the next of a row's presets (Police Lowline: its six). Returns the label to show. Worker fiber.
-std::string applySetup(const Vehicle& v, uint64_t key, const std::string& text, const std::string& label) {
+std::string applySetup(const Vehicle& v, uint64_t key, const std::string& text, const std::string& label,
+                       bool preview = false) {  // preview: the presets' turn doesn't move on
     const vpresets::Setup s = vpresets::decode(text);
     if (s.empty() || !game::exists(v)) return label;
     for (int i = 0; i < 3 && game::exists(v); ++i) WAIT(0);  // its parts are set up in its first frames
@@ -654,9 +657,10 @@ std::string applySetup(const Vehicle& v, uint64_t key, const std::string& text, 
     if (!preset && !s.presets.empty()) {  // the next one each spawn: they differ by department and livery
         int& turn = g_presetTurn[key ^ util::joaat(stableName.c_str())];
         preset = s.presets[size_t(turn % int(s.presets.size()))];
-        ++turn;
+        if (!preview) ++turn;
     }
-    if (preset && vpresets::applyKeepingBody(v, preset)) rememberPreset(v, preset);
+    if (preset && vpresets::applyKeepingBody(v, preset) && !preview) rememberPreset(v, preset);
+    if (preview) return shown;
     util::log("spawn \"%s\": preset 0x%08X, kit now 0x%08X, %zu parts", shown.c_str(), preset, vpresets::kitOf(v), vpresets::items(v).size());
     return shown;
 }
@@ -794,6 +798,7 @@ void enqueueSpawn(Request req) {
 
 void spawn(uint64_t key, const std::string& label, const std::string& setup = std::string(),
            std::function<void(const Vehicle&)> then = {}) {
+    g_ghostSkip = g_ghostPick.row;
     enqueueSpawn(Request{key, label, setup, std::move(then)});
 }
 
@@ -1010,6 +1015,7 @@ void unguard() {
 void unloadNow() {
     unguard();
     performance.clear();
+    if (g_ghost.valid()) game::deleteEntity(g_ghost);
 }
 
 Vehicle needVehicle() {
@@ -1291,15 +1297,22 @@ void applyLook(const Vehicle& v, const vvariants::Entry& e) {
 int g_variantsMenu = -1;
 int g_variantLiveriesMenu = -1;
 
-// Preview (Variants & Presets, and the Look rows): the highlighted version, built whole from its preset, see-through and
-// turning slowly in front of the vehicle you're in. Nothing touches it, and it goes with the row, the page or the menu.
-bool g_ghostOn = true;
+// Preview (0.15.0): the highlighted vehicle, see-through and turning slowly in a clear spot ahead of you. In Variants &
+// Presets (and the Look rows) it's the version, built whole from its preset; in the Spawner's lists (Versions, Favorites
+// and Search All too) what the row would spawn. Nothing touches it, and it goes with the row, the page or the menu.
+bool g_ghostVariants = true, g_ghostSpawner = true;
 int g_ghostOpacity = 70;
-uint32_t g_ghostPreset = 0;  // what g_ghost was built from
+struct GhostAsk {
+    uint64_t row = 0;     // stands for the row, 0: nothing to show
+    uint64_t key = 0;     // its model
+    uint32_t preset = 0;  // a variant: built from this
+    std::string setup;    // a Spawner row: its version, as the Spawner puts it on
+};
+uint64_t g_ghostRow = 0;   // what g_ghost shows
 float g_ghostTurn = 0.f;
-uint64_t g_rowsModel = 0;  // the model the rows below are for
-ghost_pick::Picker g_ghostPick;
+uint64_t g_rowsModel = 0;  // the model the variant rows below are for
 std::map<int, uint32_t> g_variantRows, g_lookRows;  // row -> the preset it stands for
+std::map<int, std::string> g_versionRows;           // Versions: row -> "key|setup", as a Spawner row's thing
 
 void ghostLook(const Vehicle& v) {
     const int pct = std::max(10, std::min(100, g_ghostOpacity));
@@ -1307,54 +1320,95 @@ void ghostLook(const Vehicle& v) {
     else ENTITY::SET_ENTITY_ALPHA(v, pct * 255 / 100, FALSE);
 }
 
-uint32_t ghostWanted() {
-    if (!g_ghostOn || !ui::isOpen()) return 0;
-    const int page = ui::currentMenu();
-    const auto* rows = page == g_variantsMenu ? &g_variantRows : page == g_variantLiveriesMenu ? &g_lookRows : nullptr;
-    if (!rows) return 0;
-    const auto it = rows->find(ui::selected());
-    if (it == rows->end() || !vpresets::canSpawnFromPreset()) return 0;
-    const Vehicle v = game::vehicle();
-    if (!game::exists(v) || game::modelOf(v) != g_rowsModel) return 0;
-    return ENTITY::GET_ENTITY_SPEED(v) < 3.f ? it->second : 0;
+GhostAsk ghostWanted() {
+    if (!ui::isOpen()) return {};
+    const int page = ui::currentMenu(), sel = ui::selected();
+    if (page < 0 || sel < 0) return {};
+    const Entity ref = game::mover();
+    if (!game::exists(ref) || ENTITY::GET_ENTITY_SPEED(ref) >= 3.f) return {};
+    GhostAsk a;
+    if (page == g_variantsMenu || page == g_variantLiveriesMenu) {
+        const auto& rows = page == g_variantsMenu ? g_variantRows : g_lookRows;
+        const auto it = rows.find(sel);
+        const Vehicle v = game::vehicle();
+        if (!g_ghostVariants || it == rows.end() || !vpresets::canSpawnFromPreset()) return {};
+        if (!game::exists(v) || game::modelOf(v) != g_rowsModel) return {};
+        a.key = g_rowsModel;
+        a.preset = it->second;
+        a.row = a.preset;
+        return a;
+    }
+    if (!g_ghostSpawner) return {};
+    std::string id;
+    if (page == g_versionsMenu) {
+        const auto it = g_versionRows.find(sel);
+        if (it != g_versionRows.end()) id = it->second;
+    } else {
+        const ui::Item& it = ui::get(page).items[size_t(sel)];
+        if (it.thing && it.thing->kind == "vehicle" && it.badge != ui::Badge::NA) id = it.thing->id;
+    }
+    const size_t bar = id.find('|');
+    if (bar == std::string::npos) return {};
+    a.key = strtoull(id.substr(0, bar).c_str(), nullptr, 16);
+    a.setup = id.substr(bar + 1);
+    a.row = uint64_t(std::hash<std::string>{}(id)) | (1ull << 63);  // never a preset's 32 bits
+    return a;
 }
 
 void ghostRemove() {  // worker fiber
     const Vehicle old = g_ghost;
     g_ghost = Vehicle{};
-    g_ghostPreset = 0;
+    g_ghostRow = 0;
     cleanupReplacedVehicle(old);
 }
 
-void ghostMake(uint32_t preset) {  // worker fiber
-    if (ghostWanted() != preset) return;  // moved on while this waited its turn
-    const Vehicle mine = game::vehicle();
-    const uint64_t key = game::modelOf(mine);
-    const Footprint fp = footprint(key);
-    const Vector3 at = game::coords(mine);
-    const float h = game::heading(mine);
-    // Made overhead, where it can't push anything, and brought down once it's see-through and untouchable.
+// Built overhead, out of sight, where it can't push anything; brought down once it's finished and untouchable.
+bool ghostBuild(const GhostAsk& a, Vehicle* out) {  // worker fiber
+    const Entity ref = game::mover();
+    const Vector3 at = game::coords(ref);
+    const Vector3 up = game::vec(at.x, at.y, at.z + 18.f);
+    bool ok = false;
+    if (a.preset) {
+        ok = vpresets::spawnFromPreset(a.preset, a.key, up, game::heading(ref), game::vehicle(), out);
+    } else if (game::modelValid(a.key) || game::modelIsVehicle(a.key)) {
+        game::loadModel(a.key, 3000);
+        if (ghostWanted().row == a.row) ok = game::createHelperVehicle(a.key, up, game::heading(ref), out);
+        game::releaseModel(a.key);
+    }
+    if (!ok || !game::exists(*out)) return false;
+    ENTITY::SET_ENTITY_VISIBLE(*out, FALSE);
+    ENTITY::SET_ENTITY_COLLISION(*out, FALSE, FALSE, FALSE);
+    ENTITY::FREEZE_ENTITY_POSITION(*out, TRUE);
+    ENTITY::SET_ENTITY_INVINCIBLE(*out, TRUE);
+    if (!a.setup.empty()) applySetup(*out, a.key, a.setup, "preview", true);
+    return game::exists(*out);
+}
+
+void ghostMake(const GhostAsk& a) {  // worker fiber
+    if (ghostWanted().row != a.row) return;  // moved on while this waited its turn
     Vehicle v;
-    if (!vpresets::spawnFromPreset(preset, key, game::vec(at.x, at.y, at.z + 18.f), h, mine, &v) || !game::exists(v)) {
-        g_ghostPick.failed = preset;
-        util::log("variants: no preview of preset 0x%08X: the game didn't build it", preset);
+    if (!ghostBuild(a, &v)) {
+        if (ghostWanted().row != a.row) return;
+        g_ghostPick.failed = a.row;
+        util::log("preview: model 0x%016llX, preset 0x%08X: the game didn't make it", (unsigned long long)a.key, a.preset);
         return;
     }
-    ENTITY::SET_ENTITY_COLLISION(v, FALSE, FALSE, FALSE);
-    ENTITY::FREEZE_ENTITY_POSITION(v, TRUE);
-    ENTITY::SET_ENTITY_INVINCIBLE(v, TRUE);
-    ghostLook(v);
-    // Room for both to turn: half its length past your front, and a bit.
-    const float ahead = fp.halfLen * 2.f + 2.5f;
-    const float x = at.x - std::sin(h) * ahead, y = at.y + std::cos(h) * ahead, base = at.z - fp.bottom;
-    float gz = base;
-    if (!game::groundZ(game::vec(x, y, 0.f), &gz) || std::fabs(gz - base) > 2.5f) gz = base;
-    if (!g_ghost.valid()) g_ghostTurn = h + 2.4f;  // its front corner towards you; the next ones carry on turning
+    // A spot with room for it to turn all the way round, clear of you and every vehicle.
+    Footprint room = footprint(a.key);
+    room.halfLen = room.halfWid = std::hypot(room.halfLen, room.halfWid);
+    Spot spot;
+    if (ghostWanted().row != a.row || !findSpot(room, false, &spot, true)) {
+        g_ghostPick.failed = a.row;  // forgotten again as soon as another row is highlighted
+        return cleanupReplacedVehicle(v);
+    }
+    if (!g_ghost.valid()) g_ghostTurn = spot.heading + 2.4f;  // its front corner towards you; the next ones carry on turning
     const Vehicle old = g_ghost;
     g_ghost = v;
-    g_ghostPreset = preset;
-    game::teleport(v, game::vec(x, y, gz + fp.bottom));
+    g_ghostRow = a.row;
+    game::teleport(v, game::vec(spot.pos.x, spot.pos.y, spot.ground + room.bottom));
     ENTITY::SET_ENTITY_HEADING(v, g_ghostTurn);
+    ghostLook(v);
+    ENTITY::SET_ENTITY_VISIBLE(v, TRUE);
     if (old.valid()) cleanupReplacedVehicle(old);
 }
 
@@ -1362,22 +1416,25 @@ void ghostTick(double now) {
     static double s_last = 0, s_nextLook = 0;
     const float dt = float(std::max(0.0, std::min(0.1, now - s_last)));
     s_last = now;
-    const uint32_t want = ghostWanted();
-    if (g_ghost.valid() && !game::exists(g_ghost)) g_ghost = Vehicle{}, g_ghostPreset = 0;
+    GhostAsk want = ghostWanted();
+    if (want.row != g_ghostSkip) g_ghostSkip = 0;
+    else want = {};
+    if (g_ghost.valid() && !game::exists(g_ghost)) g_ghost = Vehicle{}, g_ghostRow = 0;
     if (g_ghost.valid()) {
         g_ghostTurn = std::fmod(g_ghostTurn + 0.45f * dt, 6.2831853f);
         ENTITY::SET_ENTITY_HEADING(g_ghost, g_ghostTurn);
-        if (!want) ENTITY::SET_ENTITY_VISIBLE(g_ghost, FALSE);  // gone for you at once, whatever the worker is doing
+        if (!want.row) ENTITY::SET_ENTITY_VISIBLE(g_ghost, FALSE);  // gone for you at once, whatever the worker is doing
         else if (now >= s_nextLook) s_nextLook = now + 0.25, ENTITY::SET_ENTITY_VISIBLE(g_ghost, TRUE), ghostLook(g_ghost);
     }
-    const auto todo = g_ghostPick.step(now, want, g_ghostPreset, jobs::busy());
+    const auto todo = g_ghostPick.step(now, want.row, g_ghostRow, jobs::busy());
     if (todo == ghost_pick::Do::Nothing) return;
     const bool make = todo == ghost_pick::Do::Make;
-    jobs::post("Variant preview", [make, want] {
+    jobs::post("Vehicle preview", [make, want] {
         if (make) ghostMake(want);
         else ghostRemove();
     });
 }
+
 int g_liveryShow = vvariants::kShowFactory;  // Liveries & Factory Paints > Show
 
 int buildVariantLiveriesMenu() {
@@ -1509,7 +1566,7 @@ int buildVariantsMenu() {
     g_variantsMenu = ui::create("Variants & Presets", "vehicle_variants");
     ui::get(g_variantsMenu).rebuild = [liveriesPage](ui::Menu& m) {
         g_variantRows.clear();
-        m.toggle("Preview", &g_ghostOn,
+        m.toggle("Preview", &g_ghostVariants,
                  "Shows the highlighted variant in front of your vehicle, see-through and turning slowly, before you pick it. "
                  "Stand still for it. Works on the Look rows of Liveries & Factory Paints too.")
             .saveAs("Variant Preview")
@@ -1688,6 +1745,7 @@ int buildSpawner() {
     g_versionsMenu = ui::create("Versions", "vehicle_spawner");
     ui::get(g_versionsMenu).remember = false;
     ui::get(g_versionsMenu).rebuild = [](ui::Menu& m) {
+        g_versionRows.clear();
         const models::Model* mm = models::find(models::VEHICLES, g_versionsKey);
         if (!mm) { m.info("No vehicle", "Press Right on a vehicle in the Spawner's lists."); return; }
         const std::string title = models::vehicleName(g_versionsKey).empty() ? models::vehicleName(*mm) : models::vehicleName(g_versionsKey);
@@ -1696,6 +1754,8 @@ int buildSpawner() {
         const std::string modelName = mm->name;
         m.action(util::fmt(i18n::tr("%s (as the game makes it)").c_str(), title.c_str()), "The plain vehicle: the game picks its "
                  "paint and trim.", [key, title] { spawn(key, title); });
+        const std::string idKey = util::fmt("%016llX|", (unsigned long long)key);
+        g_versionRows[int(m.items.size()) - 1] = idKey;
         const std::vector<vshop::Kit>& kits = vshop::kitsOf(modelName);
         int total = 0;
         for (size_t k = 0; k < kits.size(); ++k) {
@@ -1708,6 +1768,7 @@ int buildSpawner() {
                 const std::string setup = vpresets::encode([&] { vpresets::Setup s; s.name = label; s.preset = kit.presets[p]; return s; }());
                 m.action(label, util::fmt(i18n::tr("Preset %d of %d on this version's kit (%08X): the game's own paint, trim, livery and "
                          "parts for it.").c_str(), int(p) + 1, int(kit.presets.size()), kit.kit), [key, label, setup] { spawn(key, label, setup); });
+                g_versionRows[int(m.items.size()) - 1] = idKey + setup;
                 ++total;
             }
         }
@@ -1717,6 +1778,13 @@ int buildSpawner() {
     ui::get(id).rebuild = [](ui::Menu& m) {
         m.toggle("Spawn Inside", &g_spawnInside, "Puts you in the driver's seat as soon as it spawns. Off: it "
                  "appears in the nearest clear spot ahead.")
+            .toggle("Preview", &g_ghostSpawner, "Shows the highlighted vehicle in a clear spot ahead of you, see-through and turning "
+                    "slowly, before you spawn it. Stand still for it. Works in Versions, Favorites and Search All too.")
+            .saveAs("Spawner Preview")
+            .integer("Preview Opacity", &g_ghostOpacity, 10, 100, 10, "%d%%",
+                     "How solid the preview looks: 10% is barely there, 100% is a normal vehicle.")
+            .saveAs("Variant Preview Opacity")
+            .rememberUnder("vehicle_variants")  // one value, on two pages
             .toggle("Despawn Previous", &g_despawnPrev, "One spawned vehicle at a time: the last one is deleted when "
                     "you spawn another (you're moved over if you're in it). Off: they stay, up to the Spawn Limit.")
             .list("Placement", &g_place, {"Beside You", "On the Road"},

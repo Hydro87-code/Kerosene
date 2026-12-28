@@ -123,6 +123,7 @@ bool streetEntity(const Entity& e);           // the street's own (population ty
 bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out);  // worker fiber only (waits)
 bool createPed(uint64_t key, Vector3 pos, float heading, Ped* out);          // worker fiber only (waits)
 bool createHelperPed(uint64_t key, Vector3 pos, float heading, Ped* out);    // the same, addons not told (a ped Kerosene uses and deletes)
+bool createHelperVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out);
 bool createObject(uint64_t key, Vector3 pos, Object* out, bool dynamic = false);  // worker fiber only (waits); 0.12.0, Spawn by Hash; dynamic: 0.14.1, vspawn::object
 bool groundZ(Vector3 at, float* z);
 // What the last aimedPed() probe saw. `how` is the winner: 0 none, 1 free-aim, 2 lock-on, 3 cone.

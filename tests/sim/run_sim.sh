@@ -28,7 +28,7 @@ scooter_test=$(mktemp)
 trap 'rm -f -- "$scooter_test"' 0
 g++ -std=c++17 -O2 -Wall -Wextra -Werror ../scooter_focus_test.cpp -o "$scooter_test" && "$scooter_test"
 )
-# The see-through variant preview: when it's made, swapped and taken away.
+# The see-through vehicle preview: when it's made, swapped and taken away.
 (
 ghost_test=$(mktemp)
 trap 'rm -f -- "$ghost_test"' 0

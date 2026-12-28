@@ -1,4 +1,4 @@
-// Kerosene - the see-through variant preview: what to do with it this frame. One is made only once a row has been
+// Kerosene - the see-through vehicle preview: what to do with it this frame. One is made only once a row has been
 // highlighted for a moment (scrolling past ten rows makes one, not ten), and one the game wouldn't build isn't asked for
 // again until another row was looked at. No natives here: tests/ghost_pick_test.cpp runs it.
 #pragma once
@@ -11,12 +11,12 @@ constexpr double kSettle = 0.25;  // seconds a row stays highlighted before its 
 enum class Do { Nothing, Make, Remove };
 
 struct Picker {
-    uint32_t row = 0;     // the highlighted preset, 0 none
+    uint64_t row = 0;     // what the highlighted row stands for, 0 none
     double since = 0;
-    uint32_t failed = 0;
+    uint64_t failed = 0;
 
-    // shown: the preset the preview there now has (0: there is none). busy: the worker has something to do.
-    Do step(double now, uint32_t highlighted, uint32_t shown, bool busy) {
+    // shown: the row the preview there now is of (0: there is none). busy: the worker has something to do.
+    Do step(double now, uint64_t highlighted, uint64_t shown, bool busy) {
         if (highlighted != row) {
             row = highlighted, since = now;
             failed = 0;
