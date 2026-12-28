@@ -5649,6 +5649,24 @@ static int ps5Run(const std::string& what) {
     simVhExports()["getLayerName"] = reinterpret_cast<FARPROC>(&ps5sim::layerName);
     simVhExports()["createTextureFromPixels"] = reinterpret_cast<FARPROC>(&simCreatePx);
     simVhExports()["setTexturePixels"] = reinterpret_cast<FARPROC>(&simSetPx);
+    if (what == "paint") {  // the loader's part calls: a paint part (0xA0000000 + section) stands for a colour and a finish layer
+        simVhExports()["paintNearest"] = reinterpret_cast<FARPROC>(+[](int s, uint32_t rgb, uint32_t* part, uint32_t* c, float* d) -> BOOL {
+            *part = 0xA0000000u + uint32_t(s) * 0x1000000u + (rgb & 0xFFFFFF); *c = rgb; *d = 0.f; return TRUE; });
+        simVhExports()["getVehicleParts"] = reinterpret_cast<FARPROC>(+[](Vehicle v, uint32_t* out, int cap) -> int {
+            int n = 0; for (auto& [s, it] : g_simFitted[v.a]) if (it) { if (n < cap) out[n] = it; ++n; } return n; });
+        simVhExports()["addVehiclePart"] = reinterpret_cast<FARPROC>(+[](Vehicle v, uint32_t part) -> BOOL {
+            if (part >> 24 >= 0xA1 && part >> 24 <= 0xA5) {
+                static const uint32_t colour[5] = {0xFDB508CB, 0x96853611, 0x5A3D8325, 0xE2A9482F, 0xCA4430C4};
+                const uint32_t s = (part >> 24) - 0xA0, a = part + 0x10000000u, b = 0xC0000000u + s, fin = 0xF1000000u + s;
+                g_simItemSlot[a] = colour[s - 1], g_simItemSlot[b] = fin;
+                g_simFitted[v.a][colour[s - 1]] = a, g_simFitted[v.a][fin] = b;
+                return TRUE;
+            }
+            if (!g_simItemSlot.count(part)) return FALSE;
+            g_simFitted[v.a][g_simItemSlot[part]] = part; return TRUE; });
+        simVhExports()["removeVehiclePart"] = reinterpret_cast<FARPROC>(+[](Vehicle v, uint32_t part) -> BOOL {
+            for (auto& [s, it] : g_simFitted[v.a]) if (it == part) { it = 0; return TRUE; } return FALSE; });
+    }
     ps5sim::Harness h;
     h.root = g_root;
     h.frames = [](int n) { frames(n); };

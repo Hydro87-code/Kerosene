@@ -99,7 +99,7 @@ static void padCheck(ps5sim::Harness& h) {
     auto noted = [&](const char* what) { return std::any_of(h.notes->begin(), h.notes->end(), [&](const std::string& s) { return s.find(what) != std::string::npos; }); };
 
     printf("== labels\n");
-    CHK(noted("v0.15.0 BETA 5, PS5 ONLY: R1 + Left opens the menu"), "the start notification: version, beta, PS5 only, the buttons");
+    CHK(noted("v0.15.0 BETA 6, PS5 ONLY: R1 + Left opens the menu"), "the start notification: version, beta, PS5 only, the buttons");
     CHK(std::string(KEROSENE_VERSION_STRING).find("ps5-beta") != std::string::npos, "version text %s", KEROSENE_VERSION_STRING);
 
     printf("== the menu\n");
@@ -494,6 +494,49 @@ static bool shopCheck(ps5sim::Harness& h) {
     return true;
 }
 
+// Paint All: every section, its colour and finish, whatever covers it off; one section alone; Back to Stock undoes it all.
+static bool paintCheck(ps5sim::Harness& h) {
+#define CHK(c, ...) h.check(bool(c), util::fmt(__VA_ARGS__))
+    auto tap = [&](int b) { h.pad(b); h.frames(2); h.pad(0); h.frames(2); };
+    const uint32_t slot[5] = {0xFDB508CB, 0x96853611, 0x5A3D8325, 0xE2A9482F, 0xCA4430C4}, livery = 0x805D8F10, factory = 0x45080836;
+    std::map<uint32_t, uint32_t> own = {{0x111, slot[0]}, {0x222, slot[1]}, {0x333, livery}, {0x444, factory}, {0x555, 0xF1000001u}, {0x666, util::joaat("brakes")}};
+    h.shop(own, {});
+    h.vehicle(false); h.frames(10); h.vehicle(true); h.frames(20);
+    for (const auto& p : own) h.fitted(p.second, p.first);
+    int page = -1, shop = -1;
+    for (int id = 0; id < ui::menuCount(); ++id) { if (ui::get(id).title == "Paint All") page = id; if (ui::get(id).title == "Mod Shop" && shop < 0) shop = id; }
+    CHK(page >= 0, "the page");
+    ui::open(); h.frames(10); ui::push(shop); h.frames(60);
+    CHK(h.select("Paint All"), "in the Mod Shop");
+    CHK(h.select("Paint & Wraps"), "Paint & Wraps");
+    tap(0x1000); h.frames(5);
+    CHK(h.select("Paint All"), "and there");
+    tap(0x1000); h.frames(5);
+    CHK(ui::currentMenu() == page && h.select("Blue"), "a colour");
+    auto is = [&](int s, uint32_t rgb) { return h.fitted(slot[s - 1], -1) == 0xB0000000u + uint32_t(s) * 0x1000000u + rgb; };
+    tap(0x1000); h.frames(120);
+    bool all = true;
+    for (int s = 1; s <= 5; ++s) all = all && is(s, 0x2058C5) && h.fitted(0xF1000000u + uint32_t(s), -1) == 0xC0000000u + uint32_t(s);
+    CHK(all, "all five sections blue, with their finish");
+    CHK(!h.fitted(livery, -1) && !h.fitted(factory, -1), "the livery and the factory paint are off");
+    CHK(h.fitted(util::joaat("brakes"), -1) == 0x666, "nothing else touched");
+    CHK(h.select("Paint Where"), "Paint Where");
+    tap(8); h.frames(5);
+    CHK(h.select("Red"), "another colour");
+    tap(0x1000); h.frames(120);
+    CHK(is(1, 0xBF0606) && is(2, 0x2058C5) && is(5, 0x2058C5), "the body alone red");
+    tap(0x2000); h.frames(5); tap(0x2000); h.frames(30);
+    CHK(h.select("Back to Stock"), "Back to Stock");
+    tap(0x1000); h.frames(120);
+    bool back = true;
+    for (const auto& p : own) back = back && h.fitted(p.second, -1) == p.first;
+    for (int s = 3; s <= 5; ++s) back = back && !h.fitted(slot[s - 1], -1) && !h.fitted(0xF1000000u + uint32_t(s), -1);
+    CHK(back, "every part back, and nothing left behind");
+    ui::close(); h.frames(30);
+#undef CHK
+    return true;
+}
+
 // Heal & Restore Vitals gives a meal's three buffs, once each, and they end.
 static bool buffCheck(ps5sim::Harness& h) {
 #define CHK(c, ...) h.check(bool(c), util::fmt(__VA_ARGS__))
@@ -670,6 +713,7 @@ bool ps5Checks(ps5sim::Harness& h) {
     if (what == "text") return textCheck();
     if (what == "pages") return everyPage(h);
     if (what == "shop") return shopCheck(h);
+    if (what == "paint") return paintCheck(h);
     if (what == "buffs") return buffCheck(h);
     if (what == "whole") return wholeCheck(h);
     if (what == "people") return pedCheck(h);

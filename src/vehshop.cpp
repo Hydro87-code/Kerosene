@@ -64,7 +64,7 @@ bool g_missing = false;  // data\vehicle_parts.txt isn't there (Kerosene.asi cop
 const char* const kGroups[] = {"Performance", "Body", "Wheels & Tires", "Paint & Wraps", "Lights", "Windows & Interior",
                                "Police & Emergency", "Plates", "Advanced"};
 constexpr int kGroupCount = int(sizeof(kGroups) / sizeof(kGroups[0]));
-constexpr int kWheels = 2, kAdvanced = 8;
+constexpr int kWheels = 2, kPaints = 3, kAdvanced = 8;
 constexpr uint32_t kWheelsSlot = 0x975AC445u;  // joaat("wheels"): a wheel's position part ("Wheel 38"), not its rims
 constexpr uint32_t kRimsSlot = 0x5FBD8E4Du;    // joaat("rims"): the rim styles
 constexpr uint32_t kRimStyles[] = {
@@ -566,11 +566,103 @@ Vehicle needCar() {
     return v;
 }
 
+// Paint All (the PS5 build): one colour on every paint section, or on one. The car's Primary Paint slot holds one layer of a
+// paint; a whole paint is a part that stands for its layers (colour and finish), one shelf of them for each of the five
+// sections, and the loader finds the nearest to a colour (paintNearest). A livery or a factory paint can cover the paint under
+// it, so those come off first when asked. Put on twice, as a factory look is: what came off can take the colours with it.
+struct PaintColour { const char* name; uint32_t rgb; };
+constexpr PaintColour kPaintAll[] = {  // each is on the shelves of sections 1 to 4 exactly; section 5 has 21, so its nearest
+    {"White", 0xFFFFFF}, {"Silver", 0xB4B4B4}, {"Steel Grey", 0x6D7B8F}, {"Dark Grey", 0x363636}, {"Black", 0x0D0D0D},
+    {"Red", 0xBF0606}, {"Dark Red", 0x661313}, {"Burgundy", 0x730922}, {"Orange", 0xF27E11}, {"Amber", 0xFEAE1D},
+    {"Yellow", 0xD6D300}, {"Gold", 0xD9A600}, {"Green", 0x56963B}, {"Dark Green", 0x0D5713}, {"Olive", 0x294228},
+    {"Blue", 0x2058C5}, {"Sky Blue", 0x006CAB}, {"Navy", 0x001C59}, {"Purple", 0x320B38}, {"Pink", 0xDB2C7B},
+    {"Brown", 0x6B5651}, {"Beige", 0xBAB4A4}};
+constexpr uint32_t kSectionSlots[5] = {0xFDB508CB, 0x96853611, 0x5A3D8325, 0xE2A9482F, 0xCA4430C4};
+constexpr uint32_t kCoverSlots[] = {0x805D8F10, 0x46268FEE, 0x45080836};  // livery, livery layer 2, factory paint
+int g_paintSection = 0;  // 0 the whole vehicle, else one section
+bool g_paintUncover = true;
+struct PaintJob { Vehicle v; std::vector<uint32_t> put, before; const char* name = ""; bool read = false; int pass = 0; };
+PaintJob g_paint;
+double g_paintAt = 0;  // 0: none under way
+
+using PaintNearestFn = BOOL (*)(int, uint32_t, uint32_t*, uint32_t*, float*);
+PaintNearestFn paintNearestFn() {
+    HMODULE vh = GetModuleHandleW(L"ViceHook.dll");
+    return vh ? reinterpret_cast<PaintNearestFn>(reinterpret_cast<void*>(GetProcAddress(vh, "paintNearest"))) : nullptr;
+}
+
 // A held key or quick presses: the next Random Look or Full Upgrade waits until the last one's parts are checked.
 bool stillFitting(const Vehicle& v) {
-    if (!busyWith(v)) return false;
+    if (!busyWith(v) && !(g_paintAt > 0 && g_paint.v == v)) return false;
     util::notify("Still putting the last parts on: a moment");
     return true;
+}
+
+void paintAll(const PaintColour& c) {
+    const Vehicle v = needCar();
+    if (!v.valid() || stillFitting(v)) return;
+    const PaintNearestFn nearest = paintNearestFn();
+    if (!nearest || !apiParts()) return util::notify("Paint All needs a newer VIModLoader");
+    g_paint = PaintJob{};
+    g_paint.v = v;
+    g_paint.name = c.name;
+    g_paint.read = allParts(v, &g_paint.before);
+    for (int s = 1; s <= 5; ++s) {
+        if (g_paintSection && s != g_paintSection) continue;
+        uint32_t part = 0, rgb = 0;
+        float off = 0.f;
+        if (!nearest(s, c.rgb, &part, &rgb, &off) || !part) continue;
+        const int64_t cur = readSlot(v, kSectionSlots[s - 1]);
+        rememberStock(v, kSectionSlots[s - 1], cur);
+        g_paint.put.push_back(part);
+        util::log("mod shop: Paint All: section %d: %s #%06X -> part %08X #%06X (%.1f off), its colour slot held %08llX", s, c.name,
+                  c.rgb, part, rgb, off, (unsigned long long)(cur < 0 ? 0 : cur));
+    }
+    if (g_paintUncover)
+        for (uint32_t slot : kCoverSlots) {
+            const int64_t cur = readSlot(v, slot);
+            if (cur <= 0) continue;
+            rememberStock(v, slot, cur);
+            const bool off = api().remove(v, uint32_t(cur)) != FALSE;
+            util::log("mod shop: Paint All: %s %s (%08X): %s", slotName(slot).c_str(), partName(uint32_t(cur)).c_str(), uint32_t(cur), off ? "off" : "refused");
+        }
+    for (uint32_t part : g_paint.put) api().add(v, part);
+    forgetNowParts();
+    g_paintAt = util::now() + 0.4;
+}
+
+void tickPaint(double now) {
+    if (g_paintAt <= 0 || now < g_paintAt) return;
+    g_paintAt = 0;
+    if (!game::exists(g_paint.v)) return;
+    if (!g_paint.pass++) {
+        for (uint32_t part : g_paint.put) api().add(g_paint.v, part);
+        g_paintAt = now + 0.4;
+        return;
+    }
+    forgetNowParts();
+    std::vector<uint32_t> after;
+    if (!g_paint.read || !allParts(g_paint.v, &after)) {
+        util::notify(i18n::tr("Paint All: %s sent, but the vehicle's parts can't be read to check it").c_str(), i18n::tr(g_paint.name).c_str());
+        return;
+    }
+    // Every slot the paints' layers went in (or came off) is Kerosene's to put back.
+    Stock* stock = stockOf(g_paint.v, true);
+    int changed = 0;
+    auto differ = [&](const std::vector<uint32_t>& a, const std::vector<uint32_t>& b, const char* what) {
+        for (uint32_t id : a) {
+            if (std::find(b.begin(), b.end(), id) != b.end()) continue;
+            const uint32_t slot = partSlot(id);
+            if (slot) stock->touched.insert(slot);
+            ++changed;
+            util::log("mod shop: Paint All: %s %s: %s (%08X)", what, slotName(slot).c_str(), partName(id).c_str(), id);
+        }
+    };
+    differ(g_paint.before, after, "off");
+    differ(after, g_paint.before, "on");
+    if (changed) util::notify(i18n::tr("Paint All: %s is on").c_str(), i18n::tr(g_paint.name).c_str());
+    else util::notify("Nothing changed: it has this paint already, or the game won't paint this vehicle");
+    if (ui::isOpen()) g_cur.at = 0;
 }
 
 // The PS5 build, without the game's own lists: which upgrades suit the car can't be read, so each slot gets the best there is by its name, and the next
@@ -749,7 +841,7 @@ void fitArmour(const char* what, std::initializer_list<std::pair<uint32_t, uint3
 }
 
 // ---- pages -----------------------------------------------------------------------------------------------------------
-int g_root = -1, g_groupPage = -1, g_slotPage = -1, g_moreParts = -1, g_everyPart = -1, g_wheels = -1, g_armour = -1;
+int g_root = -1, g_groupPage = -1, g_slotPage = -1, g_moreParts = -1, g_everyPart = -1, g_wheels = -1, g_armour = -1, g_paintPage = -1;
 int g_group = 0;
 bool g_everything = false;  // Show Every Slot: slots this car doesn't list too, and Every Part in the Game
 bool g_bulletproof = false;
@@ -921,12 +1013,28 @@ void slotLinks(ui::Menu& m, std::vector<uint32_t> slots) {
     }
 }
 
+void buildPaintAll(ui::Menu& m) {
+    if (!game::exists(game::vehicle())) { m.info("Get in a vehicle", "Paint All paints the vehicle you're in."); return; }
+    m.list("Paint Where", &g_paintSection, {"Whole Vehicle", "Paint 1 (Body)", "Paint 2", "Paint 3", "Paint 4", "Paint 5"},
+           "Whole Vehicle paints all five sections a vehicle can have. Or pick one: 1 is the body, what the others color depends "
+           "on the vehicle.")
+        .toggle("Take Off Wraps First", &g_paintUncover, "A livery or a factory paint can cover the color you pick. On: they come "
+                "off first. Back to Stock puts them back.");
+    for (const PaintColour& c : kPaintAll)
+        m.action(c.name, "On at once, color and finish. Plastic, chrome and glass have no paint, so they stay as they are. Back to "
+                 "Stock undoes it.", [&c] { paintAll(c); });
+}
+void paintAllLink(ui::Menu& m) {
+    if (ps5::kOn) m.link("Paint All", g_paintPage, "One color on every painted part of the vehicle at once.");
+}
+
 void buildGroup(ui::Menu& m) {
     const Car& c = car(true);
     m.title = kGroups[g_group];
     if (!game::exists(c.v)) { m.info("Get in a vehicle", "The Mod Shop shows the vehicle you're in."); return; }
     const std::vector<uint32_t> slots = groupSlots(g_group);
     if (slots.empty()) m.info("Nothing here", "This vehicle has no slot of this kind (Show Every Slot lists the ones it doesn't have).");
+    if (g_group == kPaints) paintAllLink(m);
     slotLinks(m, slots);
 }
 
@@ -1017,6 +1125,7 @@ void buildRoot(ui::Menu& m) {
         .link("Vehicle Armour", g_armour, "The game's own bulletproof parts: glass, tyres and body armour (it also covers the "
               "engine), on any vehicle.")
         .markNew("0.14.5");  // D-E-N-U's #262 (#240): beside Random Look and Back to Stock, which also act on the whole car
+    paintAllLink(m);
     for (int g = 0; g < kGroupCount; ++g) {
         size_t n = 0;
         for (uint32_t s : c.slots) n += groupOf(s) == g ? 1 : 0;
@@ -1175,6 +1284,11 @@ int buildMenu() {
     // 0.14.5 (#262): "Vehicle Armour", not "Armour", which other languages translate as the body armour a player wears
     g_armour = ui::create("Vehicle Armour", "vehicle_shop");
     ui::get(g_armour).rebuild = buildArmour;
+    if (ps5::kOn) {
+        g_paintPage = ui::create("Paint All", "vehicle_shop");
+        ui::get(g_paintPage).remember = false;
+        ui::get(g_paintPage).rebuild = buildPaintAll;
+    }
     for (int id : {g_root, g_groupPage, g_slotPage, g_moreParts, g_everyPart}) ui::get(id).remember = false;
     ui::get(g_wheels).rememberAs = "vehicle_shop";
     ui::get(g_root).rebuild = buildRoot;
@@ -1192,6 +1306,7 @@ int wheelsMenu() {
 }
 
 void tick(double now) {
+    if (ps5::kOn) tickPaint(now);
     if (g_catalogState == 1) {  // the catalog by the game's slot native, a thousand a frame
         for (int k = 0; k < 1000 && g_classifyAt < g_catalog.size(); ++k, ++g_classifyAt) {
             const uint32_t h = g_catalog[g_classifyAt].hash;
