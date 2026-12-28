@@ -532,6 +532,68 @@ static bool paintCheck(ps5sim::Harness& h) {
     for (const auto& p : own) back = back && h.fitted(p.second, -1) == p.first;
     for (int s = 3; s <= 5; ++s) back = back && !h.fitted(slot[s - 1], -1) && !h.fitted(0xF1000000u + uint32_t(s), -1);
     CHK(back, "every part back, and nothing left behind");
+    // Take Into Paint Shop: ready (stolen, no tracker), forward and back; a registered car is left alone.
+    h.fitted(0x8C570222u, 0x3A402C7E);
+    CHK(h.select("Take Into Paint Shop"), "Take Into Paint Shop");
+    tap(0x1000); h.frames(5);
+    h.registered(true);
+    CHK(h.select("Get It Ready"), "Get It Ready");
+    tap(0x1000); h.frames(20);
+    CHK(!h.stolen() && h.fitted(0x8C570222u, -1), "a registered car isn't touched");
+    h.registered(false);
+    tap(0x1000); h.frames(120);
+    CHK(h.stolen() && !h.fitted(0x8C570222u, -1), "marked stolen, the tracker off");
+    float a[3], b[3], c[3];
+    h.where(0, a);
+    CHK(h.select("Move Forward"), "Move Forward");
+    tap(0x1000); h.frames(5); h.where(0, b);
+    CHK(fabsf(hypotf(b[0] - a[0], b[1] - a[1]) - 6.f) < 0.2f, "6 m on (%.2f)", hypotf(b[0] - a[0], b[1] - a[1]));
+    CHK(h.select("Undo Move"), "Undo Move");
+    tap(0x1000); h.frames(5); h.where(0, c);
+    CHK(hypotf(c[0] - a[0], c[1] - a[1]) < 0.2f, "and back");
+    ui::close(); h.frames(30);
+    // Replace a Garage Vehicle: the one picked becomes the one you're in, the others stay, and one the game can't place is refused.
+    auto garage = [&](const char* mine) {
+        ui::close(); h.frames(10);
+        h.garage({{"tempesta", 0xAAAA0001u}, {"banshee", 0xAAAA0002u}, {"stockade", 0u}});
+        h.car(mine); h.frames(400);
+        ui::open(); h.frames(10); ui::push(shop); h.frames(60);
+        CHK(h.select("Replace a Garage Vehicle"), "Replace a Garage Vehicle, in a %s", mine);
+        tap(0x1000); h.frames(10);
+    };
+    auto pick = [&](const std::string& name) {
+        CHK(h.select(name), "%s in the list", name.c_str());
+        tap(0x1000); h.frames(10);
+        CHK(h.select("Good to Know"), "the warning can be read");
+        CHK(h.select("Replace It"), "Replace It");
+        tap(0x1000); h.frames(150);
+    };
+    auto nameOf = [](const char* model) { for (const models::Model& m : models::list(models::VEHICLES)) if (m.name == model) return models::vehicleName(m); return std::string("?"); };
+    h.registered(false);
+    garage("patriot3");
+    pick(nameOf("banshee"));
+    CHK(h.stored(0xAAAA0002u, "patriot3", false) && h.stored(0xAAAA0001u, "tempesta", true), "the Banshee's place has the Patriot (1992), the other car stays");
+    garage("patriot3");
+    pick(nameOf("stockade"));
+    CHK(h.stored(0xAAAA0001u, "tempesta", true) && h.stored(0xAAAA0002u, "banshee", false), "no record found: nothing changed");
+    garage("patriot3"); h.registered(true);
+    pick(nameOf("tempesta"));
+    CHK(h.stored(0xAAAA0001u, "tempesta", true), "a registered car isn't put in twice");
+    h.registered(false);
+    std::string boat;
+    for (const models::Model& m : models::list(models::VEHICLES)) if (boat.empty() && m.category == "Boats") boat = m.name;
+    garage(boat.c_str());
+    pick(nameOf("tempesta"));
+    CHK(h.stored(0xAAAA0001u, "tempesta", true), "a boat isn't put in a garage");
+    // An empty garage: said so, with what to do; and the log button changes nothing
+    ui::close(); h.frames(10); h.garage({}); h.car("patriot3"); h.frames(400);
+    ui::open(); h.frames(10); ui::push(shop); h.frames(60);
+    h.select("Replace a Garage Vehicle"); tap(0x1000); h.frames(10);
+    CHK(h.select("Empty Garage or Spot?"), "an empty garage says what to do");
+    garage("patriot3");
+    CHK(h.select("Write Garage Details to the Log"), "the log button");
+    tap(0x1000); h.frames(20);
+    CHK(h.stored(0xAAAA0001u, "tempesta", true) && h.stored(0xAAAA0002u, "banshee", false), "it changes nothing");
     ui::close(); h.frames(30);
 #undef CHK
     return true;

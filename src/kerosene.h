@@ -353,9 +353,16 @@ namespace vsaved {
 int buildMenu();
 std::string usedText();  // "3 / 10"
 }  // namespace vsaved
+// Replace a Garage Vehicle (vehgarage.cpp, the PS5 build): the vehicles in your garages, and one of them made the vehicle you're in.
+namespace vgarage {
+int buildMenu();
+void tick(double now);
+}  // namespace vgarage
 // Vehicle presets (vehpresets.cpp, 0.9.2): a police / taxi / news car is the plain model with one of the game's
 // police (taxi, news) presets applied, which puts it on that kit with its parts and livery.
 namespace vpresets {
+bool readable(uint64_t p, size_t n);
+std::vector<uint32_t> hashList(uint64_t arr);  // the game's managed array of 32-bit hashes
 struct Setup {
     std::string name;                 // what the menu calls it ("Police Lowline")
     uint32_t preset = 0;              // the preset to apply

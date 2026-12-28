@@ -841,7 +841,7 @@ void fitArmour(const char* what, std::initializer_list<std::pair<uint32_t, uint3
 }
 
 // ---- pages -----------------------------------------------------------------------------------------------------------
-int g_root = -1, g_groupPage = -1, g_slotPage = -1, g_moreParts = -1, g_everyPart = -1, g_wheels = -1, g_armour = -1, g_paintPage = -1;
+int g_root = -1, g_groupPage = -1, g_slotPage = -1, g_moreParts = -1, g_everyPart = -1, g_wheels = -1, g_armour = -1, g_paintPage = -1, g_registerPage = -1, g_garagePage = -1;
 int g_group = 0;
 bool g_everything = false;  // Show Every Slot: slots this car doesn't list too, and Every Part in the Game
 bool g_bulletproof = false;
@@ -1024,6 +1024,64 @@ void buildPaintAll(ui::Menu& m) {
         m.action(c.name, "On at once, color and finish. Plastic, chrome and glass have no paint, so they stay as they are. Back to "
                  "Stock undoes it.", [&c] { paintAll(c); });
 }
+// Take Into Paint Shop (the PS5 build): the game registers a stolen car at a Pay 'n' Spray or Moses' garage, through its own
+// menu there. Get It Ready does what those ask for (stolen, no tracker, no key), Move Forward puts the car past a door that
+// stays shut. The registering is the game's: korpsicle/real-garages-vi (MIT, docs/research) found the door's refusal is by
+// model, in the shop's script (the Patriot (1992) for one), so the shop may still say no inside.
+constexpr int kRegisteredDecor = 0x05C88851;  // the game's own mark on a car registered with it (the same notes)
+int g_moveBy = 6;
+struct Moved { Vehicle v; Vector3 from; };
+std::vector<Moved> g_moved;  // Undo Move, the last first
+
+bool registeredAlready(const Vehicle& v) {
+    return game::nativeOk(0xCB9B2320262E3240ull) && DECORATOR::DECOR_EXIST_ON(v, kRegisteredDecor);
+}
+void readyForShop() {
+    const Vehicle v = game::vehicle();
+    if (!game::exists(v)) return util::notify("Get in a vehicle first");
+    if (registeredAlready(v)) return util::notify("This vehicle is registered already");
+    if (!game::nativeOk(0x200DA36593CD037Eull)) return util::notify("VIModLoader can't do this on a PS5 yet");
+    const bool was = VEHICLE::IS_VEHICLE_STOLEN(v);
+    VEHICLE::SET_VEHICLE_IS_STOLEN(v, TRUE);
+    const bool now = VEHICLE::IS_VEHICLE_STOLEN(v), keys = vnokey::unlock(v);
+    util::log("paint shop: %s ready: stolen %d -> %d, unlocked %d, sprayable %d, tracker %s", models::vehicleName(game::modelOf(v)).c_str(),
+              was, now, keys, VEHICLE::IS_VEHICLE_SPRAYABLE(v) ? 1 : 0, vtrackers::status(v).c_str());
+    vtrackers::watch(v, true, std::string(), true);  // says how the tracker went
+    if (!now) util::notify("The game didn't mark it as stolen: the shop may not offer Register");
+}
+void moveIntoShop() {
+    const Vehicle v = game::vehicle();
+    if (!game::exists(v)) return util::notify("Get in a vehicle first");
+    if (ENTITY::GET_ENTITY_SPEED(v) > 1.f) return util::notify("Stop in front of the shop's door first");
+    if (g_moved.size() >= 10) g_moved.erase(g_moved.begin());
+    const Vector3 from = ENTITY::GET_ENTITY_COORDS(v, FALSE), to = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(v, game::vec(0.f, float(g_moveBy), 0.1f));
+    g_moved.push_back({v, from});
+    ENTITY::SET_ENTITY_COORDS_NO_OFFSET(v, to, FALSE, FALSE, FALSE, -1.0f);
+    util::log("paint shop: moved %d m, %.1f %.1f %.1f -> %.1f %.1f %.1f", g_moveBy, from.x, from.y, from.z, to.x, to.y, to.z);
+}
+void undoMove() {
+    while (!g_moved.empty() && !game::exists(g_moved.back().v)) g_moved.pop_back();
+    if (g_moved.empty()) return util::notify("Nothing to undo");
+    ENTITY::SET_ENTITY_COORDS_NO_OFFSET(g_moved.back().v, g_moved.back().from, FALSE, FALSE, FALSE, -1.0f);
+    g_moved.pop_back();
+}
+void buildRegister(ui::Menu& m) {
+    m.action("How It Works", "Drive to a Pay 'n' Spray or Moses' garage. Get It Ready, stop facing the door, and if it stays shut, Move "
+           "Forward. Then use the shop's own menu: Respray, then Register.", [] {})
+        .info("Registered", "Whether the game has this vehicle registered as yours.", [] {
+            const Vehicle v = game::vehicle();
+            return game::exists(v) ? i18n::tr(registeredAlready(v) ? "Yes" : "No") : std::string();
+        })
+        .action("Get It Ready", "Marks the vehicle as stolen, takes its tracker off and unlocks it, as the shops ask for. Lose the "
+                "police first.", [] { readyForShop(); })
+        .action("Move Forward", "Puts the vehicle through a door that won't open for it. Stop close to the door, facing it. Press again "
+                "if it isn't all the way in.", [] { moveIntoShop(); })
+        .integer("Move Distance", &g_moveBy, 3, 14, 1, "%d m", "How far Move Forward goes.")
+        .action("Undo Move", "Puts the vehicle back where it was before the last move.", [] { undoMove(); })
+        .action("Good to Know", "The shop has the last word: it can still refuse some models, like police and military ones. Registering "
+              "goes into your save, so keep an older save first.", [] {});
+}
+
 void paintAllLink(ui::Menu& m) {
     if (ps5::kOn) m.link("Paint All", g_paintPage, "One color on every painted part of the vehicle at once.");
 }
@@ -1126,6 +1184,9 @@ void buildRoot(ui::Menu& m) {
               "engine), on any vehicle.")
         .markNew("0.14.5");  // D-E-N-U's #262 (#240): beside Random Look and Back to Stock, which also act on the whole car
     paintAllLink(m);
+    if (ps5::kOn) m.link("Take Into Paint Shop", g_registerPage, "Get any vehicle ready to register at a Pay 'n' Spray or Moses' garage, "
+                         "and past a door that stays shut.").exp();
+    if (ps5::kOn) m.link("Replace a Garage Vehicle", g_garagePage, "Pick a vehicle from your garages: the one you're in takes its place.").exp();
     for (int g = 0; g < kGroupCount; ++g) {
         size_t n = 0;
         for (uint32_t s : c.slots) n += groupOf(s) == g ? 1 : 0;
@@ -1288,6 +1349,10 @@ int buildMenu() {
         g_paintPage = ui::create("Paint All", "vehicle_shop");
         ui::get(g_paintPage).remember = false;
         ui::get(g_paintPage).rebuild = buildPaintAll;
+        g_registerPage = ui::create("Take Into Paint Shop", "vehicle_shop");
+        ui::get(g_registerPage).remember = false;
+        ui::get(g_registerPage).rebuild = buildRegister;
+        g_garagePage = vgarage::buildMenu();
     }
     for (int id : {g_root, g_groupPage, g_slotPage, g_moreParts, g_everyPart}) ui::get(id).remember = false;
     ui::get(g_wheels).rememberAs = "vehicle_shop";
@@ -1306,7 +1371,7 @@ int wheelsMenu() {
 }
 
 void tick(double now) {
-    if (ps5::kOn) tickPaint(now);
+    if (ps5::kOn) tickPaint(now), vgarage::tick(now);
     if (g_catalogState == 1) {  // the catalog by the game's slot native, a thousand a frame
         for (int k = 0; k < 1000 && g_classifyAt < g_catalog.size(); ++k, ++g_classifyAt) {
             const uint32_t h = g_catalog[g_classifyAt].hash;

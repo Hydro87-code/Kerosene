@@ -180,6 +180,8 @@ bool guardedSubmitPreset(PresetCreateRequest* req, uint32_t* outId, int32_t* out
 }
 #endif
 }  // namespace
+bool readable(uint64_t p, size_t n) { return readablePtr(p, n); }
+std::vector<uint32_t> hashList(uint64_t arr) { return readHashes(arr); }
 
 bool supported() { return game::nativeOk(kPossible) && game::nativeOk(kApply); }
 
