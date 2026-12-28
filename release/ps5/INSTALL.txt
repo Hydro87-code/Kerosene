@@ -12,14 +12,13 @@ INSTALL
 NEW IN BETA 7 (tried in a simulator, not yet on a console)
   Replace a Garage     finds the game's record of each vehicle now. Beta 6 refused every time.
   Vehicle
-  Answers on screen    Replace a Garage Vehicle and Take Into Paint Shop always say what happened. In beta 6 a refusal only went
+  Answers on screen    Replace a Garage Vehicle always says what happened. In beta 6 a refusal only went
                        to the log, so the button looked dead.
+  Taken out            Take Into Paint Shop: the shop refuses the vehicle anyway.
 
 NEW IN BETA 6 (tried in a simulator, not yet on a console)
   Paint All            Mod Shop > Paint All: one color on the whole vehicle, or on one section. It takes a livery or
                        factory paint off first (you can turn that off). Back to Stock undoes it.
-  Take Into Paint Shop Mod Shop > Take Into Paint Shop: gets any vehicle ready to register at a Pay 'n' Spray or Moses' garage and
-                       moves it past a door that stays shut. The shop itself can still refuse some models.
   Replace a Garage     Mod Shop > Replace a Garage Vehicle: lists the vehicles in your garages; pick one and the vehicle you're
   Vehicle              in takes its place, no shop needed. It changes your save for good: MAKE A SEPARATE SAVE FIRST.
                        A free spot can't be filled directly yet: register any car a shop takes, park it, then replace it.

@@ -532,25 +532,7 @@ static bool paintCheck(ps5sim::Harness& h) {
     for (const auto& p : own) back = back && h.fitted(p.second, -1) == p.first;
     for (int s = 3; s <= 5; ++s) back = back && !h.fitted(slot[s - 1], -1) && !h.fitted(0xF1000000u + uint32_t(s), -1);
     CHK(back, "every part back, and nothing left behind");
-    // Take Into Paint Shop: ready (stolen, no tracker), forward and back; a registered car is left alone.
-    h.fitted(0x8C570222u, 0x3A402C7E);
-    CHK(h.select("Take Into Paint Shop"), "Take Into Paint Shop");
-    tap(0x1000); h.frames(5);
-    h.registered(true);
-    CHK(h.select("Get It Ready"), "Get It Ready");
-    tap(0x1000); h.frames(20);
-    CHK(!h.stolen() && h.fitted(0x8C570222u, -1), "a registered car isn't touched");
-    h.registered(false);
-    tap(0x1000); h.frames(120);
-    CHK(h.stolen() && !h.fitted(0x8C570222u, -1), "marked stolen, the tracker off");
-    float a[3], b[3], c[3];
-    h.where(0, a);
-    CHK(h.select("Move Forward"), "Move Forward");
-    tap(0x1000); h.frames(5); h.where(0, b);
-    CHK(fabsf(hypotf(b[0] - a[0], b[1] - a[1]) - 6.f) < 0.2f, "6 m on (%.2f)", hypotf(b[0] - a[0], b[1] - a[1]));
-    CHK(h.select("Undo Move"), "Undo Move");
-    tap(0x1000); h.frames(5); h.where(0, c);
-    CHK(hypotf(c[0] - a[0], c[1] - a[1]) < 0.2f, "and back");
+    for (int id = 0; id < ui::menuCount(); ++id) if (ui::get(id).title == "Take Into Paint Shop") CHK(false, "Take Into Paint Shop is gone");
     ui::close(); h.frames(30);
     // Replace a Garage Vehicle: the one picked becomes the one you're in, the others stay, and one the game can't place is refused.
     bool console = false;
