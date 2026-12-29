@@ -10,9 +10,11 @@ INSTALL
   3. Start the game. "Kerosene v0.15.0 BETA 12, PS5 ONLY" shows when it's ready.
 
 NEW IN BETA 12 (tried in a simulator, not yet on a console)
-  Garage vehicles      After you add, replace or rename one: save to a NEW slot and load that save, then bring the vehicle out.
-                       The game only goes through your garages again when a save is loaded. A crash was reported without this.
-                       If it still crashes, send VIModLoader.log before you start the game again.
+  Add to the Next      no longer picks a second garage of the same property. The game doesn't look in that one: a vehicle
+  Free Spot            added there got another vehicle's spot, and the game crashed as Scooter Bros delivered it.
+                       If beta 11 added one for you: don't bring it out. Load a save from before you added it.
+  Garage vehicles      After you add, replace or rename one, it's still safest to save to a NEW slot and load that save, then
+                       bring the vehicle out. If it crashes, send VIModLoader.log before you start the game again.
 
 NEW IN BETA 11 (tried in a simulator, not yet on a console)
   Open Nearest Vault   World > Open Nearest Vault works on a PS5 now, through the calls the game's own missions open doors with.

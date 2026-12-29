@@ -18,10 +18,12 @@
 // which took only ids on that list, refused every time). The other two ways still need the id on the list. Two vehicles with
 // the same record, or one with none, are never written to, and the update call says no to a record that isn't there.
 // A free spot: the garage item's slots with nothing in them, as the scripts look for one.
-// After any of these: a save loaded before the vehicle is brought out. The scripts' vehicle service goes through the garages
-// once, when a save has loaded (its "loaded" callback clears its list); a character switch (Update Body Now) doesn't. A crash
-// was reported on a console (29 Dec, beta 11) with a vehicle added and brought out by the phone app without a load; its
-// cause isn't known yet.
+// A property can have two garage items in the inventory, and the game's scripts only ever look in one: they find a vehicle's
+// place by property and slot. A vehicle put in the other one has a place that's another vehicle's, and as the phone app
+// brings it out, the scripts move what's at that place instead. That's how beta 11 crashed a console (29 Dec: the one added
+// was in slot 1 of a property whose slot 1 had a car, and the scripts stopped in the app's "has been delivered" step). So of
+// two for one property only the one with vehicles in it is used, and never a place that's taken by property and slot.
+// After any of these a save loaded before the vehicle is brought out is still advised; it's not known to be needed.
 // The names of the slots and items: the inventory as the game files name it. Natives only.
 #include "kerosene.h"
 
@@ -529,6 +531,15 @@ void start() {
     util::answer("Replacing it: stay in the vehicle");
     g_pending = {true, v, *c, util::now() + 1.5, false};
 }
+// Another vehicle has this place, as the game knows places: a property and a slot in it, not which of its garages.
+bool placeTaken(uint32_t property, uint32_t slot) {
+    return std::any_of(g_cars.begin(), g_cars.end(), [&](const Car& c) { return c.property == property && c.slot == slot; });
+}
+// Whether the game's scripts look in this garage: of two for one property, the one with vehicles in it (see the top).
+bool gameUses(const Garage& g) {
+    const auto n = std::count_if(g_garages.begin(), g_garages.end(), [&](const Garage& o) { return o.property == g.property; });
+    return n < 2 || std::any_of(g_cars.begin(), g_cars.end(), [&](const Car& c) { return c.parent[0] == g.guid[0] && c.parent[1] == g.guid[1]; });
+}
 // The next free spot, in the order of the garages.
 void startAdd() {
     const Vehicle v = game::vehicle();
@@ -537,15 +548,19 @@ void startAdd() {
     read();
     const int id = myInventory();
     const Garage* at = nullptr;
+    bool passed = false;
     Car c;
     for (const Garage& g : g_garages) {
         const uint32_t slot = freeSlot(id, g);
-        util::log("garage: %d (item %08X, property %08X): free %08X", g.number, g.item, g.property, slot);
-        if (!slot || at) continue;
+        const bool no = slot && (!gameUses(g) || placeTaken(g.property, slot));
+        util::log("garage: %d (item %08X, property %08X): free %08X%s", g.number, g.item, g.property, slot, no ? ", not one the game uses" : "");
+        passed = passed || no;
+        if (!slot || no || at) continue;
         at = &g;
         memcpy(c.parent, g.guid, 16);
         c.slot = slot, c.property = g.property, c.garage = g.number, c.spot = spotOf(slot) + 1;
     }
+    if (!at && passed) return util::answer("No free spot the game can use: replace a vehicle instead");
     if (!at) return util::answer(g_garages.empty() ? "No garage found" : "Every garage is full: replace a vehicle instead");
     vtrackers::watch(v, true, std::string(), true);
     util::answer("Adding it: stay in the vehicle");

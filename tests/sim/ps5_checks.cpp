@@ -633,6 +633,15 @@ static bool paintCheck(ps5sim::Harness& h) {
         CHK(said("spot 5"), "said: %s", last().c_str());
         h.select("Add to the Next Free Spot"); tap(0x1000); h.frames(300);
         CHK(said("full") && h.records() == 3, "every spot taken: %s", last().c_str());
+        // A property's second garage isn't one the game looks in (the crash of 29 Dec); another property's is
+        garage("patriot3"); h.twin(false);
+        CHK(h.select("Add to the Next Free Spot"), "Add, with two garages of one property"); tap(0x1000); h.frames(700);
+        CHK(h.inTwin() == 0 && h.entries() == "tempesta:AAAA0001 banshee:AAAA0002 stockade:00000000 patriot3:BBBB0001", "put in the one in use: %s, %d in the other", h.entries().c_str(), h.inTwin());
+        h.select("Add to the Next Free Spot"); tap(0x1000); h.frames(700);
+        CHK(h.inTwin() == 0 && h.records() == 3 && said("the game can use"), "that one full: nothing added: %s", last().c_str());
+        garage("patriot3"); h.twin(true);
+        h.select("Add to the Next Free Spot"); tap(0x1000); h.frames(700);
+        CHK(h.records() == 3, "another property's garage is still used");
         for (int k : {0, 2})
             for (int how = 0; how <= 2; ++how) {
                 h.requests(1, k, 1, how, false);

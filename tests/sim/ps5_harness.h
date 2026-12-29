@@ -38,6 +38,8 @@ struct Harness {
     std::function<void(int seconds)> clock;  // the game's clock on (or back)
     std::function<void(const std::vector<std::pair<std::string, uint32_t>>& cars, bool console)> garage;  // model, record, a car a spot; console: only the item's data says which record
     std::function<bool(uint32_t record, const std::string& model, bool damage)> stored;  // the record holds this
+    std::function<void(bool other)> twin;  // a second garage, of the same property or of another
+    std::function<int()> inTwin;  // vehicles in it
     std::function<std::string()> entries;  // the garage's spots: the model an entry is of and the record it's for, "-" a free one
     std::function<void(int types, int kind, int from, int how, bool drop)> requests;  // how the game takes them (sim.cpp, g_simTxBad)
     std::function<void(int way)> vaultDoor;  // one near you that opens this way (1, 2; 0: never); -1: none

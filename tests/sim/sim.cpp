@@ -5853,6 +5853,12 @@ static int ps5Run(const std::string& what) {
             if (cars[i].second) g_simStored[cars[i].second] = {mkey(cars[i].first), i % 2 == 0};
         }
     };
+    // the same property's second garage, empty; other: one of another property instead
+    h.twin = [](bool other) {
+        if (other) invAdd(8, 2, 0xAB0DE005u, false), invAdd(9, 8, 0xAB0DE002u, false);
+        invAdd(7, other ? 9 : 5, joaat("garage_04"), false);
+    };
+    h.inTwin = [] { int n = 0; for (auto& r : g_inv) n += r.second.parent == 7; return n; };
     h.stored = [](uint32_t record, const std::string& model, bool damage) {
         auto f = g_simStored.find(record);
         return f != g_simStored.end() && f->second == std::make_pair(mkey(model), damage) && g_simSetups <= 3;  // those made when the vehicle was picked, and when its record was looked for
