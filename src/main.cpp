@@ -324,6 +324,9 @@ void uiMain() {
             PERF("bodyguards::tick", bodyguards::tick(now));
             PERF("world::tick", world::tick(now));
             PERF("restricted::tick", restricted::tick(now));  // No Restricted Areas
+#ifdef KEROSENE_PS5
+            PERF("vault::tick", vault::tick(now));  // Open Nearest Vault
+#endif
             PERF("sandbox::tick", sandbox::tick(now));  // Sandbox (0.12.0, Gamen0ut's #174)
             PERF("noclip::tick", noclip::tick(now, dt));
             PERF("animals::tick", animals::tick(now));

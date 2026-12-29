@@ -683,6 +683,9 @@ static bool simWantedNative(const std::string& n, const std::vector<uint64_t>& c
     return true;
 }
 
+static int g_simVault = -1, g_simVaultFlags = 0;  // Open Nearest Vault: the way the door near you opens
+static float g_simVaultRatio = 0;
+static uint64_t g_simVaultId = 0;
 static bool g_simNewYou = false;  // h.newYou: your ped isn't PLAYER any more, and sits in your car
 static bool simYou(uint64_t id) { return id == PLAYER || (g_simNewYou && id == g_playerPed); }
 uint64_t* nativeCall() {
@@ -738,6 +741,11 @@ uint64_t* nativeCall() {
         auto f = g_simItemData.find(((uint64_t*)E(1))[0]);
         if (f != g_simItemData.end() && g_inv.count(f->first)) { memcpy(d, f->second.data(), 64); const uint64_t h = simType(77) | 0x0400000000000000ull; memcpy(d, &h, 8); g_ret[0] = (uint64_t)d; }
     }
+    else if (n == "GET_CLOSEST_OBJECT_OF_TYPE") { float r = fcell(c[2]); retEnt(g_simVault >= 0 && c[3] == 0x88F8E77793317CE0ull && r == 10.f ? g_simVaultId : 0); }
+    else if (n == "_0x00D31BCE46639701") g_ret[0] = g_simVaultId && E(0) == g_simVaultId ? 0xD0012345u : 0;
+    else if (n == "_0x568293CB26F4DBBC") memcpy(&g_ret[0], &g_simVaultRatio, 4);
+    else if (n == "_0x395269F19E3F424E") g_simVaultFlags = E(0) == 0xD0012345u ? int(E(2)) : 0;
+    else if (n == "_0xD86113579EC79365") { if (E(0) == 0xD0012345u && (g_simVaultFlags & 0x01000001) == 0x01000001 && fcell(c[1]) == 1.f && g_simVault == (E(3) ? 2 : 1)) g_simVaultRatio = -1.f; }
     else if (n == "_0x33A0BCDC3D828DE9") {  // an item added at a place
         const uint8_t* o = (const uint8_t*)E(1); uint64_t h, parent; uint32_t item, slot; int count;
         memcpy(&h, o, 8); memcpy(&item, o + 0x14, 4); memcpy(&parent, o + 0x18, 8); memcpy(&slot, o + 0x28, 4); memcpy(&count, o + 0x2C, 4);
@@ -5870,6 +5878,11 @@ static int ps5Run(const std::string& what) {
     h.requests = [](int types, int kind, int from, int how, bool drop) {
         g_simTypes = types, g_simTxHow = how, g_simDropRecord = drop;
         for (int i = 0; i < 3; ++i) g_simTxBad[i] = i == kind ? from : 0, g_simTxN[i] = 0;
+    };
+    h.vaultDoor = [](int way) {
+        g_simVault = way, g_simVaultRatio = 0;
+        const Ent at = playerPos();
+        if (!g_simVaultId) g_simVaultId = newEnt(2, 0x88F8E77793317CE0ull, at.x + 2.f, at.y, at.z, 0.f);
     };
     h.records = [] { return int(g_simStored.size()); };
     h.noItem = [](const std::string& model, bool none) { const uint32_t i = joaat(("vehiclespec_" + model + "_base_spec_item").c_str()); if (none) g_simNoItem.insert(i); else g_simNoItem.erase(i); };

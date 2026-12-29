@@ -40,6 +40,7 @@ struct Harness {
     std::function<bool(uint32_t record, const std::string& model, bool damage)> stored;  // the record holds this
     std::function<std::string()> entries;  // the garage's spots: the model an entry is of and the record it's for, "-" a free one
     std::function<void(int types, int kind, int from, int how, bool drop)> requests;  // how the game takes them (sim.cpp, g_simTxBad)
+    std::function<void(int way)> vaultDoor;  // one near you that opens this way (1, 2; 0: never); -1: none
     std::function<int()> records;
     std::function<void(const std::string& model, bool none)> noItem;
     std::function<void(bool on)> registered;  // the game has the car as yours

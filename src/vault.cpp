@@ -20,6 +20,10 @@
 // checks the routines again). A fault partway through opening is not undone: the door may be left with some lock layers
 // changed and not fully open; the game's own door code puts it right as it does for any door. A read that faults is
 // only a stale object slot and is skipped. Game build 1.0.2.1 only. Credit: README and release\THIRD-PARTY.txt.
+//
+// The PS5 build (beta 11) can't use any of those addresses. It finds the same two doors with GET_CLOSEST_OBJECT_OF_TYPE and
+// opens them the way the game's own scripts force a door: its door handle from the object, their "unlocked" and "forced"
+// flags on it, then its open ratio. They do it in two ways, so the second is tried when the first leaves it shut. Natives only.
 #include "kerosene.h"
 
 #include <cmath>
@@ -30,7 +34,29 @@ namespace {
 constexpr float kRadius = 10.0f;  // metres around you
 constexpr uint64_t kVaultModels[] = {0x88F8E77793317CE0ull, 0xEE9320A659DC5F42ull};
 
-#if defined(_WIN32) && defined(_MSC_VER)
+#ifdef KEROSENE_PS5
+constexpr uint64_t kDoorOf = 0x00D31BCE46639701ull;    // (object) -> its door
+constexpr uint64_t kDoorFlags = 0x395269F19E3F424Eull;  // (door, BOOL, on, the same for a second and third set)
+constexpr uint64_t kDoorOpen = 0xD86113579EC79365ull;   // (door, float ratio, BOOL, how)
+constexpr uint64_t kDoorRatio = 0x568293CB26F4DBBCull;  // (door) -> float
+constexpr uint64_t kClosest = 0xB6C9BC961EBC05DDull;
+constexpr int kUnlocked = 1, kForced = 0x01000000, kHeldOpen = 0x04000000;
+
+struct Opening { Any door = 0; float was = 0; int way = 0; double at = 0; } g_opening;
+
+float ratioOf(Any door) { return std::fabs(vh::invoke<float>(kDoorRatio, door)); }
+void tryWay(int way) {
+    g_opening.way = way, g_opening.at = util::now() + 2.0;
+    const Any door = g_opening.door;
+    if (way == 1) {
+        vh::invoke<void>(kDoorFlags, door, TRUE, kUnlocked | kForced | kHeldOpen, 0, 0);
+        vh::invoke<void>(kDoorOpen, door, 1.0f, FALSE, 0);
+    } else {
+        vh::invoke<void>(kDoorFlags, door, FALSE, kUnlocked | kForced, 0, 0);
+        vh::invoke<void>(kDoorOpen, door, 1.0f, FALSE, 2);
+    }
+}
+#elif defined(_WIN32) && defined(_MSC_VER)
 constexpr uint64_t kObjectPoolRva = 0x0ABBE2E8;
 constexpr uint64_t kPlayerRva = 0x0AB56E38;
 constexpr uint64_t kDoorCompRva = 0x04FBBE70;     // comp* (uint32 entity id)
@@ -213,6 +239,51 @@ void faulted(uint64_t door) {
 #endif
 }  // namespace
 
+#ifdef KEROSENE_PS5
+void openNearest() {
+    if (g_opening.door) return util::answer("Opening the vault");
+    if (!game::exists(game::me())) return util::answer("Open Nearest Vault: no player right now");
+    for (uint64_t n : {kDoorOf, kDoorFlags, kDoorOpen, kDoorRatio, kClosest})
+        if (!game::nativeOk(n)) {
+            util::log("vault: VIModLoader has no %016llX", (unsigned long long)n);
+            return util::answer("VIModLoader can't do this on a PS5 yet");
+        }
+    const Vector3 me = ENTITY::GET_ENTITY_COORDS(game::me(), TRUE);
+    Entity best;
+    float dist = 0;
+    for (uint64_t model : kVaultModels) {
+        const Entity e = vh::invoke<Entity>(kClosest, me, kRadius, Any(model), FALSE, FALSE, FALSE);
+        if (!game::exists(e)) continue;
+        const Vector3 p = ENTITY::GET_ENTITY_COORDS(e, FALSE);
+        const float d = std::sqrt((p.x - me.x) * (p.x - me.x) + (p.y - me.y) * (p.y - me.y) + (p.z - me.z) * (p.z - me.z));
+        if (!best.valid() || d < dist) best = e, dist = d;
+    }
+    if (!best.valid()) {
+        util::log("vault: no vault door within 10 m of %.1f %.1f %.1f", me.x, me.y, me.z);
+        return util::answer("No vault door within 10 m");
+    }
+    const Any door = vh::invoke<Any>(kDoorOf, best);
+    if (!door) {
+        util::log("vault: the object %.1f m away has no door", dist);
+        return util::answer("This vault door can't be opened");
+    }
+    const float was = ratioOf(door);
+    util::log("vault: door %016llX, %.1f m away, open ratio %.2f", (unsigned long long)door, dist, was);
+    if (was >= 0.97f) return util::answer("The vault is already open");
+    g_opening.door = door, g_opening.was = was;
+    tryWay(1);
+    util::answer("Opening the vault");
+}
+void tick(double now) {
+    if (!g_opening.door || now < g_opening.at) return;
+    const float is = ratioOf(g_opening.door);
+    util::log("vault: way %d: open ratio %.2f -> %.2f", g_opening.way, g_opening.was, is);
+    if (is < 0.5f && is < g_opening.was + 0.05f && g_opening.way == 1) return tryWay(2);
+    g_opening.door = 0;
+    if (is >= 0.5f || is >= g_opening.was + 0.05f) return util::answer("Vault opened");
+    util::answer("The vault didn't open. Please send VIModLoader.log");
+}
+#else
 void openNearest() {
 #if defined(_WIN32) && defined(_MSC_VER)
     if (!game::exists(game::me())) {
@@ -259,4 +330,5 @@ void openNearest() {
     util::notify("Open Nearest Vault: needs game build 1.0.2.1");
 #endif
 }
+#endif
 }  // namespace vault

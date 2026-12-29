@@ -1,13 +1,17 @@
-Kerosene for PS5 - v0.15.0 BETA 10 (0.15.0-ps5-beta.10)
+Kerosene for PS5 - v0.15.0 BETA 11 (0.15.0-ps5-beta.11)
 PS5 ONLY: for VIModLoader. It is not the PC version; don't put it in a PC mods folder.
 
 INSTALL
   1. Set up VIModLoader (github.com/flashierpeak/VIModLoader).
   2. Close GTA VI. Copy Kerosene.asi and the Kerosene folder to  /data/GTAVI-MODS/  on the console.
-     Updating from beta 3 to 9: Kerosene.asi is enough. From beta 1 or 2: copy both again and let them replace the old files.
+     Updating from beta 3 to 10: Kerosene.asi is enough. From beta 1 or 2: copy both again and let them replace the old files.
      Your own settings.ini, vehicles_saved.ini and outfits aren't in this download, so they stay as they are.
      Use the newest VIModLoader (beta 0.33 or later).
-  3. Start the game. "Kerosene v0.15.0 BETA 10, PS5 ONLY" shows when it's ready.
+  3. Start the game. "Kerosene v0.15.0 BETA 11, PS5 ONLY" shows when it's ready.
+
+NEW IN BETA 11 (tried in a simulator, not yet on a console)
+  Open Nearest Vault   World > Open Nearest Vault works on a PS5 now, through the calls the game's own missions open doors with.
+                       Stand within 10 m of the vault door. If it stays shut it says so: send VIModLoader.log then.
 
 NEW IN BETA 10 (tried in a simulator, not yet on a console)
   Replace a Garage     makes the garage entry new too, the way a shop does when it registers a vehicle, so the game's own
@@ -49,7 +53,7 @@ NEW IN BETA 4 (tried in a simulator, not yet on a console)
                        Mod Shop: the game's own list of slots and parts, and Full Upgrade by it.
                        Police Siren, and matching or reading the vehicle's own paint and parts.
   Marked N/A           VIModLoader has nothing behind these yet, so now they say so: Body Shape, Drivetrain & Sound,
-                       Restricted Areas, Open Nearest Vault, Wardrobe Anywhere, No Recoil, Remove All Ammo.
+                       Restricted Areas, Wardrobe Anywhere, No Recoil, Remove All Ammo.
 
 NEW IN BETA 3 (tried in a simulator, not yet on a console)
   Previews             Vehicle Spawner, variants and Ped Spawner show what you'd get, quicker, moving along with you.

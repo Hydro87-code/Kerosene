@@ -99,7 +99,7 @@ static void padCheck(ps5sim::Harness& h) {
     auto noted = [&](const char* what) { return std::any_of(h.notes->begin(), h.notes->end(), [&](const std::string& s) { return s.find(what) != std::string::npos; }); };
 
     printf("== labels\n");
-    CHK(noted("v0.15.0 BETA 10, PS5 ONLY: R1 + Left opens the menu"), "the start notification: version, beta, PS5 only, the buttons");
+    CHK(noted("v0.15.0 BETA 11, PS5 ONLY: R1 + Left opens the menu"), "the start notification: version, beta, PS5 only, the buttons");
     CHK(std::string(KEROSENE_VERSION_STRING).find("ps5-beta") != std::string::npos, "version text %s", KEROSENE_VERSION_STRING);
 
     printf("== the menu\n");
@@ -387,7 +387,7 @@ namespace ui { int testPageByTitle(const char* title); }
 static bool wholeCheck(ps5sim::Harness& h) {
     // What VIModLoader has no code for says so, instead of failing when it's picked. (Wardrobe is made when it's opened.)
     ui::open(), h.frames(10), ui::push(ui::testPageByTitle("Wardrobe")), h.frames(10), ui::close(), h.frames(10);
-    for (const char* row : {"No Recoil", "Remove All Ammo", "Open Nearest Vault", "Restricted Areas", "Body Shape", "Wardrobe Anywhere", "Drivetrain & Sound"}) {
+    for (const char* row : {"No Recoil", "Remove All Ammo", "Restricted Areas", "Body Shape", "Wardrobe Anywhere", "Drivetrain & Sound"}) {
         int there = 0, said = 0;
         for (int i = 0; i < ui::menuCount(); ++i)
             for (const ui::Item& it : ui::get(i).items)
@@ -674,7 +674,33 @@ static bool paintCheck(ps5sim::Harness& h) {
 }
 
 // Heal & Restore Vitals gives a meal's three buffs, once each, and they end.
+// Open Nearest Vault: found, opened the first way or the second, or said not to have.
+static void vaultCheck(ps5sim::Harness& h) {
+#define CHK(c, ...) h.check(bool(c), util::fmt(__VA_ARGS__))
+    int page = -1;
+    for (int id = 0; id < ui::menuCount(); ++id) for (const ui::Item& it : ui::get(id).items) if (it.label == "Open Nearest Vault" && page < 0) page = id;
+    ui::open(); h.frames(10); ui::push(page); h.frames(5);
+    CHK(h.select("Open Nearest Vault"), "the vault row");
+    auto press = [&] { h.pad(0x1000); h.frames(2); h.pad(0); h.frames(330); return h.notes->back(); };
+    h.vaultDoor(-1);
+    std::string said = press();
+    CHK(said.find("No vault door within 10 m") != std::string::npos, "no door: %s", said.c_str());
+    for (int way : {1, 2}) {
+        h.vaultDoor(way);
+        said = press();
+        CHK(said.find("Vault opened") != std::string::npos, "opens the way %d: %s", way, said.c_str());
+        said = press();
+        CHK(said.find("already open") != std::string::npos, "open already: %s", said.c_str());
+    }
+    h.vaultDoor(0);
+    said = press();
+    CHK(said.find("didn't open") != std::string::npos, "one that stays shut: %s", said.c_str());
+    h.vaultDoor(-1);
+    ui::close(); h.frames(30);
+#undef CHK
+}
 static bool buffCheck(ps5sim::Harness& h) {
+    vaultCheck(h);
 #define CHK(c, ...) h.check(bool(c), util::fmt(__VA_ARGS__))
     const char* const kBuffs[] = {"_0xB47AFE1F79A7F3AB", "_0x5C7300FDB87C96D6", "_0x21568C7116B0B85B"};
     auto calls = [&](uint32_t on) { std::string s; for (const char* b : kBuffs) s += util::fmt("%d ", h.count(b, on)); return s; };

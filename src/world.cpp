@@ -480,7 +480,6 @@ int buildWorld(int timeM) {
                 "Opens the nearest bank vault door within 10 m of you, through the game's own door code: it swings "
                 "open as if unlocked. Stand by the vault door first. Game build 1.0.2.1 only.",
                 [] { vault::openNearest(); })
-        .notOnPs5()
         .markNew("0.15.0");
     restricted::addItems(id);
     return id;
