@@ -65,6 +65,22 @@ struct alignas(16) Request {
     uint8_t b[0x60] = {};
     template <typename T> void put(int o, T v) { memcpy(b + o, &v, sizeof v); }
 };
+// What's sent stays in memory, unchanged, long after the call: the game does a request some frames later, and nothing says it
+// has its own copy by then (until beta 11 these were on the stack).
+constexpr int kKept = 64;
+Request& fresh() {
+    static Request kept[kKept];
+    static int next = 0;
+    return kept[next++ % kKept] = Request();
+}
+uint32_t* keepData(const uint32_t data[16]) {
+    struct alignas(16) Data { uint32_t d[32]; };  // room behind the fields
+    static Data kept[kKept];
+    static int next = 0;
+    Data& k = kept[next++ % kKept] = Data();
+    memcpy(k.d, data, 16 * sizeof(uint32_t));
+    return k.d;
+}
 uint32_t send(uint64_t native, int inventory, Request& r, const char* what) {
     const uint32_t id = uint32_t(vh::invoke<int>(native, inventory, Any(reinterpret_cast<uint64_t>(r.b))));
     util::log("garage: %s: %08X", what, id);
@@ -120,23 +136,22 @@ bool ready(uint64_t object) {
 }
 uint32_t remove(int inventory, const uint64_t guid[2], uint32_t item) {
     if (!g_remove) return 0;
-    Request r;
+    Request& r = fresh();
     r.put(0x00, g_remove), r.put(0x08, util::joaat("removed")), r.put(0x10, util::joaat("Vehicles")), r.put(0x14, item), r.put(0x18, guid[0]), r.put(0x20, guid[1]), r.put(0x28, uint64_t(1));
     return send(kRemove, inventory, r, "take the old entry out");
 }
 uint32_t add(int inventory, uint32_t item, const uint64_t parent[2], uint32_t slot) {
     if (!g_add) return 0;
-    Request r;
+    Request& r = fresh();
     r.put(0x00, g_add), r.put(0x08, kDefault), r.put(0x10, 0xECEB95A9u), r.put(0x14, item), r.put(0x18, parent[0]), r.put(0x20, parent[1]);
     r.put(0x28, slot), r.put(0x2C, 1), r.put(0x30, 0x82F1E033u), r.put(0x34, -1);
     return send(kAdd, inventory, r, "add the new entry");
 }
 uint32_t setData(int inventory, const uint64_t guid[2], uint32_t item, const uint32_t data[16]) {
     if (!g_set) return 0;
-    alignas(16) uint32_t d[16];
-    memcpy(d, data, sizeof d);
+    uint32_t* const d = keepData(data);
     d[1] &= 0x00FFFFFFu;  // the type alone, without the collector's marks
-    Request r;
+    Request& r = fresh();
     r.put(0x00, g_set), r.put(0x08, 0x5FC0CEBBu), r.put(0x10, util::joaat("Vehicles")), r.put(0x14, guid[0]), r.put(0x1C, guid[1]), r.put(0x24, item);
     r.put(0x28, uint64_t(reinterpret_cast<uintptr_t>(d)));
     return send(kSetData, inventory, r, "write the entry's data");

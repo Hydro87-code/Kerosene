@@ -99,7 +99,7 @@ static void padCheck(ps5sim::Harness& h) {
     auto noted = [&](const char* what) { return std::any_of(h.notes->begin(), h.notes->end(), [&](const std::string& s) { return s.find(what) != std::string::npos; }); };
 
     printf("== labels\n");
-    CHK(noted("v0.15.0 BETA 11, PS5 ONLY: R1 + Left opens the menu"), "the start notification: version, beta, PS5 only, the buttons");
+    CHK(noted("v0.15.0 BETA 12, PS5 ONLY: R1 + Left opens the menu"), "the start notification: version, beta, PS5 only, the buttons");
     CHK(std::string(KEROSENE_VERSION_STRING).find("ps5-beta") != std::string::npos, "version text %s", KEROSENE_VERSION_STRING);
 
     printf("== the menu\n");

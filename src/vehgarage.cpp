@@ -18,6 +18,10 @@
 // which took only ids on that list, refused every time). The other two ways still need the id on the list. Two vehicles with
 // the same record, or one with none, are never written to, and the update call says no to a record that isn't there.
 // A free spot: the garage item's slots with nothing in them, as the scripts look for one.
+// After any of these: a save loaded before the vehicle is brought out. The scripts' vehicle service goes through the garages
+// once, when a save has loaded (its "loaded" callback clears its list); a character switch (Update Body Now) doesn't. A crash
+// was reported on a console (29 Dec, beta 11) with a vehicle added and brought out by the phone app without a load; its
+// cause isn't known yet.
 // The names of the slots and items: the inventory as the game files name it. Natives only.
 #include "kerosene.h"
 
@@ -386,13 +390,13 @@ void over(bool done, bool lost) {
             if (j.now.d[8] && game::nativeOk(kForget)) vh::invoke<void>(kForget, int(j.now.d[8]));
             return util::answer("The game didn't take it: nothing was added. Please send VIModLoader.log");
         }
-        return util::answer("%s is in garage %d, spot %d. Take it out to check, before you save", in, j.c.garage, j.c.spot);
+        return util::answer("%s is in garage %d, spot %d. Save to a new slot and load it before you bring it out", in, j.c.garage, j.c.spot);
     }
     const uint64_t item = done ? j.model : j.c.model;
     holds(j.undo || !done ? j.old.d[8] : j.now.d[8], item, j.model);
-    if (j.what == Job::Rename) return done ? util::answer("The phone app calls it %s now. Check, before you save", in)
+    if (j.what == Job::Rename) return done ? util::answer("The phone app calls it %s now. Save to a new slot and load it before you bring it out", in)
                                            : util::answer("The game didn't take the new name: nothing changed. Please send VIModLoader.log");
-    if (done) util::answer("%s took the place of %s, by name too. Take it out of that garage to check, before you save", in, out);
+    if (done) util::answer("%s took the place of %s, by name too. Save to a new slot and load it before you bring it out", in, out);
     else util::answer("%s took the place of %s, but the phone app keeps the old name. Please send VIModLoader.log", in, out);
 }
 void failed() {
@@ -596,7 +600,7 @@ void finish() {
     g_readAt = -100;
     if (item == c.item) {
         holds(c.record, c.model, model);
-        return util::answer("%s took the place of %s. Take it out of that garage to check, before you save", mine.c_str(), label(c).c_str());
+        return util::answer("%s took the place of %s. Save to a new slot and load it before you bring it out", mine.c_str(), label(c).c_str());
     }
     if (begin(Job::Replace, c, item, model, v, mine, label(c))) return;
     holds(c.record, c.model, model);
@@ -649,8 +653,8 @@ void buildAsk(ui::Menu& m) {
         })
         .action("Replace It", "The garage vehicle is gone for good once the game saves. Make a separate save first: loading it is the only "
                 "way back.", [] { start(); })
-        .action("Good to Know", "Its entry in the garage is made new too, as a shop does it, so the phone app has the right name. If the phone "
-              "still shows the old one, save and load.", [] {});
+        .action("Good to Know", "Its entry in the garage is made new too, as a shop does it. The game goes through your garages again only when a "
+                "save is loaded: save to a new slot and load it before you bring the vehicle out.", [] {});
     if (!g_pick.was.empty())
         m.action("Correct Its Name", util::fmt(i18n::tr("The phone app still calls this %s. This gives it its real name there. Make a separate save first.").c_str(),
                                                g_pick.was.c_str()), [] { rename(); });

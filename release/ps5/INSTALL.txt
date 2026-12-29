@@ -1,13 +1,18 @@
-Kerosene for PS5 - v0.15.0 BETA 11 (0.15.0-ps5-beta.11)
+Kerosene for PS5 - v0.15.0 BETA 12 (0.15.0-ps5-beta.12)
 PS5 ONLY: for VIModLoader. It is not the PC version; don't put it in a PC mods folder.
 
 INSTALL
   1. Set up VIModLoader (github.com/flashierpeak/VIModLoader).
   2. Close GTA VI. Copy Kerosene.asi and the Kerosene folder to  /data/GTAVI-MODS/  on the console.
-     Updating from beta 3 to 10: Kerosene.asi is enough. From beta 1 or 2: copy both again and let them replace the old files.
+     Updating from beta 3 to 11: Kerosene.asi is enough. From beta 1 or 2: copy both again and let them replace the old files.
      Your own settings.ini, vehicles_saved.ini and outfits aren't in this download, so they stay as they are.
      Use the newest VIModLoader (beta 0.33 or later).
-  3. Start the game. "Kerosene v0.15.0 BETA 11, PS5 ONLY" shows when it's ready.
+  3. Start the game. "Kerosene v0.15.0 BETA 12, PS5 ONLY" shows when it's ready.
+
+NEW IN BETA 12 (tried in a simulator, not yet on a console)
+  Garage vehicles      After you add, replace or rename one: save to a NEW slot and load that save, then bring the vehicle out.
+                       The game only goes through your garages again when a save is loaded. A crash was reported without this.
+                       If it still crashes, send VIModLoader.log before you start the game again.
 
 NEW IN BETA 11 (tried in a simulator, not yet on a console)
   Open Nearest Vault   World > Open Nearest Vault works on a PS5 now, through the calls the game's own missions open doors with.
