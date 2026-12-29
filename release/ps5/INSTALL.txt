@@ -1,13 +1,22 @@
-Kerosene for PS5 - v0.15.0 BETA 9 (0.15.0-ps5-beta.9)
+Kerosene for PS5 - v0.15.0 BETA 10 (0.15.0-ps5-beta.10)
 PS5 ONLY: for VIModLoader. It is not the PC version; don't put it in a PC mods folder.
 
 INSTALL
   1. Set up VIModLoader (github.com/flashierpeak/VIModLoader).
   2. Close GTA VI. Copy Kerosene.asi and the Kerosene folder to  /data/GTAVI-MODS/  on the console.
-     Updating from beta 3 to 8: Kerosene.asi is enough. From beta 1 or 2: copy both again and let them replace the old files.
+     Updating from beta 3 to 9: Kerosene.asi is enough. From beta 1 or 2: copy both again and let them replace the old files.
      Your own settings.ini, vehicles_saved.ini and outfits aren't in this download, so they stay as they are.
      Use the newest VIModLoader (beta 0.33 or later).
-  3. Start the game. "Kerosene v0.15.0 BETA 9, PS5 ONLY" shows when it's ready.
+  3. Start the game. "Kerosene v0.15.0 BETA 10, PS5 ONLY" shows when it's ready.
+
+NEW IN BETA 10 (tried in a simulator, not yet on a console)
+  Replace a Garage     makes the garage entry new too, the way a shop does when it registers a vehicle, so the game's own
+  Vehicle              Scooter Bros app should have the right name. If it still shows the old one, save and load once.
+  Correct Its Name     for one replaced on beta 9 or before: pick it on that page, then Correct Its Name.
+  Add to the Next      on the same page: puts the vehicle you're in into the first free spot of your garages.
+  Free Spot
+  Make a separate save before each of these, and check the vehicle and its name before you save over your game. If the game
+  doesn't take a step, the old entry is put back and it says so: send VIModLoader.log then.
 
 NEW IN BETA 9 (tried in a simulator, not yet on a console)
   Heal & Restore Vitals  the meal buffs last 24 hours of game time now (14 in beta 8).

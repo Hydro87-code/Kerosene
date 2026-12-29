@@ -34,9 +34,14 @@ struct Harness {
     // The Mod Shop: the slot each part goes in, the parts the game takes on your car, and what's in a slot of it
     std::function<void(const std::map<uint32_t, uint32_t>& slots, const std::set<uint32_t>& takes)> shop;
     std::function<bool()> stolen;
+    std::function<void()> newYou;  // another ped is you, as after a load
     std::function<void(int seconds)> clock;  // the game's clock on (or back)
     std::function<void(const std::vector<std::pair<std::string, uint32_t>>& cars, bool console)> garage;  // model, record, a car a spot; console: only the item's data says which record
     std::function<bool(uint32_t record, const std::string& model, bool damage)> stored;  // the record holds this
+    std::function<std::string()> entries;  // the garage's spots: the model an entry is of and the record it's for, "-" a free one
+    std::function<void(int types, int kind, int from, int how, bool drop)> requests;  // how the game takes them (sim.cpp, g_simTxBad)
+    std::function<int()> records;
+    std::function<void(const std::string& model, bool none)> noItem;
     std::function<void(bool on)> registered;  // the game has the car as yours
     std::function<uint32_t(uint32_t slot, int64_t put)> fitted;  // put >= 0: there from the start
     std::function<int(const std::string& name, uint32_t value)> count;  // calls of a native with this value as its on / off

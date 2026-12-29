@@ -580,6 +580,50 @@ static bool g_simRegistered = false;
 static std::map<uint32_t, std::pair<uint64_t, bool>> g_simStored;
 static std::map<std::pair<uint32_t, uint32_t>, uint32_t> g_simParked;
 static int g_simSetups = 0;
+static uint64_t g_simSetupOf = 0;
+// ... and as a shop registers one: the native program's types, the requests (done a few frames after they're sent), the data
+static std::map<uint64_t, std::array<uint32_t, 16>> g_simItemData;
+static int g_simTypes = 1;       // 0: the records don't hold the names
+static int g_simTxBad[3] = {};   // add, remove, data: from which one of them on it goes wrong (1: the first; 0: none)
+static int g_simTxHow = 0;       // 0: refused, 1: fails, 2: taken but nothing comes of it, 3: only that one refused
+static int g_simTxN[3] = {};
+static bool g_simDropRecord = false;  // the game forgets a record as its item goes
+static int g_simSpots = 4;
+static uint32_t g_simNextRecord = 0;
+static std::set<uint32_t> g_simNoItem;  // the game has no such item
+struct SimTx { double at = 0; int state = 1; bool fails = false; std::function<void()> done; };
+static std::map<uint32_t, SimTx> g_simTx;
+struct SimTypes {
+    static constexpr int kN = 4028;
+    alignas(16) uint8_t rec[kN][0x88] = {}, prog[0x150] = {}, self[24] = {};
+    explicit SimTypes(bool names) {
+        const uint64_t p = uint64_t(prog), t = uint64_t(rec);
+        const uint32_t name = 0x48391B87u, one = 1, end = kN;
+        memcpy(prog + 0x10, &name, 4); memcpy(prog + 0x30, &t, 8); memcpy(prog + 0x144, &one, 4);
+        const uint64_t s = uint64_t(self); memcpy(prog + 0x148, &s, 8);
+        memcpy(self, &p, 8); memcpy(self + 20, &end, 4);
+        for (uint32_t i = 0; i < kN; ++i) {
+            const uint64_t id = 0x1111111111111111ull + i; const uint32_t n = 0xC0000000u + i;
+            memcpy(rec[i] + 0x10, &id, 8); memcpy(rec[i] + 0x1C, &i, 4); memcpy(rec[i] + 0x50, &p, 8);
+            if (names) memcpy(rec[i] + 0x18, &n, 4);
+        }
+        const uint64_t id = 0x5C1D1191FBC36CF7ull; memcpy(rec[1466] + 0x10, &id, 8);
+        const std::pair<int, uint32_t> known[] = {{1466, 0xBF28708Fu}, {1470, 0xE9C2FAE6u}, {1501, 0x43AC7580u}, {77, 0x8D110ABCu}};
+        if (names) for (auto& k : known) memcpy(rec[k.first] + 0x18, &k.second, 4);
+    }
+};
+static SimTypes g_simNamed(true), g_simNameless(false);
+static uint64_t simType(int i) { return uint64_t((g_simTypes ? g_simNamed : g_simNameless).rec[i]); }
+static void simTxRun() { for (auto& t : g_simTx) if (t.second.state == 1 && g_simTime >= t.second.at) { t.second.state = t.second.fails ? 6 : 5; if (!t.second.fails && t.second.done) t.second.done(); } }
+static uint32_t simTxNew(int kind, std::function<void()> done) {
+    const int n = ++g_simTxN[kind], from = g_simTxBad[kind];
+    const bool bad = from && (g_simTxHow == 3 ? n == from : n >= from);
+    if (bad && (g_simTxHow == 0 || g_simTxHow == 3)) return 0;
+    static uint32_t next = 0x7A000000u;
+    SimTx t; t.at = g_simTime + 0.15; t.fails = bad && g_simTxHow == 1; if (!bad) t.done = std::move(done);
+    g_simTx[++next] = t;
+    return next;
+}
 static bool g_simShortList = false;  // as on a console: the list has one record only, a place says nothing, the item's data does
 static std::map<uint64_t, std::map<uint32_t, uint32_t>> g_simFitted;
 static std::map<uint32_t, uint32_t> g_simItemSlot;
@@ -639,6 +683,8 @@ static bool simWantedNative(const std::string& n, const std::vector<uint64_t>& c
     return true;
 }
 
+static bool g_simNewYou = false;  // h.newYou: your ped isn't PLAYER any more, and sits in your car
+static bool simYou(uint64_t id) { return id == PLAYER || (g_simNewYou && id == g_playerPed); }
 uint64_t* nativeCall() {
     memset(g_ret, 0, sizeof(g_ret));
     auto it = g_ndb.find(g_nid);
@@ -665,7 +711,7 @@ uint64_t* nativeCall() {
     else if (n == "_0x0AB768C90340657C") { if (!g_simRefuseSwitch && alive(E(1)) && W[E(1)].kind == 0) { g_playerPed = E(1); g_ret[0] = 1; } }
     else if (n == "IS_PED_RUNNING_MOBILE_PHONE_TASK") g_ret[0] = g_simPhone && E(0) == g_playerPed;
     else if (n == "GET_PLAYER_INDEX") g_ret[0] = 0;
-    else if (n == "GET_VEHICLE_PED_IS_USING") retEnt(E(0) == PLAYER && alive(g_playerVeh) ? g_playerVeh : 0);
+    else if (n == "GET_VEHICLE_PED_IS_USING") retEnt(simYou(E(0)) && alive(g_playerVeh) ? g_playerVeh : 0);
     else if (n == "DOES_ENTITY_EXIST") g_ret[0] = alive(E(0));
     else if (n == "IS_ENTITY_A_PED") g_ret[0] = alive(E(0)) && W[E(0)].kind == 0;
     else if (n == "IS_ENTITY_A_VEHICLE") g_ret[0] = alive(E(0)) && W[E(0)].kind == 1;
@@ -687,16 +733,51 @@ uint64_t* nativeCall() {
     }
     else if (n == "_0x6A0BD979BF17687F") { auto f = g_simParked.find({uint32_t(E(0)), uint32_t(E(1))}); if (f != g_simParked.end() && !g_simShortList) { *(uint32_t*)E(2) = f->second; g_ret[0] = 1; } }
     else if (n == "_INVENTORY_GET_FULL_INVENTORY_ITEM_DATA" && g_simShortList) {  // laid out as a console's log has it
+        simTxRun();
         static uint32_t d[64]; memset(d, 0, sizeof d);
-        auto f = g_inv.find(((uint64_t*)E(1))[0]);
-        if (f != g_inv.end()) { d[0] = 0x11DEA620u, d[1] = 0x804u, d[3] = f->second.slot, d[5] = 0x957494ECu, d[8] = g_simParked[{0xAB0DE001u, f->second.slot}], d[9] = 0x30, d[10] = 0xAB0DE001u, d[13] = 1, d[14] = 0xA9A65866u; g_ret[0] = (uint64_t)d; }
+        auto f = g_simItemData.find(((uint64_t*)E(1))[0]);
+        if (f != g_simItemData.end() && g_inv.count(f->first)) { memcpy(d, f->second.data(), 64); const uint64_t h = simType(77) | 0x0400000000000000ull; memcpy(d, &h, 8); g_ret[0] = (uint64_t)d; }
     }
+    else if (n == "_0x33A0BCDC3D828DE9") {  // an item added at a place
+        const uint8_t* o = (const uint8_t*)E(1); uint64_t h, parent; uint32_t item, slot; int count;
+        memcpy(&h, o, 8); memcpy(&item, o + 0x14, 4); memcpy(&parent, o + 0x18, 8); memcpy(&slot, o + 0x28, 4); memcpy(&count, o + 0x2C, 4);
+        if (h == simType(1470) && *(uint32_t*)(o + 8) == 0xE4DF46D5u && count == 1 && g_inv.count(parent)) g_ret[0] = simTxNew(0, [=] {
+            static uint64_t next = 9000; invAdd(++next, parent, item, false); g_inv[next].slot = slot; });
+    }
+    else if (n == "_0x57630A15EAAA0AC4") {
+        const uint8_t* o = (const uint8_t*)E(1); uint64_t h, id; uint32_t item; int64_t count;
+        memcpy(&h, o, 8); memcpy(&item, o + 0x14, 4); memcpy(&id, o + 0x18, 8); memcpy(&count, o + 0x28, 8);
+        if (h == simType(1466) && count == 1 && g_inv.count(id) && g_inv[id].item == item) g_ret[0] = simTxNew(1, [=] {
+            auto& k = g_inv[g_inv[id].parent].kids; k.erase(std::remove(k.begin(), k.end(), id), k.end()); g_inv.erase(id);
+            if (g_simDropRecord) g_simStored.erase(g_simItemData[id][8]);
+            g_simItemData.erase(id); });
+    }
+    else if (n == "_0x14CF9C31606769B5") {
+        const uint8_t* o = (const uint8_t*)E(1); uint64_t h, id, at, dh; uint32_t item;
+        memcpy(&h, o, 8); memcpy(&id, o + 0x14, 8); memcpy(&item, o + 0x24, 4); memcpy(&at, o + 0x28, 8); memcpy(&dh, (void*)at, 8);
+        if (h == simType(1501) && dh == simType(77) && g_inv.count(id) && g_inv[id].item == item) {
+            std::array<uint32_t, 16> d; memcpy(d.data(), (void*)at, 64);
+            g_ret[0] = simTxNew(2, [=] { g_simItemData[id] = d; });
+        }
+    }
+    else if (n == "_0x370F26D5ED02CF31") { simTxRun(); auto f = g_simTx.find(uint32_t(E(1))); g_ret[0] = f == g_simTx.end() ? 0 : uint64_t(f->second.state); }
+    else if (n == "_0xB06B500DCD937238") { if (alive(E(0))) { g_ret[0] = ++g_simNextRecord; g_simStored[g_simNextRecord] = {W[E(0)].model, false}; } }
+    else if (g_nid == 0xBCFFB9AACDAD9EAEull) g_simStored.erase(uint32_t(E(0)));
+    else if (n == "_0xDE8970004F3DF5DE") g_ret[0] = alive(E(0)) ? uint32_t(W[E(0)].model) | 1u : 0u;
+    else if (n == "_0x3B68CCEB6494CEB8") g_ret[0] = 0;  // no version of its own: the plain one is asked for
+    else if (n == "_0x383462BD52AD0E50") g_ret[0] = 0xA9A65866u;
+    else if (n == "_ITEMDATABASE_IS_KEY_VALID") g_ret[0] = !g_simNoItem.count(uint32_t(E(0)));
+    else if (n == "ITEMDATABASE_FILLOUT_ITEM_INFO") { uint32_t* o = (uint32_t*)E(1); memset(o, 0, 40); o[1] = 0x6A7A6E04u; o[2] = joaat("Vehicle"); g_ret[0] = 1; }
+    else if (n == "_ITEMDATABASE_GET_HAS_SLOT_COUNT") g_ret[0] = uint32_t(E(0)) == 0x6A7A6E04u ? g_simSpots + 1 : 0;
+    else if (n == "_ITEMDATABASE_GET_HAS_SLOT_INFO") { uint32_t* o = (uint32_t*)E(2); o[0] = E(1) ? joaat(("slotid_vehicle_" + std::to_string(int(E(1)))).c_str()) : 0x1234567u; g_ret[0] = 1; }
+    else if (n == "INVENTORY_GET_CHILDREN_IN_SLOT_COUNT") { simTxRun(); int q = 0; for (auto& r : g_inv) q += r.second.parent == ((uint64_t*)E(1))[0] && r.second.slot == uint32_t(E(2)); g_ret[0] = q; }
     else if (n == "_0xD5388D88F2465FEB") g_ret[0] = g_simStored.count(uint32_t(E(0))) && g_simStored[uint32_t(E(0))].second;
     else if (n == "_0x2D38D84FA78DE555") { auto f = g_simStored.find(uint32_t(E(2))); if (f != g_simStored.end() && alive(E(0))) { f->second = {W[E(0)].model, E(3) != 0}; g_ret[0] = 1; } }
-    else if (n == "_0x07F708582FFBA237") { if (g_simStored.count(uint32_t(E(0)))) { ++g_simSetups; g_ret[0] = 0x5E700001u; } }
+    else if (n == "_0x07F708582FFBA237") { if (g_simStored.count(uint32_t(E(0)))) { ++g_simSetups; g_simSetupOf = g_simStored[uint32_t(E(0))].first; g_ret[0] = 0x5E700001u; } }
+    else if (n == "_0x68495DFA15517D68") g_ret[0] = uint32_t(E(1)) == 0x5E700001u && uint64_t(E(0)) == g_simSetupOf;
     else if (n == "_0x0BD67FB8D7739376") { if (uint32_t(E(3)) == 0x5E700001u) --g_simSetups; g_ret[0] = alive(E(0)); }
     else if (n == "DECOR_EXIST_ON") g_ret[0] = g_simRegistered && uint32_t(E(2)) == 0x05C88851u && E(0) == g_playerVeh;
-    else if (n == "GET_ENTITY_COORDS") { Ent* e = ent(0); if (E(0) == PLAYER && alive(g_playerVeh)) e = &W[g_playerVeh]; if (e) retVec(e->x, e->y, e->z); }
+    else if (n == "GET_ENTITY_COORDS") { Ent* e = ent(0); if (simYou(E(0)) && alive(g_playerVeh)) e = &W[g_playerVeh]; if (e) retVec(e->x, e->y, e->z); }
     else if (n == "GET_ENTITY_HEADING") { Ent* e = ent(0); if (e) { float h = e->h; memcpy(&g_ret[0], &h, 4); } }
     else if (n == "GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS") { Ent* e = ent(0); if (e) { float ox = fcell(c[2]), oy = fcell(c[2], 1), oz = fcell(c[3]);
         float s = std::sin(e->h), co = std::cos(e->h); retVec(e->x + ox * co - oy * s, e->y + ox * s + oy * co, e->z + oz); } }
@@ -905,7 +986,7 @@ uint64_t* nativeCall() {
         if (g_simLuciaSpawns && !alive(0x8899)) { Ent e; e.kind = 0; e.model = mkey("player_story000_00"); e.x = 1500; e.y = -700; e.visible = false; W[0x8899] = e; }
     }
     else if (n == "IS_PED_IN_ANY_VEHICLE" && E(0) == 0x8888 && g_simJasonInCar) g_ret[0] = 1;
-    else if (n == "IS_PED_IN_ANY_VEHICLE" && E(0) == PLAYER && g_simInCar && alive(g_playerVeh)) g_ret[0] = 1;  // h.vehicle
+    else if (n == "IS_PED_IN_ANY_VEHICLE" && simYou(E(0)) && g_simInCar && alive(g_playerVeh)) g_ret[0] = 1;  // h.vehicle
     else if (n == "IS_PED_DEAD_OR_DYING" && E(0) == PLAYER) g_ret[0] = g_simPlayerDead;
     else if (n == "_FORCE_DESPAWN_PERSCHAR" && g_simRebuild && E(0) == 0x9000 + (joaat("player_jason") & 0xFF)) { if (g_playerPed != 0x8888 && alive(0x8888)) W[0x8888].deleted = true; }
     else if (n == "_FORCE_SPAWN_PERSCHAR" && g_simRebuild && E(0) == 0x9000 + (joaat("player_jason") & 0xFF) && !alive(0x8888)) {
@@ -5745,12 +5826,13 @@ static int ps5Run(const std::string& what) {
     h.preset = [] { return g_applied.count(g_playerVeh) ? g_applied[g_playerVeh] : 0u; };
     h.shop = [](const std::map<uint32_t, uint32_t>& slots, const std::set<uint32_t>& takes) { g_simShop = true, g_simItemSlot = slots, g_simTakes = takes; };
     h.fitted = [](uint32_t slot, int64_t put) { auto& s = g_simFitted[g_playerVeh][slot]; if (put >= 0) s = uint32_t(put); return s; };
+    h.newYou = [] { const uint64_t n = 0x7E570000 + g_playerPed % 0x1000 + 1; W[n] = W[g_playerPed]; g_playerPed = n; g_simNewYou = true; };
     h.clock = [](int seconds) { g_wfEpoch0 += seconds; };
     h.stolen = [] { return g_simStolen.count(g_playerVeh) > 0; };
     // your garage: a car a spot (its model, its record); returns nothing left behind in it
     h.garage = [](const std::vector<std::pair<std::string, uint32_t>>& cars, bool console) {
         g_simShortList = console;
-        g_inv.clear(), g_simStored.clear(), g_simParked.clear(), g_simInvId = 0;
+        g_inv.clear(), g_simItemData.clear(), g_simTx.clear(), g_simStored.clear(), g_simParked.clear(), g_simNextRecord = 0xBBBB0000u, g_simInvId = 0, g_simSetups = 0;
         invAdd(1, 0, 0x48C58E62u, false); invAdd(2, 1, 0x4F31C2D3u, false);
         invAdd(3, 2, 0x350BCC77u, false); g_inv[3].slot = 0x3DABBFA7u;
         invAdd(4, 2, 0xAB0DE001u, false); invAdd(5, 4, 0xAB0DE002u, false); invAdd(6, 5, joaat("garage_04"), false);
@@ -5759,13 +5841,38 @@ static int ps5Run(const std::string& what) {
             invAdd(id, 6, joaat(("vehiclespec_" + cars[i].first + "_base_spec_item").c_str()), false);
             g_inv[id].slot = joaat(("slotid_vehicle_" + std::to_string(i + 1)).c_str());
             g_simParked[{0xAB0DE001u, g_inv[id].slot}] = cars[i].second;
+            g_simItemData[id] = {0, 0, 0, g_inv[id].slot, 0, 0x957494ECu + uint32_t(i), 0, 0, cars[i].second, 0x30, 0xAB0DE001u, 0, 0, 1, 0xA9A65866u, 0};
             if (cars[i].second) g_simStored[cars[i].second] = {mkey(cars[i].first), i % 2 == 0};
         }
     };
     h.stored = [](uint32_t record, const std::string& model, bool damage) {
         auto f = g_simStored.find(record);
-        return f != g_simStored.end() && f->second == std::make_pair(mkey(model), damage) && g_simSetups == 0;
+        return f != g_simStored.end() && f->second == std::make_pair(mkey(model), damage) && g_simSetups <= 3;  // those made when the vehicle was picked, and when its record was looked for
     };
+    // What the game's entries say: "banshee:AAAA0002" a spot, "-" a free one
+    h.entries = [] {
+        std::string s;
+        for (int i = 1; i <= g_simSpots; ++i) {
+            const uint32_t slot = joaat(("slotid_vehicle_" + std::to_string(i)).c_str());
+            std::string at;
+            for (auto& r : g_inv) {
+                if (r.second.parent != 6 || r.second.slot != slot) continue;
+                std::string name = "?";
+                for (const models::Model& m : models::list(models::VEHICLES)) if (joaat(("vehiclespec_" + m.name + "_base_spec_item").c_str()) == r.second.item) name = m.name;
+                auto d = g_simItemData.find(r.first);
+                char rec[16]; snprintf(rec, sizeof rec, "%08X", d == g_simItemData.end() || d->second[3] != slot || d->second[10] != 0xAB0DE001u || d->second[13] != 1 ? 0u : d->second[8]);
+                at += (at.empty() ? "" : "+") + name + ":" + rec;
+            }
+            s += (i > 1 ? " " : "") + (at.empty() ? "-" : at);
+        }
+        return s;
+    };
+    h.requests = [](int types, int kind, int from, int how, bool drop) {
+        g_simTypes = types, g_simTxHow = how, g_simDropRecord = drop;
+        for (int i = 0; i < 3; ++i) g_simTxBad[i] = i == kind ? from : 0, g_simTxN[i] = 0;
+    };
+    h.records = [] { return int(g_simStored.size()); };
+    h.noItem = [](const std::string& model, bool none) { const uint32_t i = joaat(("vehiclespec_" + model + "_base_spec_item").c_str()); if (none) g_simNoItem.insert(i); else g_simNoItem.erase(i); };
     h.registered = [](bool on) { g_simRegistered = on; };
     h.count = [](const std::string& name, uint32_t v) { int n = 0; for (auto& c : g_calls) n += c.name == name && c.cells.size() > 2 && uint32_t(c.cells[2]) == v; return n; };
     h.people = [] {

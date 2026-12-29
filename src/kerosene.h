@@ -353,9 +353,20 @@ namespace vsaved {
 int buildMenu();
 std::string usedText();  // "3 / 10"
 }  // namespace vsaved
+// The game's own inventory requests (itemreq.cpp, the PS5 build): an item added at a place, one taken out, an item's data
+// written. Each gives the game's number for it (0: refused); what came of it is read from the inventory.
+namespace itemreq {
+bool ready(uint64_t object);  // object: an item's data as the game gives it; false: not on this build (the log says why)
+uint32_t remove(int inventory, const uint64_t guid[2], uint32_t item);
+uint32_t add(int inventory, uint32_t item, const uint64_t parent[2], uint32_t slot);
+uint32_t setData(int inventory, const uint64_t guid[2], uint32_t item, const uint32_t data[16]);
+int state(int inventory, uint32_t request);  // 5 done, 6 failed
+bool typesWritten();  // not ready, and garage_types.bin has what's needed to find out why
+}
 // Replace a Garage Vehicle (vehgarage.cpp, the PS5 build): the vehicles in your garages, and one of them made the vehicle you're in.
 namespace vgarage {
 int buildMenu();
+uint64_t phoneModel(uint64_t key, uint32_t serial, uint32_t saveKey);  // what a vehicle in the phone app really is
 void tick(double now);
 }  // namespace vgarage
 // Vehicle presets (vehpresets.cpp, 0.9.2): a police / taxi / news car is the plain model with one of the game's

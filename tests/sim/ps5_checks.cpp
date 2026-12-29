@@ -99,7 +99,7 @@ static void padCheck(ps5sim::Harness& h) {
     auto noted = [&](const char* what) { return std::any_of(h.notes->begin(), h.notes->end(), [&](const std::string& s) { return s.find(what) != std::string::npos; }); };
 
     printf("== labels\n");
-    CHK(noted("v0.15.0 BETA 9, PS5 ONLY: R1 + Left opens the menu"), "the start notification: version, beta, PS5 only, the buttons");
+    CHK(noted("v0.15.0 BETA 10, PS5 ONLY: R1 + Left opens the menu"), "the start notification: version, beta, PS5 only, the buttons");
     CHK(std::string(KEROSENE_VERSION_STRING).find("ps5-beta") != std::string::npos, "version text %s", KEROSENE_VERSION_STRING);
 
     printf("== the menu\n");
@@ -539,6 +539,7 @@ static bool paintCheck(ps5sim::Harness& h) {
     auto garage = [&](const char* mine) {
         ui::close(); h.frames(10);
         h.garage({{"tempesta", 0xAAAA0001u}, {"banshee", 0xAAAA0002u}, {"stockade", 0u}}, console);
+        h.newYou();  // as after a load
         h.car(mine); h.frames(400);
         ui::open(); h.frames(10); ui::push(shop); h.frames(60);
         CHK(h.select("Replace a Garage Vehicle"), "Replace a Garage Vehicle, in a %s", mine);
@@ -557,9 +558,93 @@ static bool paintCheck(ps5sim::Harness& h) {
     pick(nameOf("banshee"));
     CHK(h.stored(0xAAAA0002u, "patriot3", false) && h.stored(0xAAAA0001u, "tempesta", true), "the Banshee's place has the Patriot (1992), the other car stays");
     console = true;  // from here as a console gave it (28 Dec)
+    h.requests(0, 0, 0, 0, false);  // the game's requests not found: the vehicle is replaced, the phone's name stays
     garage("patriot3");
     pick(nameOf("banshee"));
     CHK(h.stored(0xAAAA0002u, "patriot3", false) && h.stored(0xAAAA0001u, "tempesta", true), "the same when only the item's data has the record");
+    {
+        const uint64_t banshee = util::modelKey("banshee"), patriot = util::modelKey("patriot3"), tempesta = util::modelKey("tempesta");
+        CHK(vgarage::phoneModel(banshee, 0, 0) == patriot && vgarage::phoneModel(tempesta, 0, 0) == tempesta, "the phone's card shows what's really in it");
+        tap(0x2000); h.frames(400);
+        CHK(h.select(nameOf("patriot3")) && !h.select(nameOf("banshee")), "the list has its real name");
+        garage("patriot3");  // an older save: the Banshee is back
+        CHK(h.select(nameOf("banshee")), "loaded in again: asked again, its own name");
+        CHK(vgarage::phoneModel(banshee, 0, 0) == banshee, "and on the card");
+        CHK(h.entries() == "tempesta:AAAA0001 banshee:AAAA0002 stockade:00000000 -", "the entries as they were: %s", h.entries().c_str());
+    }
+    {   // As a shop registers one: the entry itself is the new model's, with the same record
+        const std::string before = "tempesta:AAAA0001 banshee:AAAA0002 stockade:00000000 -";
+        const char* const after = "tempesta:AAAA0001 patriot3:AAAA0002 stockade:00000000 -";
+        const uint64_t banshee = util::modelKey("banshee");
+        auto said = [&](const char* what) { return !h.notes->empty() && h.notes->back().find(what) != std::string::npos; };
+        auto last = [&] { return h.notes->empty() ? std::string() : h.notes->back(); };
+        h.requests(1, 0, 0, 0, false);
+        garage("patriot3");
+        pick(nameOf("banshee")); h.frames(200);
+        CHK(h.entries() == after, "replaced: %s", h.entries().c_str());
+        CHK(h.stored(0xAAAA0002u, "patriot3", false) && h.records() == 2, "and the record has it");
+        CHK(said("by name too"), "said so: %s", last().c_str());
+        CHK(vgarage::phoneModel(banshee, 0, 0) == banshee, "the card has nothing to put right");
+        tap(0x2000); h.frames(400);
+        CHK(h.select(nameOf("patriot3")) && !h.select(nameOf("banshee")), "the list has it");
+        // The record goes with the old entry: stored again
+        h.requests(1, 0, 0, 0, true);
+        garage("patriot3"); pick(nameOf("banshee")); h.frames(200);
+        CHK(h.entries() == "tempesta:AAAA0001 patriot3:BBBB0001 stockade:00000000 -" && h.stored(0xBBBB0001u, "patriot3", false), "record gone with the entry: %s", h.entries().c_str());
+        // Whatever goes wrong, once: the old entry is there after it, with its record
+        const char* const kind[] = {"add", "remove", "data"};
+        for (int k = 0; k < 3; ++k)
+            {
+                h.requests(1, k, k == 2 ? 2 : 1, 3, false);
+                garage("patriot3"); pick(nameOf("banshee")); h.frames(1500);
+                const bool again = k == 2;  // the data's write is tried again
+                CHK(h.entries() == (again ? after : before.c_str()), "the %s refused once: %s", kind[k], h.entries().c_str());
+                CHK(h.stored(0xAAAA0002u, "patriot3", false), "the record is kept");
+                CHK(said(again ? "by name too" : "keeps the old name"), "said: %s", last().c_str());
+            }
+        for (int how = 0; how <= 2; ++how) {
+            h.requests(1, 2, 1, how, false);  // the first write, before anything is taken out
+            garage("patriot3"); pick(nameOf("banshee")); h.frames(1500);
+            CHK(h.entries() == before && said("keeps the old name"), "the data never taken (%d): nothing taken out: %s", how, h.entries().c_str());
+            h.requests(1, 1, 1, how, false);
+            garage("patriot3"); pick(nameOf("banshee")); h.frames(1500);
+            CHK(h.entries() == before && said("keeps the old name"), "never taken out (%d): %s", how, h.entries().c_str());
+            h.requests(1, 0, 1, how, false);
+            garage("patriot3"); pick(nameOf("banshee")); h.frames(1500);
+            CHK(said("don't save"), "gone and can't be put back (%d): %s", how, last().c_str());
+        }
+        // No entry of that model in the game
+        h.requests(1, 0, 0, 0, false); h.noItem("patriot3", true);
+        garage("patriot3"); pick(nameOf("banshee")); h.frames(200);
+        CHK(h.entries() == before && said("has no name for it"), "a model without an entry: %s", last().c_str());
+        h.noItem("patriot3", false);
+        // One replaced on beta 9: its entry put right
+        CHK(vgarage::phoneModel(banshee, 0, 0) == util::modelKey("patriot3"), "replaced as on beta 9");
+        tap(0x2000); h.frames(400);
+        CHK(h.select(nameOf("patriot3")), "in the list by its real name"); tap(0x1000); h.frames(10);
+        CHK(h.select("Correct Its Name"), "Correct Its Name"); tap(0x1000); h.frames(200);
+        CHK(h.entries() == after && h.stored(0xAAAA0002u, "patriot3", false), "put right: %s", h.entries().c_str());
+        CHK(said("calls it"), "said: %s", last().c_str());
+        CHK(vgarage::phoneModel(banshee, 0, 0) == banshee, "and forgotten");
+        // The next free spot
+        auto add = [&](const char* mine) { garage(mine); CHK(h.select("Add to the Next Free Spot"), "Add to the Next Free Spot"); tap(0x1000); h.frames(700); };
+        add("patriot3");
+        CHK(h.entries() == "tempesta:AAAA0001 banshee:AAAA0002 stockade:00000000 patriot3:BBBB0001" && h.stored(0xBBBB0001u, "patriot3", false), "added: %s", h.entries().c_str());
+        CHK(said("spot 5"), "said: %s", last().c_str());
+        h.select("Add to the Next Free Spot"); tap(0x1000); h.frames(300);
+        CHK(said("full") && h.records() == 3, "every spot taken: %s", last().c_str());
+        for (int k : {0, 2})
+            for (int how = 0; how <= 2; ++how) {
+                h.requests(1, k, 1, how, false);
+                add("patriot3"); h.frames(1000);
+                CHK(h.entries() == before && h.records() == 2 && said("nothing was added"), "not taken (%s, %d): %s, %d records", kind[k], how, h.entries().c_str(), h.records());
+            }
+        h.requests(0, 0, 0, 0, false);
+        add("patriot3");
+        CHK(h.entries() == before && h.records() == 2, "requests not found: nothing done");
+        h.requests(1, 0, 0, 0, false); h.registered(true); add("patriot3"); h.registered(false);
+        CHK(h.entries() == before && said("registered already"), "a registered one isn't added");
+    }
     garage("patriot3");
     pick(nameOf("stockade"));
     CHK(h.stored(0xAAAA0001u, "tempesta", true) && h.stored(0xAAAA0002u, "banshee", false), "no record found: nothing changed");
@@ -577,7 +662,8 @@ static bool paintCheck(ps5sim::Harness& h) {
     ui::close(); h.frames(10); h.garage({}, true); h.car("patriot3"); h.frames(400);
     ui::open(); h.frames(10); ui::push(shop); h.frames(60);
     h.select("Replace a Garage Vehicle"); tap(0x1000); h.frames(10);
-    CHK(h.select("Empty Garage or Spot?"), "an empty garage says what to do");
+    CHK(h.select("Add to the Next Free Spot"), "an empty garage can be added to"); tap(0x1000); h.frames(300);
+    CHK(h.records() == 0 && !h.notes->empty() && h.notes->back().find("Put any car in a garage") != std::string::npos, "with no car to go by, it says what to do (%d): %s", h.records(), h.notes->back().c_str());
     garage("patriot3");
     CHK(h.select("Write Garage Details to the Log"), "the log button");
     tap(0x1000); h.frames(20);
