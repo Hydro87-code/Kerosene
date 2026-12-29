@@ -39,6 +39,9 @@ struct Harness {
     std::function<void(const std::vector<std::pair<std::string, uint32_t>>& cars, bool console)> garage;  // model, record, a car a spot; console: only the item's data says which record
     std::function<bool(uint32_t record, const std::string& model, bool damage)> stored;  // the record holds this
     std::function<void(bool other)> twin;  // a second garage, of the same property or of another
+    std::function<void(const std::string& model, uint32_t record, int spot, float away)> out;  // a car of yours outside, the spot it's from and how far it stands (-1: not there); beside it another of its model
+    std::function<std::pair<bool, bool>()> outThere;  // are they still
+    std::function<void(bool)> isOut;  // the car you're in is that one
     std::function<int()> inTwin;  // vehicles in it
     std::function<std::string()> entries;  // the garage's spots: the model an entry is of and the record it's for, "-" a free one
     std::function<void(int types, int kind, int from, int how, bool drop)> requests;  // how the game takes them (sim.cpp, g_simTxBad)

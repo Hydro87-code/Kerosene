@@ -642,6 +642,38 @@ static bool paintCheck(ps5sim::Harness& h) {
         garage("patriot3"); h.twin(true);
         h.select("Add to the Next Free Spot"); tap(0x1000); h.frames(700);
         CHK(h.records() == 3, "another property's garage is still used");
+        // One that's out: listed; its spot left alone while there's another; replaced as an entry of its own, the car near you removed
+        const std::string thrax = nameOf("thrax") + " (outside)", added = "tempesta:AAAA0001 banshee:AAAA0002 stockade:00000000 patriot3:BBBB0001";
+        auto outside = [&](int spot, float away) { garage("patriot3"); h.out("thrax", 0xAAAA0009u, spot, away); h.select("Read Again"); tap(0x1000); h.frames(20); };
+        auto again = [&] { h.select("Read Again"); tap(0x1000); h.frames(20); };
+        auto swap = [&] { CHK(h.select(thrax), "the one outside is in the list"); tap(0x1000); h.frames(10); CHK(h.select("Replace It"), "Replace It"); tap(0x1000); h.frames(900); };
+        outside(4, 30.f);
+        CHK(said("3 vehicles in your garages, 1 outside"), "counted: %s", last().c_str());
+        h.select("Add to the Next Free Spot"); tap(0x1000); h.frames(700);
+        CHK(h.entries() == added && h.outThere().first, "its spot is taken only as the last one: %s", h.entries().c_str());
+        outside(4, 30.f); h.twin(true);
+        h.select("Add to the Next Free Spot"); tap(0x1000); h.frames(700);
+        CHK(h.inTwin() == 1 && h.entries() == before, "another garage first: %s, %d there", h.entries().c_str(), h.inTwin());
+        outside(4, 30.f); h.twin(true); swap();
+        CHK(h.entries() == added && h.inTwin() == 0 && said("took the place of"), "replaced, in its own spot: %s: %s", h.entries().c_str(), last().c_str());
+        CHK(!h.outThere().first && h.outThere().second, "the car near you is gone, the other one of its model stays");
+        tap(0x2000); h.frames(400); again();
+        CHK(said("4 vehicles in your garages, 0 outside"), "and its entry: %s", last().c_str());
+        outside(4, 400.f); swap();
+        CHK(h.entries() == added && h.outThere().first, "far away: replaced, the car left alone");
+        outside(2, -1.f); swap();  // its spot has another by now
+        CHK(h.entries() == added, "not there, its spot taken: the next free one: %s", h.entries().c_str());
+        outside(4, 30.f); h.isOut(true); swap(); h.isOut(false);
+        CHK(h.entries() == before && said("yours already"), "in that very car: %s", last().c_str());
+        for (int how = 0; how <= 2; ++how) {
+            h.requests(1, 1, 1, how, false);
+            outside(4, 30.f); swap();
+            CHK(h.entries() == added && h.outThere().first && said("you have both"), "the old one not taken out (%d): %s", how, last().c_str());
+            h.requests(1, 0, 1, how, false);
+            outside(4, 30.f); swap(); h.frames(600);
+            CHK(h.entries() == before && h.outThere().first && said("nothing was added"), "the new one not taken (%d): the old one stays: %s", how, last().c_str());
+        }
+        h.requests(1, 0, 0, 0, false);
         for (int k : {0, 2})
             for (int how = 0; how <= 2; ++how) {
                 h.requests(1, k, 1, how, false);
@@ -678,7 +710,7 @@ static bool paintCheck(ps5sim::Harness& h) {
     garage("patriot3");
     h.garage({{"tempesta", 0xAAAA0001u}, {"stockade", 0u}}, true);  // one gone while the page is open
     CHK(h.select("Read Again"), "Read Again"); tap(0x1000); h.frames(20);
-    CHK(!h.notes->empty() && h.notes->back().find("Looked again: 2 vehicles") != std::string::npos, "it says what it found: %s", h.notes->back().c_str());
+    CHK(!h.notes->empty() && h.notes->back().find("Looked again: 2 vehicles in your garages, 0 outside") != std::string::npos, "it says what it found: %s", h.notes->back().c_str());
     CHK(!h.select(nameOf("banshee")) && h.select(nameOf("tempesta")), "and the list is the new one");
     garage("patriot3");
     CHK(h.select("Write Garage Details to the Log"), "the log button");

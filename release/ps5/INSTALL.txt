@@ -10,8 +10,11 @@ INSTALL
   3. Start the game. "Kerosene v0.15.0 BETA 13, PS5 ONLY" shows when it's ready.
 
 NEW IN BETA 13 (tried in a simulator, not yet on a console)
-  Read Again           on the Replace a Garage Vehicle page: it says how many vehicles it found. It looked again before too,
-                       but showed nothing when the list was the same.
+  Replace a Garage     the list also has your vehicles that are out of their garages, marked (outside). Replace one and
+  Vehicle              the new one gets a garage spot, the old one goes, and its car is removed if it's near you (150 m).
+                       Save to a new slot and load it after: until a load the game may bring the old car back.
+  Read Again           on the same page: it says how many vehicles it found. It looked again before too, but showed nothing when
+                       the list was the same.
 
 NEW IN BETA 12 (tried in a simulator, not yet on a console)
   Add to the Next      no longer picks a second garage of the same property. The game doesn't look in that one: a vehicle

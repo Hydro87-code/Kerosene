@@ -24,6 +24,10 @@
 // was in slot 1 of a property whose slot 1 had a car, and the scripts stopped in the app's "has been delivered" step). So of
 // two for one property only the one with vehicles in it is used, and never a place that's taken by property and slot.
 // After any of these a save loaded before the vehicle is brought out is still advised; it's not known to be needed.
+// One that's out of its garage: the scripts keep track of it by its number (a decorator on the car) and write its state to
+// its record while it's there, so its record and entry aren't written over. The vehicle you're in is added as one of its own, in
+// the old one's spot when that's free, then the old entry is taken out and the car deleted when it's near. The scripts
+// stop tracking the old one when a save is loaded: until then they may bring it back.
 // The names of the slots and items: the inventory as the game files name it. Natives only.
 #include "kerosene.h"
 
@@ -58,13 +62,15 @@ constexpr int kRegisteredDecor = 0x05C88851;             // the game's mark on a
 struct Car {
     uint64_t guid[2] = {}, parent[2] = {};  // parent: its garage's
     uint32_t item = 0, slot = 0, property = 0, record = 0;
-    int garage = 0, spot = 0;  // from 1
+    int garage = 0, spot = 0;  // from 1; garage 0: it's out
+    bool out() const { return !garage; }
     uint32_t serial = 0;       // the item's own number, as its data has it
     uint64_t model = 0;        // the item's model
     std::string name;          // "": a version the list has no name for
     std::string was;           // replaced: what the item and the phone still call it (name is what it is)
 };
 std::vector<Car> g_cars;
+std::vector<Car> g_out;  // yours, but out of their garages. slot and property: the place they came from, as their data has it
 struct Garage { uint64_t guid[2] = {}; uint32_t item = 0, property = 0; int number = 0; };
 std::vector<Garage> g_garages;
 std::string g_why;  // the list is empty: why
@@ -72,7 +78,7 @@ double g_readAt = -100;
 int g_page = -1, g_ask = -1;
 Car g_pick;
 
-struct Pending { bool on = false; Vehicle v; Car car; double at = 0; bool add = false; };
+struct Pending { bool on = false; Vehicle v; Car car; double at = 0; bool add = false; Car goes; };  // goes: one that's out, replaced
 Pending g_pending;
 
 // What was replaced, kept in garage.ini: a record, its item's model, the model put in. Only a hint of where to look: what a
@@ -203,6 +209,17 @@ uint32_t itemFor(const Vehicle& v) {
     }
     return plainItem(game::modelOf(v));
 }
+// Whether a garage has this spot at all.
+bool hasSlot(const Garage& at, uint32_t slot) {
+    uint32_t f[16];
+    if (!game::nativeOk(kSlotCount) || !game::nativeOk(kSlotInfo) || !infoOf(at.item, f)) return false;
+    const int n = std::min(vh::invoke<int>(kSlotCount, Hash(f[1]), 0), 64);
+    for (int i = 0; i < n; ++i) {
+        alignas(16) uint32_t b[4] = {};
+        if (vh::invoke<BOOL>(kSlotInfo, Hash(f[1]), i, Any(reinterpret_cast<uint64_t>(b)), 0) && b[0] == slot) return true;
+    }
+    return false;
+}
 // The first of a garage's spots with nothing in it; 0: it's full.
 uint32_t freeSlot(int inventory, const Garage& at) {
     uint32_t f[16];
@@ -253,8 +270,18 @@ uint32_t recordOf(int inventory, Car& c, const inv::PartRec& rec, const std::vec
 }
 
 void nameIt(Car& c, bool again);
+void modelOf(Car& c) {
+    const auto f = modelOfItem().find(c.item);
+    uint32_t of[16];
+    if (f != modelOfItem().end()) c.model = f->second;
+    else if (infoOf(c.item, of))  // a version of a model, named as the model
+        for (const models::Model& v : models::list(models::VEHICLES))
+            if (util::joaat(v.name.c_str()) == of[6]) { c.model = v.key; break; }
+    if (c.model) c.name = models::vehicleName(c.model);
+}
 void read() {
     g_cars.clear();
+    g_out.clear();
     g_garages.clear();
     g_why.clear();
     g_readAt = util::now();
@@ -288,16 +315,25 @@ void read() {
                 Car c;
                 memcpy(c.guid, k.b, 16), memcpy(c.parent, n.g, 16);
                 c.item = k.item(), c.slot = k.slot(), c.property = n.grand, c.garage = garages, c.spot = spot + 1;
-                const auto f = modelOfItem().find(c.item);
-                uint32_t of[16];
-                if (f != modelOfItem().end()) c.model = f->second;
-                else if (infoOf(c.item, of))  // a version of a model, named as the model
-                    for (const models::Model& v : models::list(models::VEHICLES))
-                        if (util::joaat(v.name.c_str()) == of[6]) { c.model = v.key; break; }
-                if (c.model) c.name = models::vehicleName(c.model);
+                modelOf(c);
                 c.record = recordOf(id, c, k, ids, false);
                 g_cars.push_back(c);
                 continue;
+            }
+            // One that's out is moved from its garage to a place of its own; its data stays with it
+            if (!garage && !isGarage(k.item()) && isVehicle(k.item())) {
+                Car c;
+                uint32_t d[16];
+                memcpy(c.guid, k.b, 16), memcpy(c.parent, n.g, 16);
+                c.item = k.item();
+                const bool has = dataOf(id, c.guid, d) && (d[5] || d[8]);
+                util::log("garage: outside: item %08X, slot %08X in %08X, serial %08X, record %08X, from %08X in %08X", c.item, k.slot(), n.item, d[5], d[8], d[3], d[10]);
+                if (has) {
+                    c.serial = d[5], c.record = d[8], c.slot = d[3], c.property = d[10];
+                    modelOf(c);
+                    g_out.push_back(c);
+                    continue;
+                }
             }
             // Not the wardrobe, the weapon locker, the ammo or the pockets: thousands of records, no garage in them
             const uint32_t item = k.item();
@@ -316,6 +352,7 @@ void read() {
     for (const Car& c : g_cars)
         util::log("garage: %d, spot %d: item %08X (%s), property %08X, record %08X", c.garage, c.spot, c.item, c.name.c_str(), c.property, c.record);
     for (Car& c : g_cars) nameIt(c, false);
+    for (Car& c : g_out) nameIt(c, false);
     if (g_cars.empty()) g_why = garages ? "Your garages are empty" : "No garage found";
 }
 // A replaced vehicle by its real name.
@@ -344,7 +381,7 @@ bool flies(uint64_t key) {
 // put back the same way; for a spot that was free, it's cleared again.
 struct Goal { uint32_t item = 0, d[16] = {}; };
 struct Job {
-    enum Step { Off, Try, Clear, Put, Write } step = Off;
+    enum Step { Off, Try, Clear, Put, Write, Drop } step = Off;
     enum What { Replace, Rename, Add } what = Replace;
     Car c;            // the spot (parent, slot) and who was in it
     Goal now, old;    // old.item 0: the spot was free
@@ -356,6 +393,8 @@ struct Job {
     Ped me;
     uint64_t model = 0;
     std::string in, out;
+    Car goes;         // Add: one that's out, taken out once the new one is in (Drop)
+    bool kept = false;  // it couldn't be
 };
 Job g_job;
 constexpr double kPatience = 5.0;
@@ -379,6 +418,32 @@ void holds(uint32_t record, uint64_t item, uint64_t model) {
     g_real[record] = model;  // seen going in, whatever the game says of the setup
     keepSwap(record, item, model);
 }
+constexpr uint64_t kDecorExists = 0xCB9B2320262E3240ull, kDecorInt = 0x889D0264BB249D8Dull;
+constexpr int kSerialDecor = 0x45EEBD7D;  // the scripts' mark on a car of yours that's out: its number
+constexpr float kNear = 150.f;
+uint32_t serialOf(const Vehicle& v) {
+    if (!game::nativeOk(kDecorExists) || !game::nativeOk(kDecorInt) || !DECORATOR::DECOR_EXIST_ON(v, kSerialDecor)) return 0;
+    return uint32_t(DECORATOR::DECOR_GET_INT(v, kSerialDecor));
+}
+bool goneFrom(int inventory, const Car& c) {
+    inv::PartRec up, k;
+    if (!inv::recOf(inventory, c.parent, &up)) return false;  // can't tell
+    for (uint32_t i = 0; i < up.kids(); ++i)
+        if (inv::childOf(inventory, c.parent, i, &k) && !memcmp(k.b, c.guid, 16)) return false;
+    return true;
+}
+// The car itself, when it's near you: by its number, never by its model.
+void removeNear(const Car& c) {
+    int n = 0;
+    if (c.serial)
+        for (Vehicle v : game::nearbyVehicles(kNear, 256)) {
+            if (v == g_job.v || v == game::vehicle() || serialOf(v) != c.serial) continue;
+            ++n;
+            const bool gone = game::deleteEntity(v);
+            util::log("garage: %s (%08X) near you: %s", c.name.c_str(), c.serial, gone ? "removed" : "the game kept it");
+        }
+    if (!n) util::log("garage: %s (%08X) isn't within %.0f m", c.name.c_str(), c.serial, kNear);
+}
 void to(Job::Step step) { g_job.step = step, g_job.sent = false, g_job.request = 0, g_job.tries = 0, g_job.until = 0; }
 void over(bool done, bool lost) {
     Job& j = g_job;
@@ -392,7 +457,10 @@ void over(bool done, bool lost) {
             if (j.now.d[8] && game::nativeOk(kForget)) vh::invoke<void>(kForget, int(j.now.d[8]));
             return util::answer("The game didn't take it: nothing was added. Please send VIModLoader.log");
         }
-        return util::answer("%s is in garage %d, spot %d. Save to a new slot and load it before you bring it out", in, j.c.garage, j.c.spot);
+        if (!j.goes.item) return util::answer("%s is in garage %d, spot %d. Save to a new slot and load it before you bring it out", in, j.c.garage, j.c.spot);
+        if (j.kept) return util::answer("%s is in garage %d, spot %d, but %s couldn't be taken out: you have both. Please send VIModLoader.log", in, j.c.garage, j.c.spot, out);
+        removeNear(j.goes);
+        return util::answer("%s took the place of %s: garage %d, spot %d. Save to a new slot and load it before you bring it out", in, out, j.c.garage, j.c.spot);
     }
     const uint64_t item = done ? j.model : j.c.model;
     holds(j.undo || !done ? j.old.d[8] : j.now.d[8], item, j.model);
@@ -404,6 +472,7 @@ void over(bool done, bool lost) {
 void failed() {
     Job& j = g_job;
     util::log("garage: step %d failed%s, request %08X, state %d", int(j.step), j.undo ? " while undoing" : "", j.request, itemreq::state(myInventory(), j.request));
+    if (j.step == Job::Drop) return j.kept = true, over(true, false);  // the new one is in: that stays
     if (j.undo) return over(false, true);
     if (j.step == Job::Try) return over(false, false);  // nothing was changed
     j.undo = true;
@@ -471,7 +540,7 @@ void work(double now) {
             if (j.sent && dataOf(id, g, d)) {
                 bool same = true;
                 for (int i : {3, 5, 8, 10}) same = same && d[i] == goal.d[i];  // slot, serial, record, property
-                if (same) return over(!j.undo, false);
+                if (same) return j.goes.item && !j.undo ? to(Job::Drop) : over(!j.undo, false);
             }
             if (j.sent && !gone) return;
             if (j.tries++ >= 3) return failed();
@@ -479,6 +548,12 @@ void work(double now) {
             j.sent = j.request != 0, j.until = now + kPatience;  // refused: again the next time
             return;
         }
+        case Job::Drop:
+            if (wait) return;
+            if (j.sent && goneFrom(id, j.goes)) return over(true, false);
+            if (!j.sent) return ask(itemreq::remove(id, j.goes.guid, j.goes.item));
+            if (gone) return failed();
+            return;
         default: return;
     }
 }
@@ -506,21 +581,26 @@ bool mayGoIn(const Vehicle& v) {
     if (flies(game::modelOf(v))) return util::answer("Only cars, trucks and bikes go in a garage"), false;
     if (game::nativeOk(0xCB9B2320262E3240ull) && DECORATOR::DECOR_EXIST_ON(v, kRegisteredDecor))
         return util::answer("This vehicle is registered already"), false;
+    if (const uint32_t serial = serialOf(v); serial && std::any_of(g_out.begin(), g_out.end(), [&](const Car& c) { return c.serial == serial; }))
+        return util::answer("This vehicle is yours already"), false;
     return true;
 }
 Car* again(const Car& want) {  // the garages as they are now
     read();
-    for (Car& o : g_cars)
-        if (o.guid[0] == want.guid[0] && o.guid[1] == want.guid[1] && o.item == want.item && o.slot == want.slot) return &o;
+    for (std::vector<Car>* cars : {&g_cars, &g_out})
+        for (Car& o : *cars)
+            if (o.guid[0] == want.guid[0] && o.guid[1] == want.guid[1] && o.item == want.item && o.slot == want.slot) return &o;
     util::answer("Your garages changed: pick the vehicle again");
     return nullptr;
 }
+void startAdd(const Car* goes = nullptr);
 // Asked and checked, then the tracker off, then the record: with the tracker on, the record would keep it.
 void start() {
     const Vehicle v = game::vehicle();
     if (!mayGoIn(v)) return;
     Car* c = again(g_pick);
     if (!c) return;
+    if (c->out()) { const Car goes = *c; return startAdd(&goes); }
     if (!c->record) {
         inv::PartRec rec;
         const int id = myInventory();
@@ -532,39 +612,45 @@ void start() {
     g_pending = {true, v, *c, util::now() + 1.5, false};
 }
 // Another vehicle has this place, as the game knows places: a property and a slot in it, not which of its garages.
-bool placeTaken(uint32_t property, uint32_t slot) {
-    return std::any_of(g_cars.begin(), g_cars.end(), [&](const Car& c) { return c.property == property && c.slot == slot; });
+bool placeOf(const std::vector<Car>& cars, uint32_t property, uint32_t slot) {
+    return std::any_of(cars.begin(), cars.end(), [&](const Car& c) { return c.property == property && c.slot == slot; });
 }
 // Whether the game's scripts look in this garage: of two for one property, the one with vehicles in it (see the top).
 bool gameUses(const Garage& g) {
     const auto n = std::count_if(g_garages.begin(), g_garages.end(), [&](const Garage& o) { return o.property == g.property; });
     return n < 2 || std::any_of(g_cars.begin(), g_cars.end(), [&](const Car& c) { return c.parent[0] == g.guid[0] && c.parent[1] == g.guid[1]; });
 }
-// The next free spot, in the order of the garages.
-void startAdd() {
+// The next free spot, in the order of the garages; for one that replaces a car that's out, that car's own spot first.
+void startAdd(const Car* goes) {
     const Vehicle v = game::vehicle();
     if (!mayGoIn(v)) return;
     if (!game::nativeOk(kStore) || !game::nativeOk(kForget)) return util::answer("VIModLoader can't do this on a PS5 yet");
     read();
     const int id = myInventory();
     const Garage* at = nullptr;
-    bool passed = false;
+    bool passed = false, atHome = false, own = false;
     Car c;
     for (const Garage& g : g_garages) {
-        const uint32_t slot = freeSlot(id, g);
-        const bool no = slot && (!gameUses(g) || placeTaken(g.property, slot));
-        util::log("garage: %d (item %08X, property %08X): free %08X%s", g.number, g.item, g.property, slot, no ? ", not one the game uses" : "");
+        uint32_t slot = freeSlot(id, g);
+        inv::PartRec there;
+        if (goes && goes->property == g.property && spotOf(goes->slot) >= 0 && gameUses(g) && !placeOf(g_cars, g.property, goes->slot) &&
+            hasSlot(g, goes->slot) && !inSpot(id, g.guid, goes->slot, &there))
+            slot = goes->slot, at = nullptr, atHome = own = true;
+        else if (own) continue;
+        const bool no = slot && (!gameUses(g) || placeOf(g_cars, g.property, slot));
+        const bool home = slot && placeOf(g_out, g.property, slot);  // of one that's out: only when there's no other
+        util::log("garage: %d (item %08X, property %08X): free %08X%s", g.number, g.item, g.property, slot, no ? ", not one the game uses" : home ? ", of one that's out" : "");
         passed = passed || no;
-        if (!slot || no || at) continue;
-        at = &g;
+        if (!slot || no || (at && (home || !atHome))) continue;
+        at = &g, atHome = home;
         memcpy(c.parent, g.guid, 16);
         c.slot = slot, c.property = g.property, c.garage = g.number, c.spot = spotOf(slot) + 1;
     }
     if (!at && passed) return util::answer("No free spot the game can use: replace a vehicle instead");
     if (!at) return util::answer(g_garages.empty() ? "No garage found" : "Every garage is full: replace a vehicle instead");
     vtrackers::watch(v, true, std::string(), true);
-    util::answer("Adding it: stay in the vehicle");
-    g_pending = {true, v, c, util::now() + 1.5, true};
+    util::answer(goes ? "Replacing it: stay in the vehicle" : "Adding it: stay in the vehicle");
+    g_pending = {true, v, c, util::now() + 1.5, true, goes ? *goes : Car()};
 }
 void finishAdd(const Vehicle& v, const Car& c, const std::string& mine) {
     const int id = myInventory();
@@ -586,9 +672,11 @@ void finishAdd(const Vehicle& v, const Car& c, const std::string& mine) {
         serial = util::joaat(util::fmt("%08X %.3f", serial, util::now()).c_str());
         taken = !serial || serial == 0x58AA0CBEu || serial == 0xFBC312FDu || serial == 0xFDC63D86u;  // the game's own three
         for (const Car& o : g_cars) taken = taken || o.serial == serial;
+        for (const Car& o : g_out) taken = taken || o.serial == serial;
     }
     const uint32_t d[14] = {0, c.slot, 0, serial, 0, 0, record, 0x30, c.property, 0, 0, 1, presetOf(v), 0};
     memcpy(j.now.d + 2, d, sizeof d);
+    j.goes = g_pending.goes, j.out = label(j.goes);
     j.now.item = item, j.what = Job::Add, j.c = c, j.model = game::modelOf(v), j.v = v, j.me = game::me(), j.in = mine;
     util::log("garage: %s stored as %08X, item %08X, serial %08X, for garage %d, spot %d", mine.c_str(), record, item, serial, c.garage, c.spot);
     inv::PartRec there;
@@ -670,7 +758,7 @@ void buildAsk(ui::Menu& m) {
                 "way back.", [] { start(); })
         .action("Good to Know", "Its entry in the garage is made new too, as a shop does it. The game goes through your garages again only when a "
                 "save is loaded: save to a new slot and load it before you bring the vehicle out.", [] {});
-    if (!g_pick.was.empty())
+    if (!g_pick.was.empty() && !g_pick.out())
         m.action("Correct Its Name", util::fmt(i18n::tr("The phone app still calls this %s. This gives it its real name there. Make a separate save first.").c_str(),
                                                g_pick.was.c_str()), [] { rename(); });
 }
@@ -683,12 +771,15 @@ void build(ui::Menu& m) {
                (c.was.empty() ? "" : " " + util::fmt(i18n::tr("The phone still calls it %s.").c_str(), c.was.c_str())),
                [c] { g_pick = c; nameIt(g_pick, true); if (g_pick.name != c.name) g_readAt = -100; });
     if (g_cars.empty()) m.info(g_why, "Nothing to replace here.");
+    for (const Car& c : g_out)
+        m.link(util::fmt(i18n::tr("%s (outside)").c_str(), label(c).c_str()), g_ask, "Out of its garage. When it's replaced, the car itself is removed too if it's near you.",
+               [c] { g_pick = c; });
     m.action("Add to the Next Free Spot", "Puts a copy of the vehicle you're in into the first free spot of your garages, as if a shop "
              "registered it. Make a separate save first.", [] { startAdd(); });
     m.action("Read Again", "Looks through your garages again.", [] {
          read();
          ui::refresh();
-         if (g_why.empty()) util::answer("Looked again: %d vehicles in your garages", int(g_cars.size()));
+         if (g_why.empty() || !g_out.empty()) util::answer("Looked again: %d vehicles in your garages, %d outside", int(g_cars.size()), int(g_out.size()));
          else util::answer("Looked again: %s", i18n::tr(g_why).c_str());  // the page looks the same when nothing changed
      })
         .action("Write Garage Details to the Log", "Changes nothing. If something here doesn't work, send VIModLoader.log with it: "

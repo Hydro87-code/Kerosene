@@ -576,6 +576,7 @@ static BYTE g_simPadRT = 0, g_simPadLT = 0;
 static bool g_simShop = false, g_simCarMove = false;
 static std::set<uint64_t> g_simStolen;  // Take Into Paint Shop
 static bool g_simRegistered = false;
+static std::map<uint64_t, uint32_t> g_simSerial;  // your cars that are out: their number
 // Replace a Garage Vehicle: the game's stored vehicles (record -> model, keeps damage), and the record at each place
 static std::map<uint32_t, std::pair<uint64_t, bool>> g_simStored;
 static std::map<std::pair<uint32_t, uint32_t>, uint32_t> g_simParked;
@@ -624,6 +625,7 @@ static uint32_t simTxNew(int kind, std::function<void()> done) {
     g_simTx[++next] = t;
     return next;
 }
+static uint64_t g_simOutCar = 0, g_simOther = 0;
 static bool g_simShortList = false;  // as on a console: the list has one record only, a place says nothing, the item's data does
 static std::map<uint64_t, std::map<uint32_t, uint32_t>> g_simFitted;
 static std::map<uint32_t, uint32_t> g_simItemSlot;
@@ -775,7 +777,8 @@ uint64_t* nativeCall() {
     else if (n == "_0x3B68CCEB6494CEB8") g_ret[0] = 0;  // no version of its own: the plain one is asked for
     else if (n == "_0x383462BD52AD0E50") g_ret[0] = 0xA9A65866u;
     else if (n == "_ITEMDATABASE_IS_KEY_VALID") g_ret[0] = !g_simNoItem.count(uint32_t(E(0)));
-    else if (n == "ITEMDATABASE_FILLOUT_ITEM_INFO") { uint32_t* o = (uint32_t*)E(1); memset(o, 0, 40); o[1] = 0x6A7A6E04u; o[2] = joaat("Vehicle"); g_ret[0] = 1; }
+    else if (n == "ITEMDATABASE_FILLOUT_ITEM_INFO") { uint32_t* o = (uint32_t*)E(1); memset(o, 0, 40); o[1] = 0x6A7A6E04u; o[2] = joaat("Vehicle"); g_ret[0] = 1;
+        for (uint32_t no : {0xAB0DE001u, 0xAB0DE002u, 0xAB0DE005u, 0xAB0DE00Au, 0x48C58E62u, 0x4F31C2D3u, 0x350BCC77u}) if (uint32_t(E(0)) == no) o[2] = 0; }
     else if (n == "_ITEMDATABASE_GET_HAS_SLOT_COUNT") g_ret[0] = uint32_t(E(0)) == 0x6A7A6E04u ? g_simSpots + 1 : 0;
     else if (n == "_ITEMDATABASE_GET_HAS_SLOT_INFO") { uint32_t* o = (uint32_t*)E(2); o[0] = E(1) ? joaat(("slotid_vehicle_" + std::to_string(int(E(1)))).c_str()) : 0x1234567u; g_ret[0] = 1; }
     else if (n == "INVENTORY_GET_CHILDREN_IN_SLOT_COUNT") { simTxRun(); int q = 0; for (auto& r : g_inv) q += r.second.parent == ((uint64_t*)E(1))[0] && r.second.slot == uint32_t(E(2)); g_ret[0] = q; }
@@ -784,6 +787,8 @@ uint64_t* nativeCall() {
     else if (n == "_0x07F708582FFBA237") { if (g_simStored.count(uint32_t(E(0)))) { ++g_simSetups; g_simSetupOf = g_simStored[uint32_t(E(0))].first; g_ret[0] = 0x5E700001u; } }
     else if (n == "_0x68495DFA15517D68") g_ret[0] = uint32_t(E(1)) == 0x5E700001u && uint64_t(E(0)) == g_simSetupOf;
     else if (n == "_0x0BD67FB8D7739376") { if (uint32_t(E(3)) == 0x5E700001u) --g_simSetups; g_ret[0] = alive(E(0)); }
+    else if (n == "DECOR_GET_INT") g_ret[0] = uint32_t(E(2)) == 0x45EEBD7Du && g_simSerial.count(E(0)) ? g_simSerial[E(0)] : 0;
+    else if (n == "DECOR_EXIST_ON" && uint32_t(E(2)) == 0x45EEBD7Du) g_ret[0] = g_simSerial.count(E(0));
     else if (n == "DECOR_EXIST_ON") g_ret[0] = g_simRegistered && uint32_t(E(2)) == 0x05C88851u && E(0) == g_playerVeh;
     else if (n == "GET_ENTITY_COORDS") { Ent* e = ent(0); if (simYou(E(0)) && alive(g_playerVeh)) e = &W[g_playerVeh]; if (e) retVec(e->x, e->y, e->z); }
     else if (n == "GET_ENTITY_HEADING") { Ent* e = ent(0); if (e) { float h = e->h; memcpy(&g_ret[0], &h, 4); } }
@@ -5858,6 +5863,21 @@ static int ps5Run(const std::string& what) {
         if (other) invAdd(8, 2, 0xAB0DE005u, false), invAdd(9, 8, 0xAB0DE002u, false);
         invAdd(7, other ? 9 : 5, joaat("garage_04"), false);
     };
+    // one of yours that's out, its home that spot of your garage
+    h.out = [](const std::string& model, uint32_t record, int spot, float away) {
+        invAdd(30, 2, 0xAB0DE00Au, false); invAdd(31, 30, joaat(("vehiclespec_" + model + "_base_spec_item").c_str()), false);
+        g_inv[31].slot = 0x3465720Eu;
+        g_simItemData[31] = {0, 0, 0, joaat(("slotid_vehicle_" + std::to_string(spot)).c_str()), 0, 0x957495FFu, 0, 0, record, 0x30, 0xAB0DE001u, 0, 0, 1, 0xA9A65866u, 0};
+        g_simStored[record] = {mkey(model), false};
+        g_simSerial.clear();
+        if (away < 0) return;
+        const Ent at = playerPos();
+        g_vehKeys.insert(mkey(model));
+        g_simOutCar = newEnt(1, mkey(model), at.x + away, at.y, at.z, 0.f); g_simSerial[g_simOutCar] = 0x957495FFu;
+        g_simOther = newEnt(1, mkey(model), at.x + 8.f, at.y + 8.f, at.z, 0.f);  // another of its model, not yours
+    };
+    h.outThere = [] { return std::make_pair(alive(g_simOutCar), alive(g_simOther)); };
+    h.isOut = [](bool on) { if (on) g_simSerial[g_playerVeh] = 0x957495FFu; else g_simSerial.erase(g_playerVeh); };
     h.inTwin = [] { int n = 0; for (auto& r : g_inv) n += r.second.parent == 7; return n; };
     h.stored = [](uint32_t record, const std::string& model, bool damage) {
         auto f = g_simStored.find(record);
