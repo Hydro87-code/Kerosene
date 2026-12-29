@@ -1,13 +1,17 @@
-Kerosene for PS5 - v0.15.0 BETA 12 (0.15.0-ps5-beta.12)
+Kerosene for PS5 - v0.15.0 BETA 13 (0.15.0-ps5-beta.13)
 PS5 ONLY: for VIModLoader. It is not the PC version; don't put it in a PC mods folder.
 
 INSTALL
   1. Set up VIModLoader (github.com/flashierpeak/VIModLoader).
   2. Close GTA VI. Copy Kerosene.asi and the Kerosene folder to  /data/GTAVI-MODS/  on the console.
-     Updating from beta 3 to 11: Kerosene.asi is enough. From beta 1 or 2: copy both again and let them replace the old files.
+     Updating from beta 3 to 12: Kerosene.asi is enough. From beta 1 or 2: copy both again and let them replace the old files.
      Your own settings.ini, vehicles_saved.ini and outfits aren't in this download, so they stay as they are.
      Use the newest VIModLoader (beta 0.33 or later).
-  3. Start the game. "Kerosene v0.15.0 BETA 12, PS5 ONLY" shows when it's ready.
+  3. Start the game. "Kerosene v0.15.0 BETA 13, PS5 ONLY" shows when it's ready.
+
+NEW IN BETA 13 (tried in a simulator, not yet on a console)
+  Read Again           on the Replace a Garage Vehicle page: it says how many vehicles it found. It looked again before too,
+                       but showed nothing when the list was the same.
 
 NEW IN BETA 12 (tried in a simulator, not yet on a console)
   Add to the Next      no longer picks a second garage of the same property. The game doesn't look in that one: a vehicle

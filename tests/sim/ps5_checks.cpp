@@ -99,7 +99,7 @@ static void padCheck(ps5sim::Harness& h) {
     auto noted = [&](const char* what) { return std::any_of(h.notes->begin(), h.notes->end(), [&](const std::string& s) { return s.find(what) != std::string::npos; }); };
 
     printf("== labels\n");
-    CHK(noted("v0.15.0 BETA 12, PS5 ONLY: R1 + Left opens the menu"), "the start notification: version, beta, PS5 only, the buttons");
+    CHK(noted("v0.15.0 BETA 13, PS5 ONLY: R1 + Left opens the menu"), "the start notification: version, beta, PS5 only, the buttons");
     CHK(std::string(KEROSENE_VERSION_STRING).find("ps5-beta") != std::string::npos, "version text %s", KEROSENE_VERSION_STRING);
 
     printf("== the menu\n");
@@ -673,6 +673,13 @@ static bool paintCheck(ps5sim::Harness& h) {
     h.select("Replace a Garage Vehicle"); tap(0x1000); h.frames(10);
     CHK(h.select("Add to the Next Free Spot"), "an empty garage can be added to"); tap(0x1000); h.frames(300);
     CHK(h.records() == 0 && !h.notes->empty() && h.notes->back().find("Put any car in a garage") != std::string::npos, "with no car to go by, it says what to do (%d): %s", h.records(), h.notes->back().c_str());
+    CHK(h.select("Read Again"), "Read Again, empty"); tap(0x1000); h.frames(20);
+    CHK(!h.notes->empty() && h.notes->back().find("Looked again: Your garages are empty") != std::string::npos, "it says they're empty: %s", h.notes->back().c_str());
+    garage("patriot3");
+    h.garage({{"tempesta", 0xAAAA0001u}, {"stockade", 0u}}, true);  // one gone while the page is open
+    CHK(h.select("Read Again"), "Read Again"); tap(0x1000); h.frames(20);
+    CHK(!h.notes->empty() && h.notes->back().find("Looked again: 2 vehicles") != std::string::npos, "it says what it found: %s", h.notes->back().c_str());
+    CHK(!h.select(nameOf("banshee")) && h.select(nameOf("tempesta")), "and the list is the new one");
     garage("patriot3");
     CHK(h.select("Write Garage Details to the Log"), "the log button");
     tap(0x1000); h.frames(20);

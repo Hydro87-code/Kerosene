@@ -685,7 +685,12 @@ void build(ui::Menu& m) {
     if (g_cars.empty()) m.info(g_why, "Nothing to replace here.");
     m.action("Add to the Next Free Spot", "Puts a copy of the vehicle you're in into the first free spot of your garages, as if a shop "
              "registered it. Make a separate save first.", [] { startAdd(); });
-    m.action("Read Again", "Looks through your garages again.", [] { g_readAt = -100; ui::refresh(); })
+    m.action("Read Again", "Looks through your garages again.", [] {
+         read();
+         ui::refresh();
+         if (g_why.empty()) util::answer("Looked again: %d vehicles in your garages", int(g_cars.size()));
+         else util::answer("Looked again: %s", i18n::tr(g_why).c_str());  // the page looks the same when nothing changed
+     })
         .action("Write Garage Details to the Log", "Changes nothing. If something here doesn't work, send VIModLoader.log with it: "
                 "it shows how your garage is stored.", [] { details(); });
 }
