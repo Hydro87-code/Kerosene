@@ -5,6 +5,12 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## 0.15.5-pc-beta.9 (2026-12-30)
+
+- **Standout Vehicles has the game's own categories** (Ultra-Luxe, Street Racer, Stock Car, Mudder and the other 21 of Stats > Progress >
+  Vehicles > Standout): a Category row under Class. The two work together, each shows how many vehicles are left, and each vehicle's
+  description says its category. 5 of the 286 aren't in the game's log and have an entry of their own. Not tried in game yet.
+
 ## 0.15.5-pc-beta.8 (2026-12-30)
 
 - **A crash in the Vehicle Spawner**: on Freight Train the menu asked the game for one to preview, the game refused, and it was asked again at

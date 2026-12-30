@@ -962,6 +962,32 @@ static bool shopCheck(featsim::Harness& h) {
     int standouts = 0; std::set<std::string> ids;
     for (const models::Model& m : models::list(models::VEHICLES)) if (m.category == models::kStandout) ++standouts, ids.insert(m.setup);
     CHK(standouts == 286 && ids.size() == 286, "286 standout vehicles, each once (%d)", standouts);
+    {  // Standout Vehicles: Class and the game's own Category, together
+        const auto item = [&](const char* label) -> ui::Item* { for (ui::Item& it : ui::get(ui::currentMenu()).items) if (it.label == label) return &it; return nullptr; };
+        const auto cars = [&] { std::vector<std::string> v; for (const ui::Item& it : ui::get(ui::currentMenu()).items) if (it.thing) v.push_back(it.label); return v; };
+        const auto key = [&](int b) { h.pad(b); h.frames(2); h.pad(0); h.frames(3); };
+        ui::push(page("Vehicle Spawner") >= 0 ? page("Vehicle Spawner") : page("Spawner")); h.frames(10);
+        CHK(h.select("Standout Vehicles"), "the standout vehicles' category");
+        key(0x1000); h.frames(10);
+        const size_t all = cars().size();
+        CHK(item("Class") && item("Category") && all == 286, "a class and a category row, over all of them (%zu)", all);
+        CHK(item("Category") && item("Category")->opts.size() == 27, "All, the game's 25 and the ones in none (%zu)", item("Category") ? item("Category")->opts.size() : 0);
+        h.select("Category"); key(8);  // right: the first one
+        CHK(cars().size() == 19, "Ultra-Luxe: 19 (%zu)", cars().size());
+        for (int i = 0; i < 5; ++i) key(8);
+        CHK(cars().size() == 6 && item("Love Buggy Outlaw") && item("Mud Crasher Rancher"), "Mudder: 6 (%zu)", cars().size());
+        const size_t classes = item("Class")->opts.size();
+        CHK(classes > 1 && classes < 7, "only the classes these 6 are in (%zu)", classes);
+        h.select("Class"); key(8);
+        const size_t both = cars().size();
+        CHK(both > 0 && both < 6, "a class within it (%zu)", both);
+        h.select("Class"); key(4);
+        h.select("Category"); for (int i = 0; i < 6; ++i) key(4);
+        CHK(cars().size() == 286, "all of them again (%zu)", cars().size());
+        key(4);
+        CHK(cars().size() == 5 && item("Pete's Dodo"), "in none of them: 5 (%zu)", cars().size());
+        ui::pop(); ui::pop(); h.frames(5);
+    }
     const int shop = page("Mod Shop");
     ui::push(shop); h.frames(10);
     CHK(rows(shop, "Colors") == 1, "Colors in the Mod Shop, once (%d)", rows(shop, "Colors"));

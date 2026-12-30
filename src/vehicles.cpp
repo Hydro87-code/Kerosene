@@ -14,6 +14,7 @@
 #include "handling_tune.h"
 #include "vehvariants.h"
 #include "ghost_pick.h"
+#include "standout_sets.h"
 #include "vhx.h"
 
 #include <map>
@@ -31,7 +32,9 @@ int g_limit = 20;       // Despawn Previous off: the most spawned vehicles kept 
 Vehicle g_last;
 std::vector<Vehicle> g_spawned;  // what this spawner made that may still exist, oldest first
 int g_catMenu = -1, g_searchMenu = -1, g_versionsMenu = -1;
-int g_standoutClass = 0;  // Standout Vehicles > Class: 0 all
+constexpr int kAnySet = -2;
+std::string g_standoutClass;    // Standout Vehicles > Class: empty for all
+int g_standoutSet = kAnySet;    // its Category: one of standout::kSets, -1 for in none
 uint64_t g_versionsKey = 0;  // the model the Versions page lists
 int g_cat = 0;
 std::string g_lastName;
@@ -942,6 +945,8 @@ void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::strin
         const std::string pretty = rowName(m), setup = m.setup;
         std::string desc = modelDesc(m);
         if (m.category == models::kStandout) desc = util::fmt(i18n::tr("One of a kind: the %s with its own paint and parts.").c_str(), models::vehicleName(m.key).c_str()) + "  " + desc;
+        if (const int set = m.category == models::kStandout ? standout::setOf(vpresets::decode(setup).preset) : -1; set >= 0)
+            desc = i18n::tr("Category") + ": " + i18n::tr(standout::kSets[set]) + ".  " + desc;
         menu.action(pretty, desc + "  " + i18n::tr("Right: every version of it."), [key, pretty, setup] { spawn(key, pretty, setup); })
             .right([key] {
                 g_versionsKey = key;
@@ -2118,14 +2123,42 @@ int buildSpawner() {
                 const models::Model* plain = models::find(models::VEHICLES, models::list(models::VEHICLES)[size_t(i)].key);
                 return plain ? plain->category : std::string();
             };
-            std::vector<std::string> classes{""}, names{i18n::tr("All")};
-            for (const models::Category& c : cats)
-                if (c.name != models::kStandout && std::any_of(items.begin(), items.end(), [&](int i) { return classOf(i) == c.name; }))
-                    classes.push_back(c.name), names.push_back(i18n::name("category", c.name, c.name));
-            if (g_standoutClass < 0 || g_standoutClass >= int(classes.size())) g_standoutClass = 0;
-            m.list("Class", &g_standoutClass, names, "Show the standout vehicles of one class only.", [] { ui::refresh(); }).noSave();
-            if (const std::string only = classes[size_t(g_standoutClass)]; !only.empty())
-                items.erase(std::remove_if(items.begin(), items.end(), [&](int i) { return classOf(i) != only; }), items.end());
+            const auto setOf = [](int i) { return standout::setOf(vpresets::decode(models::list(models::VEHICLES)[size_t(i)].setup).preset); };
+            // Two filters that work together: each offers only what the other leaves, so no choice is empty.
+            static int s_class = 0, s_set = 0;  // the rows' choices, looked up again each time: what they offer changes
+            static std::vector<std::string> s_classes;
+            static std::vector<int> s_sets;
+            std::map<std::string, int> perClass;
+            std::map<int, int> perSet;
+            for (int i : items) {
+                if (!shown(models::list(models::VEHICLES)[size_t(i)])) continue;
+                const std::string c = classOf(i);
+                const int s = setOf(i);
+                if (g_standoutSet == kAnySet || s == g_standoutSet) ++perClass[c];
+                if (g_standoutClass.empty() || c == g_standoutClass) ++perSet[s];
+            }
+            s_classes = {""}, s_class = 0;
+            std::vector<std::string> names{i18n::tr("All")};
+            for (const models::Category& c : cats) {
+                if (c.name == models::kStandout || !perClass.count(c.name)) continue;
+                if (c.name == g_standoutClass) s_class = int(s_classes.size());
+                s_classes.push_back(c.name), names.push_back(util::fmt("%s (%d)", i18n::name("category", c.name, c.name).c_str(), perClass[c.name]));
+            }
+            m.list("Class", &s_class, names, "Show the standout vehicles of one class only.", [] { g_standoutClass = s_classes[size_t(s_class)], ui::refresh(); }).noSave();
+            s_sets = {kAnySet}, s_set = 0;
+            names = {i18n::tr("All")};
+            const auto offer = [&](int s, const std::string& name) {
+                if (!perSet.count(s)) return;
+                if (s == g_standoutSet) s_set = int(s_sets.size());
+                s_sets.push_back(s), names.push_back(util::fmt("%s (%d)", name.c_str(), perSet[s]));
+            };
+            for (int s = 0; s < int(std::size(standout::kSets)); ++s) offer(s, i18n::tr(standout::kSets[s]));
+            offer(-1, i18n::tr("Not in the Game's Log"));
+            m.list("Category", &s_set, names, "The game's own categories, as in its Stats > Progress > Vehicles > Standout. Works together with Class.",
+                   [] { g_standoutSet = s_sets[size_t(s_set)], ui::refresh(); }).noSave().markNew("0.15.0");
+            items.erase(std::remove_if(items.begin(), items.end(), [&](int i) {
+                return (!g_standoutClass.empty() && classOf(i) != g_standoutClass) || (g_standoutSet != kAnySet && setOf(i) != g_standoutSet);
+            }), items.end());
         }
         addModelItems(m, items, m.filter);
     };
@@ -2242,7 +2275,7 @@ int buildSpawner() {
                    standout ? util::fmt("%d one-of-a-kind vehicles the game hides around Leonida, each with its own paint and parts. Select one to spawn it.", n)
                             : util::fmt("%d vehicles. Select one to spawn it.", n), [ci] {
                  g_cat = ci;
-                 g_standoutClass = 0;
+                 g_standoutClass.clear(), g_standoutSet = kAnySet;
                  ui::get(g_catMenu).filter.clear();
              })
                 .val([n] { return util::fmt("%d", n); });
