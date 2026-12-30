@@ -7292,24 +7292,23 @@ bool gameActionsOff(double now) {
     return true;
 }
 
-// The game's phone or its camera coming up: a line in the log with what the menu and the d-pad were doing (40 a run at most).
+// The game takes a button for its phone or phone camera: a line in the log with what the menu and the d-pad were doing (at most 40
+// a run just after the menu or Noclip, and 10 otherwise). Only the button is asked about: the phone itself is left to Phone Guard.
 static void phoneWatch(double now) {
     static double last = 0, longest = 0, longestAt = 0, menuAt = -1e9, dpadAt = -1e9;
     static bool was = false;
-    static int said = 0;
-    if (said >= 40) return;
+    static int said = 0, saidFar = 0;
     const double frame = last ? now - last : 0;
     last = now;
     if (frame > longest || now - longestAt > 3) longest = frame, longestAt = now;  // of the last few seconds
     if (g_open || flightpad::on()) menuAt = now;
     if (g_padNow & kPadDpad) dpadAt = now;
     const bool camera = PAD::IS_CONTROL_PRESSED(0, util::joaat("INPUT_PHONE_CAMERA")) != FALSE;
-    const bool phone = PED::IS_PED_RUNNING_MOBILE_PHONE_TASK(game::me(), FALSE) != FALSE;
+    const bool phone = PAD::IS_CONTROL_PRESSED(0, util::joaat("INPUT_PHONE")) != FALSE;
     const bool up = camera || phone;
-    if (up && !was) {
-        ++said;
-        util::log("ui: the game's phone came up (%s): menu %s, Noclip %s, one of them on %.2f s ago, d-pad 0x%X now and held %.2f s ago, "
-                  "longest frame lately %.0f ms, pad filter %s", phone ? camera ? "phone and camera button" : "phone" : "camera button",
+    if (up && !was && (now - menuAt < 5 ? ++said <= 40 : ++saidFar <= 10)) {
+        util::log("ui: the game got its %s button: menu %s, Noclip %s, one of them on %.2f s ago, d-pad 0x%X now and held %.2f s ago, "
+                  "longest frame lately %.0f ms, pad filter %s", phone ? camera ? "phone and phone camera" : "phone" : "phone camera",
                   g_open ? "open" : "closed", flightpad::on() ? "on" : "off", std::min(now - menuAt, 9999.0), unsigned(g_padNow & kPadDpad),
                   std::min(now - dpadAt, 9999.0), longest * 1000, pads::cameraPadKept() ? "in place" : "not in place");
     }

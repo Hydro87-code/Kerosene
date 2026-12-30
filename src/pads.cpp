@@ -2958,7 +2958,7 @@ void tick() {
     // before the camera mode or the addon asks again (when frames stop altogether, all of it lapses kCamKeepMs after the last ask).
     if (g_camKeepAt && !g_camAsked && GetTickCount64() - g_camKeepAt > 60) {
         const ULONGLONG until = g_camKeepAt + 400;  // the menu's buttons, a moment more
-        g_camKeepAt = 0;
+        g_camKeepAt = 0, g_menuCut = true;  // the menu's own time ends with this one's: not again below, from its older last frame
         g_camEmuUntil.store(0);
         for (StubData* d : g_stubs) {
             const ULONGLONG was = d->until;

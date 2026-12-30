@@ -223,7 +223,7 @@ static int nativePads() {
     uint32_t got = 0;
     CHECK(pads::layerButtons(&got) && got == 0xF3FF, "the layer's own buttons are still known, before the filter");
     Sleep(1050);
-    CHECK(natFrame(All) == (All & ~(Up | Down | Left | Right)), "a second after the last frame: the game's own again, but no d-pad direction still held");
+    CHECK(natFrame(All) == (All & ~Nav), "a second after the last frame, the menu's buttons still held: not the game's yet");
     natFrame(0);
     CHECK(natFrame(All) == All, "let go and pressed again: every button");
     pads::keepFromGame(), natFrame(Down);
@@ -1164,6 +1164,7 @@ int main(int argc, char** argv) {
             pads::keepFromGame();
             CHECK(lGet(0, &got) == ERROR_SUCCESS && got.Gamepad.wButtons == 0x4000, "menu open: d-pad, A and B left out, X kept");
             Sleep(1050);
+            pads::emuWrite(GetTickCount64());  // the pad itself lapses after a second without one
             CHECK(lGet(0, &got) == ERROR_SUCCESS && got.Gamepad.wButtons == (0x2000 | 0x0002 | 0x4000), "menu closed: every button");
             // A layer that reads the pad itself too (larp-dilih reads PlayStation pads beside an XInput pad): with the
             // menu open the emulated pad holds A back, so an A that still reaches the game came from the layer's own
