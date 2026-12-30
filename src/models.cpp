@@ -9,6 +9,7 @@
 #include "kerosene.h"
 
 #include <algorithm>
+#include <set>
 
 #include "models_default.inc"
 
@@ -117,13 +118,41 @@ int accepted(Kind k) { return g_accepted[k]; }
 bool validationDone() { return g_next[VEHICLES] >= g_list[VEHICLES].size() && g_next[PEDS] >= g_list[PEDS].size(); }
 
 const Model* find(Kind k, uint64_t key) {
-    for (const Model& m : g_list[k])
-        if (m.key == key) return &m;
-    return nullptr;
+    // The plain row, wherever it's listed: a police version of it further up says neither its name nor its class.
+    const Model* first = nullptr;
+    for (const Model& m : g_list[k]) {
+        if (m.key != key) continue;
+        if (m.setup.empty()) return &m;
+        if (!first) first = &m;
+    }
+    return first;
+}
+
+// Once the list is checked: vehicles the running game's own catalog has and no line here names (a game update's) get a
+// category of their own, by their key, so none is missing from the Spawner. They're checked like the others.
+static void addUnlisted() {
+    static bool s_done = false;
+    if (s_done) return;
+    s_done = true;
+    std::vector<uint64_t> all;
+    if (!vmods::allModels(&all)) return;
+    std::set<uint64_t> listed;
+    for (const Model& m : g_list[VEHICLES]) listed.insert(m.key);
+    int added = 0;
+    for (uint64_t key : all) {
+        if (!listed.insert(key).second || !game::modelIsVehicle(key)) continue;
+        addLine(VEHICLES, util::fmt("Not in the List|0x%016llX|0x%016llX", (unsigned long long)key, (unsigned long long)key));
+        ++added;
+    }
+    std::string no;
+    for (const Model& m : g_list[VEHICLES])
+        if (m.state < 0 && no.size() < 600 && no.find(" " + m.name + " ") == std::string::npos) no += (no.empty() ? " " : "") + m.name + " ";
+    util::log("vehicles: the game has %zu, %d of them not in the list; listed but not in the game:%s", all.size(), added, no.empty() ? " none" : no.c_str());
 }
 
 void validateSome(int budget) {
     if (!game::me().valid()) return;  // not in the world yet
+    if (g_calibrated[VEHICLES] && g_next[VEHICLES] >= g_list[VEHICLES].size()) addUnlisted();
     for (int k = 0; k < 2 && budget > 0; ++k) {
         Kind kind = Kind(k);
         if (!g_calibrated[k]) {

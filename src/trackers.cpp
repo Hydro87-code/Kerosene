@@ -4,7 +4,7 @@
 // factory preset's part list (vehicleinfo.zmt), so a car built from that preset comes out tracked. 584 of the game's
 // 3,344 presets fit one (integrated_tracker 344, advanced_tracker 179, military_tracker 61): every police preset,
 // most of the expensive cars (Banshee, Carbonizzare, Cavalcade...), the military ones. A spawn gets one of its
-// model's presets at random, and Police & Service rows apply a police preset, so many spawns were tracked.
+// model's presets at random, and Police & Emergency rows apply a police preset, so many spawns were tracked.
 // research/vehicles/tracker_presets.py lists them (tracker_presets.inc).
 //
 // What Kerosene does with every vehicle it makes (and Vehicle Modifications > Remove Tracker with the one you're in):

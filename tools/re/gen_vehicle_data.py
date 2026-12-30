@@ -408,7 +408,7 @@ for m, ks in kits.items():
         name = kname or '%s (Version %d)' % (title.get(m, m), i + 1)
         if kname and kname == title.get(m):
             name = '%s (Version %d)' % (kname, i + 1)
-        cat_name = 'Police & Service' if any(re.search(rx, name.lower()) for _, rx in KIND) else 'Special Versions'
+        cat_name = 'Police & Emergency' if any(re.search(rx, name.lower()) for _, rx in KIND) else 'Special Versions'
         key = '0x%016X' % 0  # the plugin computes the key from the name
         row = '%s|%s||name=%s;presets=%s' % (cat_name, m, name, ','.join('0x' + x for x in ps))
         added.append(row)

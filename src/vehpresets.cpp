@@ -4,7 +4,7 @@
 // plain one is 0xA547B790), with a lightbar, sirens, push bar, police rims and livery. The game builds it from a
 // preset: applying one of the police kit's presets to a plain Lowline turns it into the police car, kit and parts
 // (tested in game 2026-12-06). The presets of every model and which are police / taxi / news come from the game files
-// (research\vehicles\NOTES.md) and are listed in vehicles.txt under "Police & Service".
+// (research\vehicles\NOTES.md) and are listed in vehicles.txt under "Police & Emergency".
 //
 // Natives (letilav0/VISE's reading of build 1.0.2.1; the first three checked in game):
 //   0xC16C62D9131B10A7 _GET_POSSIBLE_PRESETS_FOR_VEHICLE (vehicle, out*): the presets of the car's current kit, as the

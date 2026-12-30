@@ -149,7 +149,7 @@ namespace player { void testSwap(); void reset(); }  // Swap Character, as the r
 namespace wearlook { int* mode(); bool* keep(); bool* match(); char bodyOf(uint64_t model); int start(uint64_t model, int index, std::string* why); std::string status(); void revert(); void again(); void testReset(); uint64_t model(); bool active(); int onMask(); bool anyOn(); }
 namespace animals { bool controlling(); void becameAnimal(const Ped& me); }
 namespace vmods {  // the simulator's mod component (vehmods.cpp)
-void simReset(bool on, uint32_t kit); void simSlot(uint32_t slot, const std::vector<uint32_t>& parts); bool simListed(uint32_t item);
+extern std::vector<uint64_t> g_simModels; void simReset(bool on, uint32_t kit); void simSlot(uint32_t slot, const std::vector<uint32_t>& parts); bool simListed(uint32_t item);
 void simCatalogItem(uint32_t hash, uint32_t slot); void simHooks(void (*add)(uint64_t, uint32_t), std::vector<uint32_t> (*fitted)(uint64_t));
 }
 namespace models {  // as in core.h (models.cpp)
@@ -574,6 +574,7 @@ static BYTE g_simPadRT = 0, g_simPadLT = 0;
 // Mod Shop, Saved Vehicles, Brake Power (KEROSENE_SIM_SHOP, 0.11.1): each car's part in each slot, the game's slot of each
 // part, the car's ground speed, its health.
 static bool g_simShop = false, g_simCarMove = false;
+static bool g_simAllVehicles = false;
 static bool g_simFeature = false;  // a feature run (KEROSENE_SIM_FEATURE): only there do the garage's natives answer
 static std::set<uint64_t> g_simStolen;  // Take Into Paint Shop
 static bool g_simRegistered = false;
@@ -801,7 +802,7 @@ uint64_t* nativeCall() {
     else if (n == "SET_ENTITY_ROTATION") { Ent* e = ent(0); if (e) { e->rx = fcell(c[2]); e->ry = fcell(c[2], 1); e->h = fcell(c[3]); } }  // 0.12.0
     else if (n == "GET_ENTITY_ROTATION") { Ent* e = ent(0); if (e) retVec(e->rx, e->ry, e->h); else retVec(0, 0, 0); }
     else if (n == "GET_ENTITY_MODEL") { Ent* e = ent(0); g_ret[0] = e ? e->model : 0; }
-    else if (n == "IS_MODEL_A_VEHICLE") g_ret[0] = g_vehKeys.count(E(0));
+    else if (n == "IS_MODEL_A_VEHICLE") g_ret[0] = g_vehKeys.count(E(0)) || (g_simAllVehicles && E(0) != mkey("notavehicle"));
     else if (n == "IS_MODEL_A_PED") g_ret[0] = g_pedOk.count(E(0)) || (g_lazyPeds.count(E(0)) && g_requested.count(E(0)));
     else if (n == "IS_THIS_MODEL_A_BOAT") g_ret[0] = g_boats.count(E(0));
     else if (n == "IS_MODEL_VALID") g_ret[0] = g_vehKeys.count(E(0)) || g_pedOk.count(E(0)) || g_objKeys.count(E(0)) ||
@@ -2697,7 +2698,7 @@ static int shopRun() {
     tap(VK_RIGHT); frames(5);
     CHECK(selectRow("Elegy (1990) 19", 60) && selectRow("Elegy (1990) (as the game makes it)", 60), "Right: its Versions page, all 19 presets of its kit");
     back(); back();
-    CHECK(open("Police & Service") && selectRow("Police Rhode", 120) && selectRow("Lifeguard Verus", 120),
+    CHECK(open("Police & Emergency") && selectRow("Police Rhode", 120) && selectRow("Lifeguard Verus", 120),
           "the kit versions the catalog sells are listed (Police Rhode, Lifeguard Verus)");
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
@@ -4620,7 +4621,7 @@ static int gripRun() {
     noclip::setActive(true); frames(5);
     { Push p = oneSecond("noclip"); CHECK(p.n == 0, "in Noclip: nothing"); }
     noclip::setActive(false); frames(5);
-    // Not cars: a boat, helicopters, planes (the Lazer and the Crake filed under Emergency & Military), a trailer.
+    // Not cars: a boat, helicopters, planes (the Lazer and the Crake filed under Military), a trailer.
     for (const char* m : {"dinghy", "maverick", "lazer", "crake", "dodo", "freighttrailer"}) {
         inCar(m); Push p = oneSecond(m); CHECK(p.n == 0, "%s: left alone", m); }
     inCar("bati");
@@ -5018,7 +5019,7 @@ static int vjumpRun() {
     for (int i = 0; i < 240; ++i) frame();
     { double t1 = g_simTime; tap('J'); tap('J'); frames(3); CHECK(takeOffs(t1) == 1, "two presses at once: one jump (%d take-offs)", takeOffs(t1)); }
     for (int i = 0; i < 240; ++i) frame();
-    // Who and what: a passenger, a boat, the Lazer (Emergency & Military), on foot, Noclip; a motorbike jumps.
+    // Who and what: a passenger, a boat, the Lazer (Military), on foot, Noclip; a motorbike jumps.
     size_t n0 = g_notes.size(); g_simSeat = false; t = g_simTime; tap('J'); frames(3);
     CHECK(kicks(t) == 0 && notedSince("only the driver", n0), "a passenger: no jump, and it says why");
     g_simSeat = true;
@@ -5752,6 +5753,9 @@ static void fillHarness(WsHarness& h) {
 // Variants, previews, buffs, garages and Noclip with the controller (KEROSENE_SIM_FEATURE, feature_test.cpp).
 static int featureRun(const std::string& what) {
     g_simFeature = true;
+    g_vehKeys.insert(mkey("newcar"));
+    g_simAllVehicles = what == "follow";  // the game knows every listed one, so the list gets checked
+    vmods::g_simModels = {mkey("newcar"), mkey("banshee"), mkey("notavehicle")};
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; W[PLAYER] = pl;
     g_pedOk.insert(PLAYER_KEY);
     simGetPadState() = reinterpret_cast<FARPROC>(&simGetPadStateFn);
@@ -5891,6 +5895,7 @@ static int featureRun(const std::string& what) {
         for (auto& [id, e] : W) if (e.kind == 0 && !e.deleted && id != PLAYER) v.push_back(id);
         return v;
     };
+    h.look = [](float yaw, float pitch) { g_camYaw = yaw, g_camPitch = pitch; };
     h.drive = [](float x, float y, float speed) {
         g_simCarSpeed = speed;
         W[PLAYER].x = x, W[PLAYER].y = y;
@@ -6233,9 +6238,9 @@ int main() {
     CHECK(!anyOverlap(), "and nothing overlaps");
     { Ent& car = W[g_playerVeh]; car.x = 100.f; car.y = 200.f; }  // the spawns above moved you ahead: back to the start for the tests below
 
-    printf("== Police & Service: a police car is the model with a police preset applied (0.9.2)\n");
+    printf("== Police & Emergency: a police car is the model with a police preset applied (0.9.2)\n");
     tap(VK_BACK); frames(3);
-    CHECK(open("Police & Service"), "opened Police & Service");
+    CHECK(open("Police & Emergency"), "opened Police & Emergency");
     CHECK(selectRow("Police Lowline", 60), "found Police Lowline");
     { size_t notes = g_notes.size(); tap(VK_RETURN); frames(40);
       const uint64_t car = g_playerVeh;
@@ -6266,7 +6271,7 @@ int main() {
             "the game ignores the remove call: the plain spawn is put on a tracker-free preset (0x%08X), no tracker", g_applied.count(car) ? g_applied[car] : 0u);
       CHECK(W[car].visible, "and it's drawn after the preset change"); }
     { size_t logs = g_logs.size(), notes = g_notes.size(); tap(VK_BACK); frames(3);
-      CHECK(open("Police & Service") && selectRow("Police Lowline", 60), "back to Police Lowline");
+      CHECK(open("Police & Emergency") && selectRow("Police Lowline", 60), "back to Police Lowline");
       tap(VK_RETURN); frames(150); const uint64_t car = g_playerVeh;
       bool said = false; for (size_t i = logs; i < g_logs.size(); ++i) said = said || g_logs[i].find("stays on after") != std::string::npos;
       CHECK(g_applied.count(car) && !vtrackers::presetHasTracker(0x06540D01u) && g_applied[car] != 0x06540D01u && g_applied[car] != 0x1A465A63u && said &&

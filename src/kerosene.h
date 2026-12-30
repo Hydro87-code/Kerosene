@@ -305,9 +305,16 @@ bool itemColour(uint32_t item, uint8_t* r, uint8_t* g, uint8_t* b);
 // Live vehicle presets & mod kits read from g_VehiclePresetCatalog (0x0A922F18) and g_ModKitCatalog (0x0A922F20).
 struct PresetRef { uint32_t preset = 0, kit = 0; };
 bool modelKits(uint64_t modelKey, std::vector<uint32_t>* out);
+bool allModels(std::vector<uint64_t>* out);  // every vehicle in the running game's own catalog (each has a mod kit)
 bool allPresetsForModel(uint64_t modelKey, std::vector<PresetRef>* out);
 // Every part on the part lists of the model's presets (what its factory versions wear), read once per model and kept.
-struct PresetParts { std::unordered_set<uint32_t> items; int read = 0, total = 0; bool all() const { return total > 0 && read == total; } };
+// byPreset: the same lists, one per preset that was read.
+struct PresetParts {
+    std::unordered_set<uint32_t> items;
+    std::vector<std::pair<uint32_t, std::vector<uint32_t>>> byPreset;
+    int read = 0, total = 0;
+    bool all() const { return total > 0 && read == total; }
+};
 const PresetParts& presetPartsOf(uint64_t modelKey);
 }  // namespace vmods
 // Vehicle Mods (vehcustom.cpp, 0.10.2): live custom paint and nitrous through the game's own mod items.
@@ -506,7 +513,7 @@ uint32_t presetOf(const Vehicle& v);  // the preset Kerosene put on a vehicle (0
 void spawnKey(uint64_t key, const std::string& label);  // Spawn by Hash (0.12.0): as the Spawner spawns (its rules)
 float baseHeight(const Entity& v);  // its origin's height above its wheels' base (the model's own size; 1 m when unknown)
 void bodyBounds(const Vehicle& v, Vector3& lo, Vector3& hi);  // cached model-space box, typical car on failure
-// Where a preview stands this frame: ahead of you, along with you. fresh: at once, not eased there.
+// Where a preview stands this frame: where the camera looks, or ahead of you; along with you. fresh: at once, not eased there.
 Vector3 previewSpot(double now, bool fresh, float halfLen, float halfWid, float bottom);
 int previewOpacity();  // %
 }  // namespace vehicles

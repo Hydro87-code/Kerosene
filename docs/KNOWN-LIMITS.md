@@ -140,7 +140,7 @@ marked **N/A**, and say what to use instead.
 - Grip above 100% (0.11.0, works in game; in the Handling Tuner since 0.15.0): there's no grip, downforce or per-vehicle gravity native in this build, so Grip pushes the vehicle
   into the road each frame it's on the ground (an impulse relative to its mass, along its own down axis). It's left out
   in the air, in water, tipped past about 70 degrees, for a passenger and in Noclip, and on boats, aircraft and trains /
-  trailers (by category, plus the aircraft filed under Emergency & Military); a vehicle not in vehicles.txt gets it
+  trailers (by category, plus the aircraft filed under Military and Police & Emergency); a vehicle not in vehicles.txt gets it
   unless the game says it's a boat. `grip:` lines in ViceHook.log say which vehicles it held and which it left alone.
 - Vehicle Jump (0.11.0, works in game): there's no vehicle-jump native, so it's a kick straight up. A car on its springs doesn't take
   all of it (#72 read 2.0 m/s from a kick of 3), so Kerosene reads the climb for a quarter second and adds what's

@@ -280,7 +280,7 @@ std::pair<int, std::string> vehInfo(uint64_t key) {
         if (c == "Motorcycles & Bicycles") cat = BIKES;
         else if (c == "Helicopters" || c == "Planes") cat = AIR;
         else if (c == "Boats") cat = BOATS;
-        else if (c == "Emergency & Military") cat = EMERGENCY;
+        else if (c == "Police & Emergency" || c == "Military") cat = EMERGENCY;
         else if (c == "Trailers & Trains") cat = TRAILERS;
         name = models::vehicleName(*m);
     }

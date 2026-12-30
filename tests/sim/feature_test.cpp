@@ -122,6 +122,7 @@ static void padCheck(featsim::Harness& h) {
 #undef CHK
 }
 
+namespace vmods { void simReset(bool on, uint32_t kit); }
 // Variants & Presets in one model: KEROSENE_SIM_FEATURE=preview-<model>.
 static void previewCheck(featsim::Harness& h, const char* model) {
 #define CHK(c, ...) h.check(bool(c), util::fmt(__VA_ARGS__))
@@ -157,6 +158,22 @@ static void previewCheck(featsim::Harness& h, const char* model) {
         for (const ui::Item& it : items) {
             if (it.label == "Preview") CHK(it.offWhy.empty(), "%s: Preview can be used (%s)", model, it.offWhy.c_str());
             rebuild = rebuild || it.label.find("Rebuild Vehicle") != std::string::npos;
+        }
+        if (std::string(model) == "maverick") {  // one kit for all 18: only the one you're in is marked, and the kit isn't on each row
+            vmods::simReset(true, 0xA02CF032u);
+            auto marks = [&](const char* w) {
+                int n = 0;
+                for (const ui::Item& it : ui::get(variants).items) n += presetIn(it.desc) && it.value && it.value().rfind(w, 0) == 0;
+                return n;
+            };
+            ui::refresh(); h.frames(5);
+            CHK(marks("") >= 18 && marks("Current Kit") == 0 && marks("Kit") == 0, "maverick: no row says its kit (%d rows, %d, %d)", marks(""), marks("Current Kit"), marks("Kit"));
+            CHK(h.select("Next Variant"), "maverick: Next Variant is there");
+            tap(kCross); h.frames(200);
+            CHK(marks("Active") == 1 && marks("Current Kit") == 0, "maverick: then one row is Active, the others blank (%d, %d)", marks("Active"), marks("Current Kit"));
+            vmods::simReset(false, 0);
+            ui::close(); h.frames(150);
+            return;
         }
         CHK(rebuild, "%s: the switch for a rebuild is there", model);
         for (int i = 0; i < int(items.size()); ++i) {
@@ -510,6 +527,16 @@ static bool followCheck(featsim::Harness& h) {
     CHK(spawner >= 0, "the Spawner's page");
     if (spawner < 0) return true;
     ui::push(spawner); h.frames(10);
+    CHK(h.select("Police & Emergency"), "police and emergency in one category");
+    CHK(h.select("Military"), "the military's own");
+    CHK(h.select("Not in the List"), "a vehicle only the running game knows has a place too");
+    {
+        int odd = 0;
+        for (const auto& c : models::categories(models::VEHICLES)) if (c.name == "Not in the List") odd = int(c.items.size());
+        CHK(odd == 1, "that one only: not a listed one, nor what's no vehicle (%d)", odd);
+        const models::Model* apc = models::find(models::VEHICLES, util::modelKey("apc")), *dinghy = models::find(models::VEHICLES, util::modelKey("dinghy"));
+        CHK(apc && apc->category == "Military" && dinghy && dinghy->category == "Boats", "a model is known by its plain row, not its police version's");
+    }
     CHK(h.select("Super"), "its Super category");
     tap(0x1000); h.frames(10);
     CHK(h.select("Emerus"), "a vehicle in it");
@@ -531,6 +558,25 @@ static bool followCheck(featsim::Harness& h) {
             for (std::string s; std::getline(in, s);) shown = shown || (s[0] == 'I' && s.find(from) != std::string::npos);
         }
         CHK(shown, "its picture beside the menu, from the %s", gamePictures() ? "game's own file" : "pictures folder");
+    }
+    // where the camera looks
+    {
+        const float dist = small;
+        auto look = [&](float yaw, float pitch) { h.look(yaw, pitch); h.frames(60); if (!g.empty()) away(g[0]); };
+        look(0.f, -8.f);
+        const float low = at[2];
+        CHK(std::fabs(at[0] - me[0]) < 0.3f && at[1] - me[1] > 3.f, "looking north it's north of you (%.1f, %.1f)", at[0] - me[0], at[1] - me[1]);
+        look(90.f, -8.f);
+        CHK(at[0] - me[0] < -3.f && std::fabs(at[1] - me[1]) < 0.3f, "looking left it's to the left (%.1f, %.1f)", at[0] - me[0], at[1] - me[1]);
+        look(-90.f, -8.f);
+        CHK(at[0] - me[0] > 3.f && std::fabs(at[1] - me[1]) < 0.3f, "looking right it's to the right (%.1f, %.1f)", at[0] - me[0], at[1] - me[1]);
+        look(0.f, 35.f);
+        const float over = std::sqrt(std::pow(at[0] - me[0], 2.f) + std::pow(at[1] - me[1], 2.f) + std::pow(at[2] - me[2], 2.f));
+        CHK(at[2] > low + 2.f && over > dist - 1.f && over < dist + 5.f, "looking up it's up there (%.1f higher, %.1f m from you)", at[2] - low, over);
+        look(0.f, -50.f);
+        CHK(std::fabs(at[2] - low) < 0.3f && away(g.empty() ? 0 : g[0]) > dist - 1.f, "looking down it's on the ground, not in it, and not in your car (%.2f, %.1f m)", at[2] - low, away(g.empty() ? 0 : g[0]));
+        CHK(h.select("Emerus"), "back on its row");
+        look(0.f, 0.f);
     }
     const uint64_t first = g.empty() ? 0 : g[0];
     int frames = 0;

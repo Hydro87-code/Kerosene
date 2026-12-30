@@ -131,6 +131,41 @@ int main() {
         assert(originShown(kShowAll, Origin::Factory, false) && originShown(kShowAll, Origin::Shop, false));
     }
 
+    // Which one it is: by its parts, and whether the kits tell the rows apart.
+    {
+        const Catalog one = collect("Maverick", {{0xA0, "Maverick", {1, 2, 3}}}, {}, {});
+        assert(one.entries.size() == 3 && !severalKits(one.entries) && !severalKits({}));
+        assert(!severalKits(collect("Maverick", {{0xA0, "Maverick", {1, 2}}}, {}, {3, 4}).entries));  // two whose kit isn't known
+        assert(severalKits(collect("Buffalo", {{0xA0, "Buffalo", {1}}, {0xB0, "Police Buffalo", {2}}}, {}, {}).entries));
+        const std::vector<std::pair<uint32_t, std::vector<uint32_t>>> lists = {{1, {10, 11}}, {2, {10, 12}}, {3, {10, 12, 13, 13}}, {9, {10, 12, 13, 14}}};
+        assert(wornPreset(one.entries, lists, {11, 10, 99}) == 1);       // parts of its own besides
+        assert(wornPreset(one.entries, lists, {10, 12}) == 2);
+        assert(wornPreset(one.entries, lists, {10, 12, 13, 14}) == 3);   // the longest listed one; 9 isn't listed
+        assert(wornPreset(one.entries, lists, {10, 11, 12}) == 0);       // 1 and 2 fit equally
+        assert(wornPreset(one.entries, lists, {10}) == 0 && wornPreset(one.entries, lists, {}) == 0);
+        assert(wornPreset(one.entries, {{1, {}}, {2, {0}}}, {10}) == 0 && wornPreset({}, lists, {10, 11}) == 0);
+    }
+
+    // Its looks in words.
+    {
+        const auto is = [](int r, int g, int b, const char* want) { return std::string(colourName(r, g, b)) == want; };
+        assert(is(0, 0, 0, "Black") && is(255, 255, 255, "White") && is(128, 128, 128, "Gray") && is(60, 60, 62, "Dark Gray") && is(200, 200, 205, "Silver"));
+        assert(is(200, 20, 20, "Red") && is(80, 10, 10, "Dark Red") && is(240, 130, 20, "Orange") && is(110, 70, 35, "Brown") && is(225, 205, 165, "Beige"));
+        assert(is(240, 220, 30, "Yellow") && is(30, 160, 50, "Green") && is(20, 60, 25, "Dark Green") && is(20, 150, 150, "Teal") && is(20, 60, 200, "Blue"));
+        assert(is(15, 25, 80, "Dark Blue") && is(150, 190, 230, "Light Blue") && is(120, 40, 200, "Purple") && is(240, 90, 180, "Pink") && is(255, 0, 20, "Red"));
+        PartLookup look;  // an item is its slot's number * 100 + n
+        const uint32_t slots[] = {0, 0xFDB508CBu, 0x96853611u, 0x805D8F10u, 0x3DF45510u, 0x661831ADu, 0x45080836u, 0x1234u};
+        look.slot = [&](uint32_t i) { return slots[i / 100]; };
+        look.colour = [](uint32_t i) { return std::string(i % 100 == 1 ? "Red" : i % 100 == 2 ? "White" : ""); };
+        look.name = [](uint32_t i) { return i == 301 ? std::string("Black Dragon") : std::string(); };
+        look.slotName = [](uint32_t s) { return std::string(s == 0x3DF45510u ? "Light Bar" : "Snorkel"); };
+        look.both = [](const std::string& a, const std::string& b) { return a + " and " + b; };
+        auto d = describePresets({{1, {101, 202, 301, 501}}, {2, {102, 202, 401, 501, 0}}, {3, {103, 302, 501}}, {4, {103, 601, 501, 701}}}, look);
+        assert(d.size() == 3 && d[1] == "Red and White, Black Dragon" && d[2] == "White, Light Bar" && d[4] == "Red" && !d.count(3));
+        d = describePresets({{1, {101, 301}}, {2, {102, 301}}}, look);  // the livery is on both: it tells nothing
+        assert(d[1] == "Red" && d[2] == "White" && describePresets({}, look).empty());
+    }
+
     std::puts("PASS: Vehicle Variants & Presets cross-kit collector, live catalog discovery, deduplication, and cycling");
     return 0;
 }

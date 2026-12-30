@@ -68,7 +68,7 @@ double g_nextSlow = 0;
 const float kPower[] = {1.0f, 1.5f, 2.0f, 3.0f, 5.0f, 10.0f, 25.0f, 50.0f};
 const char* const kPowerNames[] = {"x1 (stock)", "x1.5", "x2", "x3", "x5", "x10", "x25", "x50"};
 
-// 0.15.0 (#404, #353): a plane, for its boosts: the game's Planes, and the one jet filed under Emergency & Military (its
+// 0.15.0 (#404, #353): a plane, for its boosts: the game's Planes, and the one jet filed under Military and Police & Emergency (its
 // vehicleinfo has the game's plane tag; the Crake, Cargobob, Valkyrie and Police Maverick beside it are helicopters).
 bool planeModel(uint64_t key) {
     static uint64_t s_key = 0;
@@ -173,9 +173,9 @@ constexpr float kGripFull = 20.f;      // m/s: the downforce is full from this s
 constexpr float kGripMinSpeed = 1.f;   // m/s: slower, nothing (k^2 is under 0.3% there anyway)
 constexpr float kGripUpright = 0.35f;  // GET_ENTITY_UPRIGHT_VALUE below this (about 70 degrees over): nothing
 // A vehicle that drives on the ground: not a boat, an aircraft or a train / trailer (Grip and Vehicle Jump leave those
-// alone). By the game's own categories, and by name for the aircraft filed under Emergency & Military, which #71 and #72
+// alone). By the game's own categories, and by name for the aircraft filed under Military and Police & Emergency, which #71 and #72
 // let through (the Lazer jet held to the runway or hopping): Cargobob, Crake, Lazer, Police Maverick, Valkyrie; Buzzard
-// and Maverick are also listed as Police & Service. A model not in vehicles.txt counts unless the game says it's a boat.
+// and Maverick are also listed as Police & Emergency. A model not in vehicles.txt counts unless the game says it's a boat.
 bool roadVehicle(uint64_t key) {
     static uint64_t s_key = 0;
     static bool s_ok = false;
@@ -183,7 +183,7 @@ bool roadVehicle(uint64_t key) {
     s_key = key;
     const models::Model* m = models::find(models::VEHICLES, key);
     const std::string c = m ? m->category : std::string(), name = m ? m->name : std::string();
-    // Aircraft and a boat in the mixed categories (and two helicopters also listed as Police & Service).
+    // Aircraft and a boat in the mixed categories (and two helicopters also listed as Police & Emergency).
     static const char* const kNotCars[] = {"buzzard", "cargobob", "crake", "lazer", "maverick", "polmav", "valkyrie", "coastguard"};
     bool named = false;
     for (const char* a : kNotCars) named = named || name == a;
@@ -275,7 +275,7 @@ bool damaged(const Vehicle& v) {
 // - its own key, with no automatic key (#72's F3 under larp is larp's clean recording key since 0.10.2, and larp has no
 //   F key left): binding it is what switches it on, as for Auto Drive's key, so #72's on/off row is gone;
 // - the driver only (#72 hopped the car you sat in as a passenger), not in Noclip, a teleport or water, and not on the
-//   aircraft filed under Emergency & Military (roadVehicle);
+//   aircraft filed under Military and Police & Emergency (roadVehicle);
 // - why it didn't jump is said (from the menu, or for the key when it isn't the air or the one-second wait).
 struct VJump {
     bool on = false, rose = false;
@@ -1063,6 +1063,55 @@ uint32_t currentPresetOf(const Vehicle& v) {
     return 0;
 }
 
+// The listed variant it is: as above, or told by its parts when that names none of them. 0: none of them, or it can't be told.
+uint32_t currentVariantOf(const Vehicle& v, const vvariants::Catalog& cat) {
+    const uint32_t said = currentPresetOf(v);
+    if (cat.entries.empty() || vvariants::findPresetIndex(cat.entries, said) >= 0) return said;
+    vmods::Info in;
+    std::vector<vmods::Part> parts;
+    std::vector<uint32_t> fitted;
+    if (vmods::inspect(Entity(v), &in) && vmods::parts(in, &parts))
+        for (const vmods::Part& p : parts) fitted.push_back(p.hash);
+    const vmods::PresetParts& lists = vmods::presetPartsOf(game::modelOf(v));
+    const uint32_t worn = vvariants::wornPreset(cat.entries, lists.byPreset, fitted);
+    static Vehicle s_logged;
+    static uint32_t s_loggedWorn = 0;
+    if (s_logged != v || s_loggedWorn != worn) {
+        s_logged = v, s_loggedWorn = worn;
+        util::log("variants: the game says preset 0x%08X, not a listed one; by its %zu parts (%zu part lists): 0x%08X", said,
+                  fitted.size(), lists.byPreset.size(), worn);
+    }
+    return worn;
+}
+
+// A version's looks in words, for its row; worked out once per model.
+const std::unordered_map<uint32_t, std::string>& variantLooks(uint64_t modelKey) {
+    static std::unordered_map<uint64_t, std::unordered_map<uint32_t, std::string>> s_byModel;
+    const auto known = s_byModel.find(modelKey);
+    if (known != s_byModel.end()) return known->second;
+    const vmods::PresetParts& lists = vmods::presetPartsOf(modelKey);
+    vvariants::PartLookup look;
+    look.slot = [](uint32_t item) { return vshop::slotOf(item); };
+    look.colour = [](uint32_t item) {
+        uint8_t r = 0, g = 0, b = 0;
+        return vmods::itemColour(item, &r, &g, &b) ? i18n::tr(vvariants::colourName(r, g, b)) : std::string();
+    };
+    look.name = [](uint32_t item) { return vshop::named(item) ? vshop::partName(item) : std::string(); };
+    look.slotName = [](uint32_t slot) { return vshop::slotName(slot); };
+    look.both = [](const std::string& a, const std::string& b) { return util::fmt(i18n::tr("%s and %s").c_str(), a.c_str(), b.c_str()); };
+    auto& out = s_byModel[modelKey] = vvariants::describePresets(lists.byPreset, look);
+    if (!lists.byPreset.empty()) {
+        std::string paint;  // to see what's there when a model gets no colours
+        for (uint32_t item : lists.byPreset[0].second) {
+            uint8_t r = 0, g = 0, b = 0;
+            if (paint.size() < 400 && vmods::itemColour(item, &r, &g, &b)) paint += util::fmt(" %08X:%02X%02X%02X", look.slot(item), r, g, b);
+        }
+        util::log("variants: looks of %zu of %zu versions; colours on the first:%s", out.size(), lists.byPreset.size(),
+                  paint.empty() ? " none" : paint.c_str());
+    }
+    return out;
+}
+
 bool g_variantRebuild = true;  // build vehicle whole from preset (working APC turret & secondary-kit bodies)
 
 vvariants::Catalog variantsFor(const Vehicle& v, std::string* outTitle = nullptr) {
@@ -1078,7 +1127,7 @@ vvariants::Catalog variantsFor(const Vehicle& v, std::string* outTitle = nullptr
         }
     }
 
-    // Collect named Police & Service / special variants from data/vehicles.txt for this model key.
+    // Collect named Police & Emergency / special variants from data/vehicles.txt for this model key.
     std::vector<vvariants::NamedPresetGroup> extras;
     for (const models::Model& row : models::list(models::VEHICLES)) {
         if (row.key != key || row.setup.empty()) continue;
@@ -1226,7 +1275,7 @@ void cycleAllVariants(int dir) {
     if (cat.entries.empty()) {
         return util::notify(i18n::tr("%s: no factory variants or presets listed").c_str(), title.c_str());
     }
-    const int curIdx = vvariants::findPresetIndex(cat.entries, currentPresetOf(v));
+    const int curIdx = vvariants::findPresetIndex(cat.entries, currentVariantOf(v, cat));
     const int nextIdx = vvariants::nextVariantIndex(int(cat.entries.size()), curIdx, dir);
     applyVariantPreset(v, cat.entries[size_t(nextIdx)], nextIdx, int(cat.entries.size()));
 }
@@ -1336,7 +1385,7 @@ int g_variantLiveriesMenu = -1;
 // Presets (and the Look rows) it's the version, built whole from its preset; in the Spawner's lists (Versions, Favorites
 // and Search All too) what the row would spawn. Where the game can't build one whole, it's made as the Spawner's are, the plain model with the
 // preset put on; the few presets that take the body off (vpresets::bodyless) have none there. Nothing touches it, and it goes with the row, the page or the menu.
-bool g_ghostVariants = true, g_ghostSpawner = true;
+bool g_ghostVariants = true, g_ghostSpawner = true, g_ghostCamera = true;
 int g_ghostOpacity = 70;
 struct GhostAsk {
     uint64_t row = 0;     // stands for the row, 0: nothing to show
@@ -1423,14 +1472,27 @@ bool ghostBuild(const GhostAsk& a, Vehicle* out) {  // worker fiber
     return game::exists(*out);
 }
 
-// Where it stands, every frame it shows: straight ahead of you on foot or in a car, further out the bigger it is, and with room
-// to see it past your own vehicle. It follows the way you face a little behind, and the slope ahead (a roof or a drop isn't).
+// Where you look: the way across (as a heading), how steeply up or down, and the camera itself. false: no camera near you to go by.
+bool lookingAt(const Vector3& me, float* face, float* pitch, Vector3* cam) {
+    const bool own = CAM::IS_GAMEPLAY_CAM_RENDERING() != FALSE;  // else a mod's or the game's own: first person, a photo
+    *cam = own ? CAM::GET_GAMEPLAY_CAM_COORD() : CAM::GET_FINAL_RENDERED_CAM_COORD();
+    const Vector3 d = game::rotToDir(own ? CAM::GET_GAMEPLAY_CAM_ROT(2) : CAM::GET_FINAL_RENDERED_CAM_ROT(2));
+    const float flat = std::hypot(d.x, d.y);
+    if (!std::isfinite(flat) || flat < 0.01f || !(std::hypot(cam->x - me.x, cam->y - me.y) < 40.f)) return false;
+    *face = std::atan2(-d.x, d.y);
+    *pitch = std::atan2(d.z, flat);
+    return true;
+}
+
+// Where it stands, every frame it shows: where the camera looks (or straight ahead of you), on foot or in a car, further out the
+// bigger it is, and with room to see it past your own vehicle. Look up and it rises; it never sinks below the ground, and follows the
+// slope ahead (a roof or a drop isn't one).
 }  // namespace
 int previewOpacity() { return std::max(10, std::min(100, g_ghostOpacity)); }
 Vector3 previewSpot(double now, bool fresh, float halfLen, float halfWid, float bottom) {
     static Footprint s_mine;
     static double s_last = 0, s_nextLook = 0;
-    static float s_face = 0.f, s_rise = 0.f, s_riseTo = 0.f, s_gap = 1.5f;
+    static float s_face = 0.f, s_rise = 0.f, s_riseTo = 0.f, s_gap = 1.5f, s_up = 0.f;
     const float dt = float(std::max(0.0, std::min(0.1, now - s_last)));
     s_last = now;
     const Entity ref = game::mover();
@@ -1442,11 +1504,16 @@ Vector3 previewSpot(double now, bool fresh, float halfLen, float halfWid, float 
         s_gap = mine.valid() ? 4.f : 1.5f;
     }
     const Vector3 at = game::coords(ref);
-    const float h = game::heading(ref), reach = std::hypot(halfLen, halfWid);
-    const float k = 1.f - std::exp(-8.f * dt);
+    const float reach = std::hypot(halfLen, halfWid);
+    float h = game::heading(ref), pitch = 0.f;
+    Vector3 cam;
+    const bool camera = g_ghostCamera && lookingAt(at, &h, &pitch, &cam);
+    const float k = 1.f - std::exp((camera ? -14.f : -8.f) * dt);
     if (fresh) s_face = h;
     else s_face += std::remainder(h - s_face, 6.2831853f) * k;
-    const float ahead = s_mine.halfLen + s_gap + reach + 0.6f * std::max(0.f, reach - 4.f);
+    const float away = s_mine.halfLen + s_gap + reach + 0.6f * std::max(0.f, reach - 4.f);
+    pitch = std::max(-1.05f, std::min(1.05f, pitch));
+    const float ahead = away * std::cos(std::max(0.f, pitch));  // as far from you when it's above
     const float x = at.x - std::sin(s_face) * ahead, y = at.y + std::cos(s_face) * ahead;
     const float base = at.z - s_mine.bottom;
     if (look) {
@@ -1455,7 +1522,11 @@ Vector3 previewSpot(double now, bool fresh, float halfLen, float halfWid, float 
         s_riseTo = ground - base;
     }
     s_rise = fresh ? s_riseTo : s_rise + (s_riseTo - s_rise) * k;
-    return game::vec(x, y, base + s_rise + bottom);
+    // How far off the ground the middle of the view is there.
+    const float mid = camera ? cam.z + std::tan(pitch) * std::hypot(x - cam.x, y - cam.y) : base;
+    const float up = std::max(0.f, mid - (base + s_rise + bottom));
+    s_up = fresh ? up : s_up + (up - s_up) * k;
+    return game::vec(x, y, base + s_rise + s_up + bottom);
 }
 namespace {
 uint64_t g_ghostKey = 0;  // its model
@@ -1672,7 +1743,10 @@ int buildVariantsMenu() {
             .offIf(vpresets::canPreview() ? "" : "The game version you're on can't build variants for a preview.")
             .integer("Preview Opacity", &g_ghostOpacity, 10, 100, 10, "%d%%",
                      "How solid the preview looks: 10% is barely there, 100% is a normal vehicle.")
-            .saveAs("Variant Preview Opacity");
+            .saveAs("Variant Preview Opacity")
+            .toggle("Preview Follows Camera", &g_ghostCamera, "The preview goes where you look: left, right, up and down. Off: it stays "
+                    "straight ahead of you.")
+            .saveAs("Preview Follows Camera");
         const Vehicle v = game::vehicle();
         if (!game::exists(v)) {
             m.title = i18n::tr("Variants & Presets");
@@ -1698,11 +1772,13 @@ int buildVariantsMenu() {
                    "The game files list no alternate factory presets or mod kits for this vehicle.");
             return;
         }
-        const uint32_t curPreset = currentPresetOf(v);
+        const uint32_t curPreset = currentVariantOf(v, cat);
+        const bool kitsDiffer = vvariants::severalKits(cat.entries);
         vmods::Info in;
         const uint32_t curKit = vmods::inspect(Entity(v), &in) ? vmods::kit(in) : vpresets::kitOf(v);
         const int curIdx = vvariants::findPresetIndex(cat.entries, curPreset);
         const int total = int(cat.entries.size());
+        const auto& looks = variantLooks(g_rowsModel);
 
         m.action("Next Variant (All Kits)",
                  "Cycles through every factory variant, mod kit, and department preset for this vehicle.",
@@ -1717,19 +1793,20 @@ int buildVariantsMenu() {
         for (int i = 0; i < total; ++i) {
             const vvariants::Entry e = cat.entries[size_t(i)];
             const bool isActive = (curPreset && e.preset == curPreset);
-            const bool sameKit = (!isActive && curKit && e.kit && e.kit == curKit);
+            const bool sameKit = (kitsDiffer && !isActive && curKit && e.kit && e.kit == curKit);
             const std::string desc = e.kit
                 ? util::fmt(i18n::tr("Preset %d of %d in %s (kit %08X, preset %08X). Rebuilds or applies this variant's mod kit, livery, paint, and turret/attachments.").c_str(),
                             e.indexInGroup, e.groupTotal, e.groupName.c_str(), e.kit, e.preset)
                 : util::fmt(i18n::tr("Preset %d of %d in %s (preset %08X). Rebuilds or applies this variant onto your vehicle.").c_str(),
                             e.indexInGroup, e.groupTotal, e.groupName.c_str(), e.preset);
-            m.action(e.label, desc, [e, i, total] {
+            const auto words = looks.find(e.preset);
+            m.action(words == looks.end() ? e.label : e.label + ": " + words->second, desc, [e, i, total] {
                 const Vehicle cur = needVehicle();
                 if (cur.valid()) applyVariantPreset(cur, e, i, total);
-            }).val([isActive, sameKit, e] {
+            }).val([isActive, sameKit, kitsDiffer, e] {
                 if (isActive) return i18n::tr("Active");
                 if (sameKit) return i18n::tr("Current Kit");
-                return e.kit ? util::fmt("Kit %08X", e.kit) : std::string();
+                return kitsDiffer && e.kit ? util::fmt("Kit %08X", e.kit) : std::string();
             });
             if (!isActive) g_variantRows[int(m.items.size()) - 1] = e.preset;
         }
@@ -1884,6 +1961,10 @@ int buildSpawner() {
                      "How solid the preview looks: 10% is barely there, 100% is a normal vehicle.")
             .saveAs("Variant Preview Opacity")
             .rememberUnder("vehicle_variants")  // one value, on two pages
+            .toggle("Preview Follows Camera", &g_ghostCamera, "The preview goes where you look: left, right, up and down. Off: it stays "
+                    "straight ahead of you.")
+            .saveAs("Preview Follows Camera")
+            .rememberUnder("vehicle_variants")
             .toggle("Despawn Previous", &g_despawnPrev, "One spawned vehicle at a time: the last one is deleted when "
                     "you spawn another (you're moved over if you're in it). Off: they stay, up to the Spawn Limit.")
             .list("Placement", &g_place, {"Beside You", "On the Road"},

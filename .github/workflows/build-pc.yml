@@ -42,7 +42,7 @@ jobs:
           Copy-Item "release/update-larp-more-better.bat" "$stage/update-larp-more-better.bat"
           Copy-Item -Recurse -Force "data/*" "$stage/Kerosene/"
           @"
-          Kerosene 0.15.0 PC beta 1, for larp-more-better
+          Kerosene 0.15.0 PC beta 2, for larp-more-better
 
           1. Extract this whole zip to any folder.
           2. Close GTA VI.
@@ -56,6 +56,6 @@ jobs:
       - name: Upload it
         uses: actions/upload-artifact@v4
         with:
-          name: Kerosene-0.15.0-pc-beta.1
+          name: Kerosene-0.15.0-pc-beta.2
           path: dist/update
           retention-days: 30

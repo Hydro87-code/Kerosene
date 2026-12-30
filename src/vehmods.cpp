@@ -659,6 +659,17 @@ bool modelKits(uint64_t modelKey, std::vector<uint32_t>* out) {
     return true;
 }
 
+bool allModels(std::vector<uint64_t>* out) {
+    out->clear();
+    if (!check()) return false;
+    std::vector<RawKitModel> raw(8192);
+    const int n = guardedModKits(raw.data(), int(raw.size()));
+    std::unordered_set<uint64_t> seen;
+    for (int i = 0; i < n; ++i)
+        if (raw[size_t(i)].model && seen.insert(raw[size_t(i)].model).second) out->push_back(raw[size_t(i)].model);
+    return n > 0;
+}
+
 bool allPresetsForModel(uint64_t modelKey, std::vector<PresetRef>* out) {
     out->clear();
     if (!modelKey) return false;
@@ -695,8 +706,10 @@ namespace {
 constexpr uint32_t kMostPresetParts = 4096;
 
 // Walks the preset catalog under SEH (no C++ objects here: __try can't unwind them). state[k]: 1 read, -1 found but not as
-// expected (the first one's words go to odd), 0 not in the catalog. Returns the parts written to out, -1 on a fault.
-int guardedPresetParts(const PresetRef* want, int8_t* state, int n, uint32_t model, uint32_t* out, int cap, uint64_t* odd) {
+// expected (the first one's words go to odd), 0 not in the catalog. from[k], len[k]: where its parts are in out. Returns the
+// parts written to out, -1 on a fault.
+int guardedPresetParts(const PresetRef* want, int8_t* state, int* from, int* len, int n, uint32_t model, uint32_t* out, int cap,
+                       uint64_t* odd) {
     __try {
         const uint64_t cat = *reinterpret_cast<const uint64_t*>(g_base + kVehiclePresetCatalogRva);
         const uint64_t db = *reinterpret_cast<const uint64_t*>(g_base + kItemDatabaseBaseRva);
@@ -730,6 +743,8 @@ int guardedPresetParts(const PresetRef* want, int8_t* state, int n, uint32_t mod
                     for (int q = 0; q < 8; ++q) odd[q] = reinterpret_cast<const uint64_t*>(meta)[q];
                 continue;
             }
+            from[k] = used;
+            len[k] = int(parts);
             for (uint32_t p = 0; p < parts; ++p) out[used++] = reinterpret_cast<const uint32_t*>(first)[p];
             state[k] = 1;
         }
@@ -751,9 +766,10 @@ const PresetParts& presetPartsOf(uint64_t modelKey) {
     const std::string name = m ? m->name : std::string("?");
     pp.total = int(refs.size());
     std::vector<int8_t> state(refs.size(), 0);
+    std::vector<int> from(refs.size(), 0), len(refs.size(), 0);
     std::vector<uint32_t> buf(262144);
     uint64_t odd[8] = {};
-    const int n = guardedPresetParts(refs.data(), state.data(), int(refs.size()), util::joaat(name.c_str()), buf.data(),
+    const int n = guardedPresetParts(refs.data(), state.data(), from.data(), len.data(), int(refs.size()), util::joaat(name.c_str()), buf.data(),
                                      int(buf.size()), odd);
     if (n > 0) {
         for (int i = 0; i < n; ++i)
@@ -769,6 +785,8 @@ const PresetParts& presetPartsOf(uint64_t modelKey) {
         const size_t real = sample.size() - size_t(std::count(defs.begin(), defs.end(), uint64_t(0)));
         if (real * 10 >= sample.size() * 9 && real) {
             pp.read = int(std::count(state.begin(), state.end(), int8_t(1)));
+            for (size_t k = 0; k < refs.size(); ++k)
+                if (state[k] == 1) pp.byPreset.push_back({refs[k].preset, {buf.begin() + from[k], buf.begin() + from[k] + len[k]}});
         } else {
             util::log("vmods: %s: only %zu of %zu parts read from its presets are mod items: not used", name.c_str(), real,
                       sample.size());
@@ -870,6 +888,11 @@ bool itemColour(uint32_t, uint8_t*, uint8_t*, uint8_t*) { return false; }
 bool modelKits(uint64_t, std::vector<uint32_t>* out) {
     out->clear();
     return false;
+}
+std::vector<uint64_t> g_simModels;
+bool allModels(std::vector<uint64_t>* out) {
+    *out = g_simModels;
+    return !out->empty();
 }
 bool allPresetsForModel(uint64_t, std::vector<PresetRef>* out) {
     out->clear();

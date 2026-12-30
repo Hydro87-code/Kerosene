@@ -2,7 +2,7 @@
 //
 // Collects every factory variant/preset across ALL mod kits for a vehicle model by merging:
 //   1. Mod kits and presets from data/vehicle_parts.txt (vshop::kitsOf)
-//   2. Named Police & Service / special presets from data/vehicles.txt (e.g. Police APC 0xC1445B20,
+//   2. Named Police & Emergency / special presets from data/vehicles.txt (e.g. Police APC 0xC1445B20,
 //      and friendly names for unnamed kits like Police Buffalo / Police Gauntlet)
 //   3. Any additional live presets returned by the game's _GET_POSSIBLE_PRESETS_FOR_VEHICLE native
 //
@@ -12,6 +12,8 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <functional>
+#include <utility>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -72,7 +74,7 @@ inline Catalog collect(const std::string& modelTitle,
     std::unordered_set<uint32_t> seenPresets;
     std::unordered_set<uint32_t> seenKits;
 
-    // Map preset hash -> friendly group name from vehicles.txt (e.g. Police & Service rows)
+    // Map preset hash -> friendly group name from vehicles.txt (e.g. Police & Emergency rows)
     // so unnamed kits in vehicle_parts.txt (like Police Buffalo D5B0C1FB) get proper names.
     std::unordered_map<uint32_t, std::string> extraNameByPreset;
     for (const auto& g : extraGroups) {
@@ -252,6 +254,112 @@ inline int findPresetIndex(const std::vector<Entry>& entries, uint32_t preset) {
         if (entries[i].preset == preset) return int(i);
     }
     return -1;
+}
+
+// Which preset the vehicle wears, told by its parts: the listed one whose whole part list is on it, the longest list when
+// several are. 0 when none is, or when two equally long ones fit (then nothing tells them apart).
+inline uint32_t wornPreset(const std::vector<Entry>& entries,
+                           const std::vector<std::pair<uint32_t, std::vector<uint32_t>>>& lists,
+                           const std::vector<uint32_t>& fitted) {
+    const std::unordered_set<uint32_t> on(fitted.begin(), fitted.end());
+    uint32_t best = 0;
+    size_t most = 0;
+    for (const auto& l : lists) {
+        if (findPresetIndex(entries, l.first) < 0) continue;
+        std::unordered_set<uint32_t> want;
+        bool all = true;
+        for (uint32_t h : l.second) {
+            if (!h) continue;
+            if (!on.count(h)) {
+                all = false;
+                break;
+            }
+            want.insert(h);
+        }
+        if (!all || want.empty() || want.size() < most) continue;
+        best = want.size() == most ? 0 : l.first;
+        most = want.size();
+    }
+    return best;
+}
+
+// Whether the rows' kits differ: on a model with one kit (all 18 Mavericks), a row's kit says nothing.
+inline bool severalKits(const std::vector<Entry>& entries) {
+    uint32_t first = 0;
+    for (const Entry& e : entries) {
+        if (!e.kit) continue;  // not known: no other kit for that
+        if (first && e.kit != first) return true;
+        first = e.kit;
+    }
+    return false;
+}
+
+// ---- What a version looks like ----
+// The game files hold no words for a version, only its part list: its colours, livery and a few easily seen extras.
+inline const char* colourName(int r, int g, int b) {
+    const int hi = r > g ? (r > b ? r : b) : (g > b ? g : b), lo = r < g ? (r < b ? r : b) : (g < b ? g : b), d = hi - lo;
+    if (hi < 38) return "Black";
+    if (d * 100 < hi * 14 || d < 12) return hi < 90 ? "Dark Gray" : hi < 165 ? "Gray" : hi < 222 ? "Silver" : "White";
+    const double part = hi == r ? double(g - b) / d : hi == g ? 2.0 + double(b - r) / d : 4.0 + double(r - g) / d;
+    const double hue = part < 0 ? part * 60 + 360 : part * 60;
+    const bool dark = hi < 110, pale = d * 100 < hi * 45;
+    if (hue < 14 || hue >= 345) return dark ? "Dark Red" : pale && hi > 170 ? "Pink" : "Red";
+    if (hue < 42) return hi < 165 ? "Brown" : pale ? "Beige" : "Orange";
+    if (hue < 68) return pale ? "Beige" : hi < 130 ? "Olive" : "Yellow";
+    if (hue < 160) return dark ? "Dark Green" : "Green";
+    if (hue < 195) return "Teal";
+    if (hue < 255) return dark ? "Dark Blue" : pale && hi > 150 ? "Light Blue" : "Blue";
+    return hue < 295 ? "Purple" : "Pink";
+}
+
+using PresetLists = std::vector<std::pair<uint32_t, std::vector<uint32_t>>>;
+struct PartLookup {
+    std::function<uint32_t(uint32_t)> slot;         // the slot an item goes in
+    std::function<std::string(uint32_t)> colour;    // a paint's colour in words, "" when it has none
+    std::function<std::string(uint32_t)> name;      // the catalog's name for an item, "" when it has none
+    std::function<std::string(uint32_t)> slotName;
+    std::function<std::string(const std::string&, const std::string&)> both;  // "Red", "White" -> "Red and White"
+};
+
+// Each preset's looks in a few words: "Red and White, Black Dragon, Light Bar". What all of the model's versions have
+// (one livery, a snorkel) tells nothing and is left out; a preset with nothing to say isn't in the answer.
+inline std::unordered_map<uint32_t, std::string> describePresets(const PresetLists& lists, const PartLookup& look) {
+    constexpr uint32_t kPaints[] = {0xFDB508CBu, 0x96853611u}, kFactoryPaint = 0x45080836u, kLivery = 0x805D8F10u;
+    constexpr uint32_t kExtras[] = {0x3DF45510u, 0xA3F3538Au, 0x2F888063u, 0x7057084Cu, 0x661831ADu};  // light bar, searchlight, taxi number, bull bars, snorkel
+    std::unordered_map<uint32_t, size_t> itemOn, slotOn;
+    std::vector<std::unordered_map<uint32_t, uint32_t>> worn;  // slot -> item, a list each
+    std::unordered_map<uint32_t, uint32_t> slotOf;  // asked for once per item: most are on several versions
+    for (const auto& l : lists) {
+        std::unordered_map<uint32_t, uint32_t> w;
+        for (uint32_t item : l.second) {
+            if (!item) continue;
+            const auto known = slotOf.find(item);
+            const uint32_t slot = known != slotOf.end() ? known->second : (slotOf[item] = look.slot(item));
+            w.emplace(slot, item);
+        }
+        for (const auto& s : w) ++slotOn[s.first], ++itemOn[s.second];
+        worn.push_back(std::move(w));
+    }
+    std::unordered_map<uint32_t, std::string> out;
+    for (size_t i = 0; i < lists.size(); ++i) {
+        const auto at = [&](uint32_t slot) {
+            const auto it = worn[i].find(slot);
+            return it == worn[i].end() ? 0u : it->second;
+        };
+        std::string text;
+        const auto add = [&](const std::string& s) {
+            if (!s.empty()) text += (text.empty() ? "" : ", ") + s;
+        };
+        std::string first = at(kPaints[0]) ? look.colour(at(kPaints[0])) : "";
+        const std::string second = at(kPaints[1]) ? look.colour(at(kPaints[1])) : "";
+        if (first.empty() && at(kFactoryPaint)) first = look.colour(at(kFactoryPaint));
+        add(first.empty() ? second : second.empty() || second == first ? first : look.both(first, second));
+        if (const uint32_t livery = at(kLivery); livery && itemOn[livery] < lists.size()) add(look.name(livery));
+        for (uint32_t slot : kExtras)
+            if (at(slot) && slotOn[slot] < lists.size()) add(look.slotName(slot));
+        if (!text.empty()) out[lists[i].first] = text;
+    }
+    return out;
 }
 
 inline int nextVariantIndex(int count, int currentIdx, int dir) {

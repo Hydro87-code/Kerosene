@@ -181,23 +181,50 @@ Motorcycles & Bicycles|sovereign107||title=Sovereign 107
 Motorcycles & Bicycles|tribike||title=Aerobike
 Motorcycles & Bicycles|wheelchair||title=Wheelchair
 Motorcycles & Bicycles|zombieb||title=Zombie Bobber
-Emergency & Military|ambulance||title=Ambulance
-Emergency & Military|ambulance2||title=Ambulance
-Emergency & Military|apc||title=APC
-Emergency & Military|brigade||title=Brigade
-Emergency & Military|cargobob||title=Cargobob
-Emergency & Military|coastguard||title=Garda
-Emergency & Military|crake||title=Crake
-Emergency & Military|firetruk2||title=Pumper
-Emergency & Military|lazer||title=P-996 LAZER
-Emergency & Military|patriot3||title=Patriot (1992)
-Emergency & Military|polmav||title=Police Maverick
-Emergency & Military|rhino||title=Rhino Tank
-Emergency & Military|ridgway||title=Ridgway
-Emergency & Military|riot||title=Police Riot
-Emergency & Military|stockade||title=Stockade (1999)
-Emergency & Military|stockade|0xBD6121AD56729DC4|name=Gruppe Sechs Stockade;presets=0x526BC3A0
-Emergency & Military|valkyrie||title=Valkyrie
+Police & Emergency|ambulance||title=Ambulance
+Police & Emergency|ambulance2||title=Ambulance
+Police & Emergency|coastguard||title=Garda
+Police & Emergency|firetruk2||title=Pumper
+Police & Emergency|polmav||title=Police Maverick
+Police & Emergency|riot||title=Police Riot
+Police & Emergency|stockade||title=Stockade (1999)
+Police & Emergency|stockade|0xBD6121AD56729DC4|name=Gruppe Sechs Stockade;presets=0x526BC3A0
+Police & Emergency|apc|0x3E44C05A19E2EBBD|name=Police APC;presets=0xC1445B20
+Police & Emergency|bison1800|0x090032E09079F6FE|name=Police Bison 1800;presets=0x272B583F,0x916E4C03
+Police & Emergency|blast|0xFDA9BEA1D416F987|name=Police Blast;presets=0x825481B7
+Police & Emergency|brigade|0x813B4B530E463889|name=Police Brigade;presets=0x86A3B6ED
+Police & Emergency|buffalo6|0x006FB8715D528CAE|name=Police Buffalo;presets=0x845C4327,0x84F29776,0x6FCFC207
+Police & Emergency|buffalo|0x4A107770FE63D53A|name=Police Buffalo Classic;presets=0x1FD2CC6C
+Police & Emergency|buzzard|0x964E35F77D2E6F77|name=Police Buzzard;presets=0xFB5578D8,0xE1681937,0xA9D7B3AF,0xEDACB07B,0x5630C72C
+Police & Emergency|coquette4|0x96F79E5E3405B7E9|name=Police Coquette;presets=0x5E3E0034
+Police & Emergency|gauntlet4|0x1E4C5B339626C217|name=Police Gauntlet;presets=0x087D0BC4,0x829DF565
+Police & Emergency|granger|0x1226EFAFEE3CCE80|name=Police Granger;presets=0xF6263CCA
+Police & Emergency|landstalker2|0x0969E976D376E60B|name=Police Landstalker;presets=0x82D4A58C
+Police & Emergency|lowline|0xE72C86983FEF4C16|name=Police Lowline;presets=0x25A217E7,0xFEB8CA15,0xF8C7DE61,0xA8CE1EF9,0x8FAD92A8,0xAA183385
+Police & Emergency|lurepredator|0x4788466D317AC90C|name=Police Lurepredator (boat);presets=0x283E04D0
+Police & Emergency|montagne|0xAB8A9425D879B1C4|name=Police Montagne;presets=0xB6213FB3
+Police & Emergency|riot|0x0BB9FDEFC4BDE3DB|name=Police Riot;presets=0x0948AC66,0x178648E1,0x07EC61DC
+Police & Emergency|stanierg2|0xBF0A70C52349C98F|name=Police Stanier;presets=0x8BDE041C,0x2CA274DE,0x7F8AE636,0xD75192A7
+Police & Emergency|tempesta|0xC5DFEB180225A12A|name=Valiant Tempesta (Police);presets=0xAA5C6802
+Police & Emergency|granger3600lx|0xEAA63C6E490A96D5|name=Coast Guard Granger 3600LX;presets=0x09BB8533
+Police & Emergency|minivan|0xAFB9906D03F76A66|name=Taxi Minivan;presets=0x1E3584FF
+Police & Emergency|stanierg2|0xBF0A70C52349C98F|name=Taxi Stanier;presets=0x56C55834,0x9B0D3072,0x6A501E37
+Police & Emergency|ambulance2||name=Ambulance (Version 2);presets=0xFA358EC9
+Police & Emergency|coastguard||name=Police Garda;presets=0xC2198D73,0x34F77311,0x1F83156B,0x5EE19C45
+Police & Emergency|dinghy||name=Police Como;presets=0x157486C9
+Police & Emergency|rhode||name=Police Rhode;presets=0xAD63973A
+Police & Emergency|verus||name=Lifeguard Verus;presets=0xD7248959
+Police & Emergency|verus||name=Police Verus;presets=0xB129588A
+Military|apc||title=APC
+Military|brigade||title=Brigade
+Military|cargobob||title=Cargobob
+Military|crake||title=Crake
+Military|lazer||title=P-996 LAZER
+Military|patriot3||title=Patriot (1992)
+Military|rhino||title=Rhino Tank
+Military|ridgway||title=Ridgway
+Military|valkyrie||title=Valkyrie
+Military|patriot3|0x4F973E5E23201EB3|name=Military Patriot;presets=0x17F1455E,0x72D8A125,0x97AB04DB,0x177A4C8A
 Helicopters|buzzard||title=Buzzard
 Helicopters|maverick||title=Maverick
 Helicopters|seasparrow||title=Sea Sparrow
@@ -334,40 +361,13 @@ Trailers & Trains|traileruld2||title=Trailer
 Trailers & Trains|trailerwyman||title=Wyman Trailer
 Trailers & Trains|train||title=AML 205
 Trailers & Trains|traincar2||title=AML C2
-# Police & Service (0.9.2): police, coast guard, military and taxi versions. In GTA VI they're the plain model with
+# The police, coast guard, military and taxi versions (0.9.2; under Police & Emergency and Military). In GTA VI they're the plain model with
 # one of its own presets applied: a police preset switches the car to the model's police mod kit and fits the
 # lightbar, sirens and livery. Each preset's part list is read exactly from the model's vehicleinfo.zmt (its range
 # into the part-hash pool, research/vehicles/NOTES.md); only presets whose parts are police (taxi...) parts are
 # listed. Each spawn takes the next one. Models with no such preset in the game files have no row here.
-Police & Service|apc|0x3E44C05A19E2EBBD|name=Police APC;presets=0xC1445B20
-Police & Service|bison1800|0x090032E09079F6FE|name=Police Bison 1800;presets=0x272B583F,0x916E4C03
-Police & Service|blast|0xFDA9BEA1D416F987|name=Police Blast;presets=0x825481B7
-Police & Service|brigade|0x813B4B530E463889|name=Police Brigade;presets=0x86A3B6ED
-Police & Service|buffalo6|0x006FB8715D528CAE|name=Police Buffalo;presets=0x845C4327,0x84F29776,0x6FCFC207
-Police & Service|buffalo|0x4A107770FE63D53A|name=Police Buffalo Classic;presets=0x1FD2CC6C
-Police & Service|buzzard|0x964E35F77D2E6F77|name=Police Buzzard;presets=0xFB5578D8,0xE1681937,0xA9D7B3AF,0xEDACB07B,0x5630C72C
-Police & Service|coquette4|0x96F79E5E3405B7E9|name=Police Coquette;presets=0x5E3E0034
-Police & Service|gauntlet4|0x1E4C5B339626C217|name=Police Gauntlet;presets=0x087D0BC4,0x829DF565
-Police & Service|granger|0x1226EFAFEE3CCE80|name=Police Granger;presets=0xF6263CCA
-Police & Service|landstalker2|0x0969E976D376E60B|name=Police Landstalker;presets=0x82D4A58C
-Police & Service|lowline|0xE72C86983FEF4C16|name=Police Lowline;presets=0x25A217E7,0xFEB8CA15,0xF8C7DE61,0xA8CE1EF9,0x8FAD92A8,0xAA183385
-Police & Service|lurepredator|0x4788466D317AC90C|name=Police Lurepredator (boat);presets=0x283E04D0
-Police & Service|montagne|0xAB8A9425D879B1C4|name=Police Montagne;presets=0xB6213FB3
-Police & Service|riot|0x0BB9FDEFC4BDE3DB|name=Police Riot;presets=0x0948AC66,0x178648E1,0x07EC61DC
-Police & Service|stanierg2|0xBF0A70C52349C98F|name=Police Stanier;presets=0x8BDE041C,0x2CA274DE,0x7F8AE636,0xD75192A7
-Police & Service|tempesta|0xC5DFEB180225A12A|name=Valiant Tempesta (Police);presets=0xAA5C6802
-Police & Service|granger3600lx|0xEAA63C6E490A96D5|name=Coast Guard Granger 3600LX;presets=0x09BB8533
-Police & Service|patriot3|0x4F973E5E23201EB3|name=Military Patriot;presets=0x17F1455E,0x72D8A125,0x97AB04DB,0x177A4C8A
-Police & Service|minivan|0xAFB9906D03F76A66|name=Taxi Minivan;presets=0x1E3584FF
-Police & Service|stanierg2|0xBF0A70C52349C98F|name=Taxi Stanier;presets=0x56C55834,0x9B0D3072,0x6A501E37
 # Kit versions from the game's catalog (gen_vehicle_data.py): a model on another mod kit, spawned with that
 # kit's presets in turn.
-Police & Service|ambulance2||name=Ambulance (Version 2);presets=0xFA358EC9
-Police & Service|coastguard||name=Police Garda;presets=0xC2198D73,0x34F77311,0x1F83156B,0x5EE19C45
-Police & Service|dinghy||name=Police Como;presets=0x157486C9
-Police & Service|rhode||name=Police Rhode;presets=0xAD63973A
-Police & Service|verus||name=Lifeguard Verus;presets=0xD7248959
-Police & Service|verus||name=Police Verus;presets=0xB129588A
 Special Versions|bus2||name=Bus (Version 2);presets=0x36F0ACD4
 Special Versions|packer||name=Packer (Version 2);presets=0xDC734F41
 Special Versions|scorcher||name=Scorcher (Version 2);presets=0x07A85E2C

@@ -25,6 +25,7 @@ struct Harness {
     std::function<std::map<uint64_t, uint32_t>()> others;  // the vehicles there are besides yours, and the preset on each (0: none)
     std::function<int(uint64_t)> seen;            // one of them: 1 it shows and can't be touched, 0 not
     std::function<bool(uint64_t, float (&)[3])> where;  // where one is; 0: yours
+    std::function<void(float yaw, float pitch)> look;  // the camera, in degrees
     std::function<void(float x, float y, float speed)> drive;  // yours, there, at this speed
     std::function<void(const std::string& model, float halfWid, float halfLen)> size;  // a model the game knows, this big
     std::function<std::string(uint64_t)> phoneCard;  // the picture the ScooterBros card shows for a model

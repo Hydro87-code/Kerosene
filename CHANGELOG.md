@@ -5,6 +5,17 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## 0.15.0-pc-beta.2 (2026-12-30)
+
+- **Variants & Presets**: a vehicle whose versions all share one mod kit (the Maverick's 18) no longer says Current Kit on every row. The
+  one you're in is marked Active, told by its parts when the game doesn't name it. Not tried in the game yet.
+- **What a version looks like**: its colours, livery and extras such as a light bar are on its row ("Maverick 5: Red and White"), read
+  from the game's part list for it; the game has no names for them. Rows it can't read stay as they were.
+- **Previews go where you look**: turn the camera left, right or up and the preview goes along; looking down it rests on the ground.
+  Preview Follows Camera (Vehicle Spawner, Variants & Presets) off: it stays straight ahead of you, as before.
+- **Vehicle Spawner categories**: Police & Service and Emergency are one, Police & Emergency; Military is its own.
+- **No vehicle missing**: all 327 models in the game files are listed. Any other the running game has turns up under Not in the List.
+
 ## 0.15.0-pc-beta.1 (2026-12-30)
 
 This fork's PC build: Kerosene 0.15.0-alpha as it is, plus what's below. Tried in the simulator only, not in the game yet.

@@ -20,7 +20,8 @@ V = {
  "SUVs & Pickups": "baller2 baller8 cavalcade3 dubsta granger granger3600lx xls toros jubilee aleutian astron gresleyxt landstalker2 patriot3 rancher bobcatxl yosemite yosemite1500 bison bison1800 bison3800 bison4 bison900 walton",
  "Off-Road": "mesa rebel riata riataclassic sandking_4dr sandkingxt kamacho caracara4x4 hellion outlaw dominatorbuggy blazer4 verus bfinjection4",
  "Motorcycles & Bicycles": "bmx cruiser scorcher tribike fcr enduro manchez sanchez lectro nightblade2 esskey cliffhanger double",
- "Emergency & Military": "ambulance ambulance2 firetruk2 riot stockade polmav coastguard apc rhino",
+ "Police & Emergency": "ambulance ambulance2 firetruk2 riot stockade polmav coastguard",
+ "Military": "apc rhino",
  "Helicopters": "buzzard cargobob maverick polmav seasparrow supervolito swift valkyrie volatus",
  "Planes": "dodo duster duster2 jet jet2 lazer mallard mammatus nimbus shamal",
  "Boats": "dinghy kayak marquis seashark squalo inflatableflamingo inflatabletowring pontoon seaenchantress coastguard airgator swamp",
@@ -29,7 +30,7 @@ V = {
  "Trailers & Trains": "baletrailer graintrailer freighttrailer quadtrailer freight freightcar freightgrain tankercar train traincar2 metrotrain2",
 }
 order = ["Super","Sports","Sports Classics","Muscle","Coupes & Sedans","SUVs & Pickups","Off-Road",
-         "Motorcycles & Bicycles","Emergency & Military","Helicopters","Planes","Boats",
+         "Motorcycles & Bicycles","Police & Emergency","Military","Helicopters","Planes","Boats",
          "Industrial & Utility","Vans & Buses","Trailers & Trains","Unreleased & Uncategorised"]
 cat_of = {}
 for c, s in V.items():
