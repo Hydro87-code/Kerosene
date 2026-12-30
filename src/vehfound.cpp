@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <map>
 #include <set>
+#include <tuple>
 
 namespace vfound {
 namespace {
@@ -78,11 +79,14 @@ int learn(const Vehicle& v) {
     const uint32_t kit = vmods::kit(in), made = vmods::preset(in);
     const models::Model* m = models::find(models::VEHICLES, key);
     if (!m || !kit) return 0;
+    static std::set<std::tuple<uint64_t, uint32_t, uint32_t>> s_done;  // once for each: the page asks on every rebuild
+    if (s_done.count({key, kit, made})) return 0;
     vmods::meetKit(key, kit);
     std::vector<vmods::PresetRef> now, live;
     if (made) now.push_back({made, kit});
     for (uint32_t p : vpresets::possibleForItem(kit)) if (p && !has(now, p)) now.push_back({p, kit});
-    if (now.empty()) return 0;
+    if (now.empty()) return 0;  // nothing yet: asked again next time
+    s_done.insert({key, kit, made});
     vmods::allPresetsForModel(key, &live);
     const std::set<uint32_t> known = shipped(*m);
     int added = 0;

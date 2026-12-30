@@ -5,6 +5,15 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## 0.15.0-pc-beta.5 (2026-12-30)
+
+- **Less work each frame** with the menu open and in Noclip: each of the game's actions is switched off once (Noclip asked for 112 of its
+  330 a second time, and more with the menu open), and not at all when nothing is bound to it. What's blocked stays the same.
+- Opening the menu and starting Noclip read the game's table of actions without a system call for each one, and only once each.
+- Variants & Presets asks the game for a vehicle's presets once, not several times on every redraw.
+- **Timings in the log**: every 10 s ViceHook.log says how long Kerosene took a frame and on what (`perf:`). `perf_log=0` in settings.ini
+  switches it off.
+
 ## 0.15.0-pc-beta.4 (2026-12-30)
 
 - **Variants & Presets** lists versions its shipped lists lack, such as the NOOSE Rhino on kit 205A1DAC: the preset the vehicle you're in

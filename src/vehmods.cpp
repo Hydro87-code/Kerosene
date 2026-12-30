@@ -590,6 +590,7 @@ struct LivePresetIndex {
     bool built = false;
     bool ok = false;
     int kits = 0, presets = 0, mapped = 0;
+    std::unordered_map<uint64_t, std::vector<PresetRef>> whole;  // allPresetsForModel's answers
     std::unordered_map<uint64_t, std::vector<uint32_t>> kitsByModel;
     std::unordered_map<uint64_t, std::vector<PresetRef>> presetsByModel;
 };
@@ -706,6 +707,10 @@ bool allPresetsForModel(uint64_t modelKey, std::vector<PresetRef>* out) {
     out->clear();
     if (!modelKey) return false;
     buildLivePresetIndex();
+    if (const auto had = g_livePresets.whole.find(modelKey); had != g_livePresets.whole.end()) {  // a page asks several times
+        *out = had->second;
+        return g_livePresets.ok;
+    }
     if (const auto it = g_livePresets.presetsByModel.find(modelKey); it != g_livePresets.presetsByModel.end()) {
         *out = it->second;
     }
@@ -725,6 +730,7 @@ bool allPresetsForModel(uint64_t modelKey, std::vector<PresetRef>* out) {
             }
         }
     }
+    if (!out->empty()) g_livePresets.whole[modelKey] = *out;
     return g_livePresets.ok;
 }
 

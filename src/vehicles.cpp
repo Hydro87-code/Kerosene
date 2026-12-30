@@ -1885,6 +1885,7 @@ int buildVariantsMenu() {
         }
         g_rowsModel = game::modelOf(v);
         std::string title;
+        perflog::Timer t("variants page");
         const vvariants::Catalog cat = variantsFor(v, &title);
         m.title = util::fmt(i18n::tr("%s — Variants").c_str(), title.c_str());
 

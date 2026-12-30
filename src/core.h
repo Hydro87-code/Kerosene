@@ -15,6 +15,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdarg>
 #include <cstdint>
@@ -24,6 +25,7 @@
 #include <memory>
 #include <string_view>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -119,6 +121,12 @@ struct Ini {
 namespace perflog {
 bool on();
 void add(const char* name, double ms);
+struct Timer {  // times the block it's in
+    const char* name;
+    std::chrono::steady_clock::time_point from = std::chrono::steady_clock::now();
+    explicit Timer(const char* n) : name(n) {}
+    ~Timer() { if (on()) add(name, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count()); }
+};
 }  // namespace perflog
 
 // Linux: Wine, Proton and Gamescope (wine.cpp, 0.12.1). Nothing in it does anything on Windows.
@@ -565,6 +573,15 @@ std::string padButtonName(int bit);           // 0.12.0: one button (XInput bit,
 int padComboFromName(const std::string& s);  // padComboName's inverse (settings.ini names); 0 unless it can be a hotkey (one button or two)
 bool reservedPad(int combo, std::string* who);  // a combo another mod uses (ViceMenu: RB + d-pad right)
 bool gameActionsOff(double now);  // this frame: the game's own actions on the menu's buttons do nothing. false: not possible, or switched off in settings.ini
+// What gameActionsOff switches off, and the game's table of actions as it read it.
+struct ActionsOff {
+    std::vector<uint32_t> list;
+    std::unordered_set<uint32_t> has, bound;  // list again; every action something is bound to (empty: the table wasn't read)
+    int field = -1, looks = 0;                // where a record keeps its hash; how many times the list was made
+    bool works(uint32_t h) const { return bound.empty() || bound.count(h) != 0; }  // could a button set it off?
+};
+const ActionsOff& actionsOff();
+bool readGame(uint64_t at, void* out, size_t size);  // the game's memory, false where there is none
 bool padComboHeld(int combo);                 // both buttons down now
 bool padComboPressed(int combo);              // ... and the second went down this frame (not while typing or picking a key)
 bool hotkeyPressed(Hotkey h);                 // its key or its pad combo went down this frame (not while typing or picking a key)

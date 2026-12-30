@@ -8,7 +8,6 @@
 
 #include "control_actions.h"
 
-#include <iterator>
 #include <unordered_set>
 #include <vector>
 
@@ -57,28 +56,8 @@ const char* const kFlight[] = {
     "INPUT_SCRIPT_RUP", "INPUT_SCRIPT_RLEFT", "INPUT_SCRIPT_RDOWN", "INPUT_SCRIPT_RRIGHT", "INPUT_SCRIPT_SELECT",
 };
 
-template <size_t N> void off(const char* const (&names)[N]) {
-    static uint32_t s_hash[N];  // one for each list: they're three types only while their lengths differ
-    static const char* const* s_of = nullptr;
-    if (s_of != names) {
-        s_of = names;
-        for (size_t i = 0; i < N; ++i) s_hash[i] = util::joaat(names[i]);
-    }
-    for (uint32_t h : s_hash) PAD::DISABLE_CONTROL_ACTION(0, h, FALSE);
-}
-static_assert(std::size(kButtons) != std::size(kFlight));
-
-// Whatever else the game has on the buttons that fire (a turret, a mounted gun, under names not listed here), from its own
+// Whatever else the game has on the buttons that fire (a turret, a mounted gun, under names not listed here) comes from its own
 // table of actions. The menus' uses of them stay.
-bool readGame(uint64_t at, void* out, size_t size) {
-#ifdef _WIN32
-    SIZE_T got = 0;
-    return ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(uintptr_t(at)), out, size, &got) && got == size;
-#else
-    (void)at, (void)out, (void)size;
-    return false;
-#endif
-}
 std::vector<uint32_t> g_fire;
 void findFire() {
     g_fire.clear();
@@ -88,7 +67,8 @@ void findFire() {
     for (const char* n : kFlight) known.insert(util::joaat(n));
     for (const char* n : {"INPUT_ATTACK", "INPUT_VEH_ATTACK", "INPUT_VEH_PASSENGER_ATTACK", "INPUT_VEH_FLY_ATTACK"}) fire.insert(util::joaat(n));
     for (const char* n : {"INPUT_CURSOR_ACCEPT", "INPUT_FRONTEND_ACCEPT", "INPUT_FRONTEND_RT", "INPUT_GAME_MENU_ACCEPT"}) menus.insert(util::joaat(n));
-    for (uint32_t h : control_actions::sharing(uint64_t(reinterpret_cast<uintptr_t>(getGameBase())), readGame, known, fire))
+    for (uint32_t h : control_actions::sharing(uint64_t(reinterpret_cast<uintptr_t>(getGameBase())), ui::readGame, known, fire,
+                                                 ui::actionsOff().field))
         if (!menus.count(h)) g_fire.push_back(h);
     static bool s_said = false;
     if (s_said) return;
@@ -96,6 +76,19 @@ void findFire() {
     std::string said;
     for (uint32_t h : g_fire) said += util::fmt(known.count(h) ? " %08X" : " %08X*", h);  // *: not among the names
     util::log("noclip: %zu of the game's actions are on the buttons that fire:%s", g_fire.size(), said.c_str());
+}
+
+// All of them, each once, without the ones the open menu's list has (that goes too) or the game has on nothing.
+std::vector<uint32_t> g_all;
+void listAll() {
+    const ui::ActionsOff& menu = ui::actionsOff();
+    std::unordered_set<uint32_t> have = menu.has;
+    g_all.clear();
+    auto add = [&](uint32_t h) { if (menu.works(h) && have.insert(h).second) g_all.push_back(h); };
+    for (const char* n : kButtons) add(util::joaat(n));
+    for (const char* n : kFlight) add(util::joaat(n));
+    for (uint32_t h : g_fire) add(h);
+    util::log("noclip: %zu of the game's actions go off each frame, and the menu's %zu", g_all.size(), menu.list.size());
 }
 
 bool g_on = false;        // the game's weapons are off now
@@ -113,8 +106,9 @@ bool on() { return g_on; }
 void tick(double now) {
     util::Pad pad;
     g_on = false;
+    static bool s_look = false;
     if (g_keep) {
-        if (!g_kept) findFire();  // it just started: bindings may have changed
+        if (!g_kept) s_look = true;  // it just started: bindings may have changed
         g_kept = true;
     } else if (g_kept) {  // it just ended: Circle held to leave, or a trigger, mustn't become a punch or a shot
         g_kept = false;
@@ -133,9 +127,11 @@ void tick(double now) {
     blockGameInput(VH_BLOCK_MOUSE);  // clicks and the wheel: moving the mouse still turns the camera
     PLAYER::DISABLE_PLAYER_FIRING(static_cast<Any>(game::player()), TRUE);
     if (!ui::gameActionsOff(now)) return;  // settings.ini menu_control_actions=0
-    off(kButtons);
-    off(kFlight);
-    for (uint32_t h : g_fire) PAD::DISABLE_CONTROL_ACTION(0, h, FALSE);
+    static int s_looks = -1;
+    if (s_look) findFire();
+    if (s_look || s_looks != ui::actionsOff().looks) listAll(), s_looks = ui::actionsOff().looks, s_look = false;
+    perflog::Timer t("noclip actions off");
+    for (uint32_t h : g_all) PAD::DISABLE_CONTROL_ACTION(0, h, FALSE);
 }
 
 Flight Flying::read(double now) {

@@ -6878,20 +6878,39 @@ bool themePlaySound(const std::wstring& path) {
 // opened from Left and Right) comes from the game's own table of actions, looked up each time the menu opens
 // (control_actions.h, game build 1.0.2.1 only).
 // Set menu_control_actions=0 in settings.ini to turn off.
-static bool readGame(uint64_t at, void* out, size_t size) {
-#ifdef _WIN32
-    SIZE_T got = 0;  // a page that's gone fails the read instead of faulting
-    return ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(uintptr_t(at)), out, size, &got) && got == size;
+bool readGame(uint64_t at, void* out, size_t size) {
+#if defined(_WIN32) && defined(_MSC_VER)
+    __try {  // memory that's gone fails the read. Not ReadProcessMemory: a system call each, some thousand a look
+        std::memcpy(out, reinterpret_cast<const void*>(uintptr_t(at)), size);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
 #else
     (void)at, (void)out, (void)size;
     return false;
 #endif
 }
 static std::vector<uint32_t> g_dpadActions;
+static ActionsOff g_off;  // what's switched off each frame, each action once, and what the game has bound
+const ActionsOff& actionsOff() { return g_off; }
+static void findDpadActions(const uint32_t* names, size_t count);
+static void listActions(const uint32_t* names, size_t count) {
+    findDpadActions(names, count);
+    g_off.list.clear(), g_off.has.clear();
+    auto add = [](uint32_t h) { if (g_off.has.insert(h).second) g_off.list.push_back(h); };
+    for (size_t i = 0; i < count; ++i) if (g_off.works(names[i])) add(names[i]);
+    for (uint32_t h : g_dpadActions) add(h);
+    ++g_off.looks;
+    static size_t s_said = 0;
+    if (s_said != g_off.list.size()) util::log("ui: %zu of the game's actions go off each frame the menu is open", g_off.list.size());
+    s_said = g_off.list.size();
+}
 static void findDpadActions(const uint32_t* names, size_t count) {
     if (getGameVersion() != KEROSENE_GAME_BUILD) return;
     const std::unordered_set<uint32_t> known(names, names + count);
-    const auto found = control_actions::find(uint64_t(reinterpret_cast<uintptr_t>(getGameBase())), readGame, known);
+    const auto found = control_actions::find(uint64_t(reinterpret_cast<uintptr_t>(getGameBase())), readGame, known, g_off.field);
+    if (found.field >= 0) g_off.field = found.field, g_off.bound = found.bound;
     static std::string s_said;
     std::string said;
     if (!found.actions) {
@@ -6973,12 +6992,11 @@ bool gameActionsOff(double now) {
         util::log("ui: menu_control_actions=1: disabling %zu game control actions while menu is open (+0.3s tail)", kCount);
     }
     static double s_last = -1e9;
-    if (now - s_last > 0.5) findDpadActions(s_hashes, kCount);  // the menu just opened: bindings may have changed
+    if (now == s_last) return true;  // Noclip asks too, with the menu open: this frame's are off already
+    perflog::Timer t("game actions off");
+    if (now - s_last > 0.5) listActions(s_hashes, kCount);  // the menu just opened: bindings may have changed
     s_last = now;
-    for (size_t i = 0; i < kCount; ++i) {
-        PAD::DISABLE_CONTROL_ACTION(0, s_hashes[i], FALSE);
-    }
-    for (uint32_t h : g_dpadActions) PAD::DISABLE_CONTROL_ACTION(0, h, FALSE);
+    for (uint32_t h : g_off.list) PAD::DISABLE_CONTROL_ACTION(0, h, FALSE);
     return true;
 }
 

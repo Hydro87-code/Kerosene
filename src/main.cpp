@@ -32,7 +32,7 @@ struct Step { const char* name; double sum, worst; };
 Step g_steps[64];
 int g_count = 0;
 double g_frameSum = 0, g_frameWorst = 0, g_since = -1;
-int g_frames = 0;
+int g_frames = 0, g_menu = 0, g_fly = 0;
 std::chrono::steady_clock::time_point g_frameStart;
 void addMs(const char* name, double ms) {
     for (int i = 0; i < g_count; ++i)
@@ -53,6 +53,7 @@ void frameEnd(double now) {
     g_frameSum += ms;
     g_frameWorst = std::max(g_frameWorst, ms);
     ++g_frames;
+    g_menu += ui::isOpen(), g_fly += noclip::active();
     if (g_since < 0) g_since = now;
     if (now - g_since < 10.0 || g_frames == 0) return;
     Step top[5] = {};
@@ -64,11 +65,11 @@ void frameEnd(double now) {
     std::string line;
     for (const Step& t : top)
         if (t.name) line += util::fmt("%s%s %.3f ms avg, %.2f worst", line.empty() ? "" : "; ", t.name, t.sum / g_frames, t.worst);
-    util::log("perf: %d frames in %.0f s (%.1f a second): Kerosene %.3f ms a frame on average, %.2f ms at worst. Most: %s", g_frames,
-              now - g_since, g_frames / (now - g_since), g_frameSum / g_frames, g_frameWorst, line.c_str());
+    util::log("perf: %d frames in %.0f s (%.1f a second): Kerosene %.3f ms a frame on average, %.2f ms at worst; menu open %d%%, noclip %d%%. Most: %s", g_frames,
+              now - g_since, g_frames / (now - g_since), g_frameSum / g_frames, g_frameWorst, 100 * g_menu / g_frames, 100 * g_fly / g_frames, line.c_str());
     g_count = 0;
     g_frameSum = g_frameWorst = 0;
-    g_frames = 0;
+    g_frames = g_menu = g_fly = 0;
     g_since = now;
 }
 }  // namespace perf
@@ -206,8 +207,9 @@ void uiMain() {
     {
         util::Ini ini;
         ini.load(util::dataDir() + L"settings.ini");
-        perf::g_on = ini.geti("perf_log", 0) != 0;
-        if (perf::g_on) {
+        const int perfLog = ini.geti("perf_log", -1);  // not set: on in this test build, Kerosene's own steps only
+        perf::g_on = perfLog != 0;
+        if (perfLog > 0) {
             util::log("perf: perf_log=1: Kerosene's per-frame steps are timed and logged every 10 s");
             // ViceHook 0.3.4 times its own share too (the overlay's repaints, keys and pads): one switch for both.
             if (HMODULE vh = GetModuleHandleW(L"ViceHook.dll"))

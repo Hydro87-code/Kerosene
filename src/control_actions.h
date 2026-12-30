@@ -69,12 +69,13 @@ struct Result {
     uint32_t actions = 0;           // records in the table (0: it couldn't be read)
     int field = -1;                 // where a record keeps its hash (-1: not found, nothing is taken from the table)
     std::vector<uint32_t> hashes;   // the actions on the menu's directions
+    std::unordered_set<uint32_t> bound;  // every action something is bound to: one that isn't here can't be set off by a button
 };
 
 // Every action with what it's bound to: visit(hash, sources). read(address, destination, size) -> bool, false for memory
-// that isn't there.
+// that isn't there. field: where the hash is, from an earlier read of the same game (it doesn't move, and finding it is the slow part).
 template <class Read, class Visit>
-Result each(uint64_t image, Read read, const std::unordered_set<uint32_t>& known, Visit visit) {
+Result each(uint64_t image, Read read, const std::unordered_set<uint32_t>& known, Visit visit, int field = -1) {
     Result r;
     uint32_t count = 0;
     uint64_t table = 0;
@@ -84,7 +85,7 @@ Result each(uint64_t image, Read read, const std::unordered_set<uint32_t>& known
     std::vector<uint8_t> all(size_t(count) * kStride);
     if (!read(table, all.data(), all.size())) return r;
     r.actions = count;
-    r.field = hashField(all, known);
+    r.field = field >= 0 && field + 4 <= int(kStride) ? field : hashField(all, known);
     if (r.field < 0) return r;
     std::vector<uint32_t> sources;
     for (uint32_t i = 1; i < count; ++i) {  // 0 is no action
@@ -94,7 +95,9 @@ Result each(uint64_t image, Read read, const std::unordered_set<uint32_t>& known
         std::memcpy(&n, rec + kSourceCount, 4);
         std::memcpy(&at, rec + kSources, 8);
         std::memcpy(&hash, rec + r.field, 4);
-        if (!hash || !n || n > kMaxSources || !at) continue;
+        if (!hash || !n || !at) continue;
+        r.bound.insert(hash);
+        if (n > kMaxSources) continue;
         sources.assign(n, 0);
         if (!read(at, sources.data(), size_t(n) * 4)) continue;
         visit(hash, sources);
@@ -104,31 +107,33 @@ Result each(uint64_t image, Read read, const std::unordered_set<uint32_t>& known
 
 // The actions on the menu's directions.
 template <class Read>
-Result find(uint64_t image, Read read, const std::unordered_set<uint32_t>& known) {
+Result find(uint64_t image, Read read, const std::unordered_set<uint32_t>& known, int field = -1) {
     std::unordered_set<uint32_t> have;
     std::vector<uint32_t> hashes;
     Result r = each(image, read, known, [&](uint32_t hash, const std::vector<uint32_t>& sources) {
         if (menuDirection(sources) && have.insert(hash).second) hashes.push_back(hash);
-    });
+    }, field);
     r.hashes = std::move(hashes);
     return r;
 }
 
 // The actions on any button (not a key: those are all kept from the game in flight) that one of `like` is on, those included.
 template <class Read>
-std::vector<uint32_t> sharing(uint64_t image, Read read, const std::unordered_set<uint32_t>& known, const std::unordered_set<uint32_t>& like) {
+std::vector<uint32_t> sharing(uint64_t image, Read read, const std::unordered_set<uint32_t>& known, const std::unordered_set<uint32_t>& like,
+                              int field = -1) {
     std::unordered_set<uint32_t> on, have;
     std::vector<uint32_t> hashes;
     auto key = [](uint32_t s) { return (s & ~0xFFu) == 0x1000; };
+    std::vector<std::pair<uint32_t, uint32_t>> all;  // action, source
     each(image, read, known, [&](uint32_t hash, const std::vector<uint32_t>& sources) {
-        if (like.count(hash))
-            for (uint32_t s : sources) if (s && !key(s)) on.insert(s);
-    });
-    if (on.empty()) return hashes;
-    each(image, read, known, [&](uint32_t hash, const std::vector<uint32_t>& sources) {
-        for (uint32_t s : sources)
-            if (on.count(s) && have.insert(hash).second) hashes.push_back(hash);
-    });
+        for (uint32_t s : sources) {
+            if (!s || key(s)) continue;
+            all.push_back({hash, s});
+            if (like.count(hash)) on.insert(s);
+        }
+    }, field);
+    for (const auto& a : all)
+        if (on.count(a.second) && have.insert(a.first).second) hashes.push_back(a.first);
     return hashes;
 }
 

@@ -9,7 +9,7 @@
 #define KEROSENE_VERSION_MINOR  15
 #define KEROSENE_VERSION_PATCH  0
 #define KEROSENE_VERSION_TAG    "beta"           // "alpha", "beta", "rc1", "" for a release
-#define KEROSENE_VERSION_STRING "0.15.0-pc-beta.4"  // this fork's PC build, on 0.15.0-alpha
+#define KEROSENE_VERSION_STRING "0.15.0-pc-beta.5"  // this fork's PC build, on 0.15.0-alpha
 
 // The one game build every address-free native id in this plugin was checked against.
 #define KEROSENE_GAME_BUILD     1794606036u      // Xbox Series 1.0.2.1 (game_scarlett_master.exe PE timestamp)

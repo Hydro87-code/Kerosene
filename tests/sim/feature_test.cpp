@@ -811,6 +811,54 @@ static bool placeCheck(featsim::Harness& h) {
     return true;
 }
 
+// What the menu costs a frame: calls into the game, and time on this machine. No action of the game's is switched off twice.
+static bool costCheck(featsim::Harness& h) {
+    auto measure = [&](const char* where) {
+        h.frames(120);
+        std::map<std::string, int> before, after;
+        h.callCounts(before);
+        const auto t0 = std::chrono::steady_clock::now();
+        h.frames(200);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 200;
+        h.callCounts(after);
+        std::vector<std::pair<int, std::string>> top;
+        int total = 0;
+        for (const auto& kv : after) if (const int n = kv.second - before[kv.first]) top.push_back({n, kv.first}), total += n;
+        std::sort(top.rbegin(), top.rend());
+        std::string said;
+        for (size_t i = 0; i < top.size() && i < 9; ++i) said += util::fmt(" %s %.1f", top[i].second.c_str(), top[i].first / 200.0);
+        printf("COST %-28s %7.1f calls a frame, %.3f ms:%s\n", where, total / 200.0, ms, said.c_str());
+        int redraws = 0;  // an idle picture that changes makes the overlay paint everything again
+        std::string last;
+        for (int i = 0; i < 40; ++i) {
+            h.frames(1), h.shot("idle");
+            std::string now;
+            for (const std::string& l : util::readLines(util::dataDir() + L"..\\..\\idle.txt")) now += l + "\n";
+            redraws += i && now != last, last = now;
+        }
+        printf("DRAW %-28s %zu bytes, changed on %d of 39 idle frames\n", where, last.size(), redraws);
+        const int offs = after["DISABLE_CONTROL_ACTION"] - before["DISABLE_CONTROL_ACTION"];
+        const size_t each = h.off().size();
+        h.check(size_t(offs) == each * 200, util::fmt("%s: each action once a frame (%d for %zu)", where, offs / 200, each));
+    };
+    measure("closed");
+    ui::open(); measure("Main Menu");
+    std::vector<int> pages;
+    for (int id = 0; id < ui::menuCount(); ++id)
+        for (const char* t : {"Vehicle Spawner", "Vehicle", "Player", "Switched On", "Weapons", "Settings"}) if (ui::get(id).title == t) pages.push_back(id);
+    h.car("rhino");
+    for (int id = 0; id < ui::menuCount(); ++id) if (ui::get(id).title.rfind("Variants & Presets", 0) == 0) pages.push_back(id);
+    for (int id : pages) {
+        const std::string t = ui::get(id).title;
+        ui::close(); h.frames(60); ui::open(); ui::push(id); measure(t.c_str());
+    }
+    ui::close(); h.frames(60);
+    noclip::setActive(true); measure("Noclip");
+    ui::open(); measure("Noclip and the menu");
+    noclip::setActive(false);
+    return true;
+}
+
 bool featureTest(const std::string& what, featsim::Harness& h) {
     h.frames(300);
     if (what == "pad") return padCheck(h), true;
@@ -820,6 +868,7 @@ bool featureTest(const std::string& what, featsim::Harness& h) {
     if (what == "follow") return followCheck(h);
     if (what == "own") return ownCheck(h);
     if (what == "found") return foundCheck(h);
+    if (what == "cost") return costCheck(h);
     if (what == "switched") return switchedCheck(h);
     if (what == "place") return placeCheck(h);
     if (what == "garage") return garageCheck(h);
