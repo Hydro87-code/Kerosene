@@ -18,6 +18,8 @@
 #include "dpad_axis.h"
 #include "menu_stack.h"
 #include "row_step.h"
+#include "control_actions.h"
+#include "menu_linger.h"
 #if defined(_WIN32) && defined(_MSC_VER)
 #include <xinput.h>  // 0.14.2 (#335): the pad tap thread's XINPUT_STATE (no import: looked up by ordinal)
 #endif
@@ -1332,7 +1334,8 @@ std::vector<Frame> g_nav;
 std::vector<uint32_t> g_builtAt;  // per page: the frame its rows were last built by findRef (one build per page a frame)
 uint32_t g_frameNo = 1;
 std::vector<int> g_building;      // pages whose rebuild() is running now (never built again from inside it)
-bool g_open = false, g_blockLinger = false;
+bool g_open = false;
+menu_linger::Linger g_linger;  // after the menu closes: its buttons kept from the game a moment (menu_linger.h)
 
 // ---- A theme's sounds (0.13.5) ----------------------------------------------------------------------------------------
 // sound_nav (moving, and a value changing), sound_select, sound_back, sound_toggle, sound_open, sound_close, sound_error
@@ -1771,6 +1774,7 @@ void open() {
     if (g_nav.empty()) push(0);
     else refresh();
     g_open = true;
+    g_linger.opened();
     reloadThemes();  // pick up theme files added while the menu was closed
     g_snap = true;
     playSfx(SfxOpen);
@@ -1781,7 +1785,7 @@ std::function<void(int, int)> g_pick;  // pickRow (Key Bindings): the next Enter
 void close() {
     if (g_open) playSfx(SfxClose);
     g_open = false;
-    g_blockLinger = true;
+    g_linger.closed();
     if (g_pick) {
         g_pick = nullptr;
         util::notify("Key binding cancelled");
@@ -2158,6 +2162,7 @@ WORD g_padNow = 0, g_padPrev = 0, g_padSwallow = 0;
 WORD g_capFirst = 0;        // capturing: the first pad button held (a combo is it and the next one pressed)
 bool g_capLone = false;     // capturing: a single button was pressed and let go (the row says to hold it)
 constexpr WORD kMenuPadAuto = 0x0200 | 0x0004;  // RB + d-pad left
+constexpr WORD kPadDpad = 0x0001 | 0x0002 | 0x0004 | 0x0008;
 constexpr WORD kPadNav = 0x0001 | 0x0002 | 0x0004 | 0x0008 | 0x1000 | 0x2000;  // what the open menu moves with
 }  // namespace
 
@@ -3461,6 +3466,19 @@ static bool anyMenuKeyHeld() {
         if (s.down) return true;
     return false;
 }
+// The menu's buttons after it closed: until they're let go, for a moment at most. One still read as held by then most
+// likely lost its release: said in the log, and the game has its buttons back.
+static bool menuLingers(double now) {
+    bool stuck = false;
+    const bool keep = g_linger.keep(now, anyMenuKeyHeld(), &stuck);
+    if (stuck) {
+        std::string held;
+        for (int vk : kMenuNavKeys)
+            if (g_down[vk]) held += util::fmt(" 0x%02X", vk);
+        util::log("ui: the menu closed with a button still read as held (%s ): the game has its buttons back", held.c_str());
+    }
+    return keep;
+}
 
 // ---------------------------------------------------------------------------------------------
 //  Text entry
@@ -4724,6 +4742,30 @@ std::string fit(const std::string& s, float maxW, float size) {
     }
     return end ? s.substr(0, end) + "..." : std::string("...");
 }
+// Text that doesn't fit, on the selected row (and the page's title): it waits, slides along to its end, waits there and starts
+// over. Letters are drawn whole: one goes as it starts to leave on the left and comes once it's all in on the right. In 20
+// steps a second, as the snow: the overlay repaints everything when the draw list changes. All of it from g_slideFrom on.
+double g_slideFrom = 0;
+constexpr double kSlideWait = 1.2, kSlideEndWait = 1.5;
+bool slides(const std::string& s, float maxW, float size) { return estW(s, size) > maxW && maxW > estW("......", size); }
+// What to draw now, left-aligned, and how far right of the left edge.
+std::string slid(const std::string& s, float maxW, float size, float* dx) {
+    *dx = 0.f;
+    const float total = estW(s, size), over = total - maxW, speed = PX(60);
+    if (over <= 0.f) return s;
+    const double t = std::fmod(std::max(0.0, util::now() - g_slideFrom), kSlideWait + double(over / speed) + kSlideEndWait) - kSlideWait;
+    if (t <= 0) return fit(s, maxW, size);
+    const float off = std::min(over, speed * float(std::floor(t * 20.0) / 20.0)), em = emWidth(s), perEm = em > 0.f ? total / em : 0.f;
+    float at = 0.f;
+    size_t from = 0, end = 0;
+    for (size_t i = 0; i < s.size();) {
+        const float next = at + advanceEm(nextCp(s, i)) * perEm;
+        if (at < off - 1e-6f) from = i, *dx = next - off;
+        if (next - off <= maxW + 1e-5f) end = i;
+        at = next;
+    }
+    return end > from ? s.substr(from, end - from) : std::string();
+}
 // Breaks at spaces, and between the characters of wide (CJK) text, which has no spaces; a run of narrow text too
 // long for a line on its own (a long word, a path) is cut by character instead of ending in "...".
 std::vector<std::string> wrap(const std::string& s, float maxW, float size, size_t maxLines) {
@@ -5474,10 +5516,23 @@ float drawSwatch(uint32_t c, float right, float cy) {
     return x - PX(8);
 }
 
-// Draws the right side of a row; returns where the label must end.
-float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
+// Draws the right side of a row; returns where the label must end. nameEnd: where the whole label would end.
+float drawValue(const Item& it, float right, float rowY, float cy, bool sel, float nameEnd) {
     const uint32_t acc = accent();
     float end = right;
+    // A value in words up to r: as wide as the name leaves it, a list's width at least; on the selected row the rest slides past.
+    auto words = [&](const std::string& v, float r, uint32_t col) {
+        const float most = std::max(th::ListBoxW + PX(20), r - nameEnd - PX(16) - (it.badge == Badge::Exp ? PX(52) : 0.f));
+        if (sel && slides(v, most, th::TextSmall)) {
+            float dx = 0.f;
+            const std::string now = slid(v, most, th::TextSmall, &dx);
+            text(now, r - most + dx, cy, th::TextSmall, col, 0);
+            return r - most - PX(8);
+        }
+        const std::string shown = fit(v, most, th::TextSmall);
+        text(shown, r, cy, th::TextSmall, col, 2);
+        return r - estW(shown, th::TextSmall) - PX(8);
+    };
     if (it.badge == Badge::NA) {
         const std::string na = !it.offWhy.empty() && it.offWhy == i18n::tr(kSoon) ? i18n::tr("COMING SOON") : i18n::tr("N/A");
         badge(na.c_str(), right, cy, th::NA);
@@ -5610,8 +5665,19 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
         uint32_t chev = arrowColour(sel, acc);
         arrow("<", bx, cy, chev, 0);
         arrow(">", right, cy, chev, 2);
-        text(fit(valueText(it), bw - PX(30), th::TextRow), bx + bw * 0.5f, cy, th::TextRow,
-             ls.has(QText) ? ls.text : sel ? th::TextSel : th::Text, 1);
+        const std::string v = valueText(it);
+        const uint32_t col = ls.has(QText) ? ls.text : sel ? th::TextSel : th::Text;
+        if (sel) {  // another choice starts from its beginning
+            static std::string s_shown;
+            if (v != s_shown) s_shown = v, g_slideFrom = util::now();
+        }
+        if (sel && slides(v, bw - PX(30), th::TextRow)) {
+            float dx = 0.f;
+            const std::string now = slid(v, bw - PX(30), th::TextRow, &dx);
+            text(now, bx + PX(15) + dx, cy, th::TextRow, col, 0);
+        } else {
+            text(fit(v, bw - PX(30), th::TextRow), bx + bw * 0.5f, cy, th::TextRow, col, 1);
+        }
         end = bx - PX(8);
         break;
     }
@@ -5622,8 +5688,7 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
         if (it.swatch) end = drawSwatch(it.swatch(), end, cy);
         std::string v = it.value ? it.value() : std::string();
         if (!v.empty()) {
-            text(v, end, cy, th::TextSmall, th::TextMuted, 2);
-            end -= estW(v, th::TextSmall) + PX(8);
+            end = words(v, end, th::TextMuted);
         }
         break;
     }
@@ -5633,9 +5698,7 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
         if (it.swatch) r = end = drawSwatch(it.swatch(), right, cy);
         std::string v = it.value ? it.value() : std::string();
         if (!v.empty()) {
-            v = fit(v, th::ListBoxW + PX(20), th::TextSmall);
-            text(v, r, cy, th::TextSmall, it.type == Type::Info ? th::TextDim : th::TextMuted, 2);
-            end = r - estW(v, th::TextSmall) - PX(8);
+            end = words(v, r, it.type == Type::Info ? th::TextDim : th::TextMuted);
         }
         break;
     }
@@ -6164,6 +6227,12 @@ void drawCardFace(const Card& c, float cx, float top, float cw, float ch, float 
     drawFrameBorder(frame, cx, top, cw, top + ch, ch);
 }
 
+}  // namespace
+#ifndef _WIN32
+float g_simCard[4] = {};
+#endif
+namespace {
+// A vehicle's is in the screen's top right instead of beside the menu: the one previewed in the world stays in view.
 void drawCard(Menu& m, const Frame& f, float x, float w, float menuTop) {
     const Item* it = f.sel >= 0 && f.sel < int(m.items.size()) ? &m.items[size_t(f.sel)] : nullptr;
     auto fill = it && it->thing ? g_cardFill.find(it->thing->kind) : g_cardFill.end();
@@ -6183,10 +6252,20 @@ void drawCard(Menu& m, const Frame& f, float x, float w, float menuTop) {
     const float cw = w * 1.04f, gap = PX(14.f + frameBorder);
     float cx = x + w + gap;
     if (cx + cw > 0.995f) cx = x - gap - cw;
-    cx = SnapX(cx);
     const float ch = cw / std::clamp(c.aspect, 0.5f, 4.f) * (g_winW / g_winH);
-    const float top = SnapY(menuTop + th::BannerH + PY(6.f * (1.f - ease)));
+    float titleTop = menuTop + th::BannerH;
+    if (it->thing->kind == "vehicle") {  // the top right, or the top left with the menu there; beside the menu when it's in the way of both
+        constexpr float edge = 31.f / 1920.f;  // the game's own inset, as the ScooterBros card's
+        const auto clear = [&](float at) { return at + cw + gap <= x || at >= x + w + gap; };
+        const float right = 1.f - edge - cw;
+        if (clear(right) || clear(edge)) cx = clear(right) ? right : edge, titleTop = edge * (g_winW / g_winH);
+    }
+    cx = SnapX(cx);
+    const float top = SnapY(titleTop + PY(6.f * (1.f - ease)));
     drawCardFace(c, cx, top, cw, ch, ease);
+#ifndef _WIN32
+    g_simCard[0] = cx, g_simCard[1] = top, g_simCard[2] = cw, g_simCard[3] = ch;
+#endif
     g_alpha = menuAlpha;
 }
 
@@ -6206,6 +6285,13 @@ void drawMenu() {
     Frame& f = g_nav.back();
     Menu& m = get(f.menu);
     const int n = int(m.items.size());
+    {   // text that slides starts over on another row or page, and when the menu opens
+        static int s_menu = -1, s_sel = -1;
+        static double s_last = 0;
+        const double now = util::now();
+        if (s_menu != f.menu || s_sel != f.sel || now - s_last > 0.5) g_slideFrom = now;
+        s_menu = f.menu, s_sel = f.sel, s_last = now;
+    }
     const bool builtinXmas = settings.accent == kChristmasAccent;
     const bool snowOn = (builtinXmas || g_look.snow) && settings.snow;
 
@@ -6448,7 +6534,14 @@ void drawMenu() {
                 if (tw > room) cap *= room / tw;
                 pd::draw(title, tax, tcy, cap, talign);
             } else {
-                label(fit(title, w * 0.68f, sTitle.textSize), tax, tcy, sTitle.textSize, sTitle.text, sTitle.textShadow, talign);
+                const float most = w * 0.68f;
+                if (slides(title, most, sTitle.textSize)) {
+                    float dx = 0.f;
+                    const std::string now = slid(title, most, sTitle.textSize, &dx);
+                    label(now, tax - (talign == 1 ? most * 0.5f : talign == 2 ? most : 0.f) + dx, tcy, sTitle.textSize, sTitle.text, sTitle.textShadow, 0);
+                } else {
+                    label(fit(title, most, sTitle.textSize), tax, tcy, sTitle.textSize, sTitle.text, sTitle.textShadow, talign);
+                }
             }
         }
         {
@@ -6606,7 +6699,6 @@ void drawMenu() {
                 rect(dx - PX(1), cy - d, PX(4), d * 2.f, acc2);
                 rect(dx, cy + d, PX(2), d, acc2);
             }
-            float end = drawValue(it, right, rowY, cy, sel);
             // The label: the selected row's own text style where select_* sets it, every other row's alternate one where
             // row_alt_* does, else row_*.
             // The label: the selected row's own text style where select_* sets it, headings' and disabled rows' where
@@ -6628,12 +6720,17 @@ void drawMenu() {
             static const std::string s_new = "NEW";
             const std::string newTxt = pill ? i18n::tr(s_new) : std::string();
             const float tagW = pill ? estW(newTxt, th::TextSmall) + PX(10) + PX(6) : dot ? PX(11) : 0.f;
-            const std::string shown = fit(cased(it.label, tcase), end - lx - tagW, size);
-            const float shownW = estW(shown, size);
+            const std::string name = cased(it.label, tcase);
+            const float end = drawValue(it, right, rowY, cy, sel, lx + estW(name, size) + tagW);
+            const float nameRoom = end - lx - tagW;
+            const bool sliding = sel && slides(name, nameRoom, size);
+            float dx = 0.f;
+            const std::string shown = sliding ? slid(name, nameRoom, size, &dx) : fit(name, nameRoom, size);
+            const float shownW = sliding ? nameRoom : estW(shown, size);
             // row_align / text_align: left (today's), centred in the room the row leaves, or right against its value
             const float left = lalign == 1 ? lx + std::max(0.f, (end - lx - tagW - shownW) * 0.5f)
                              : lalign == 2 ? std::max(lx, end - tagW - shownW) : lx;
-            label(shown, lalign == 0 ? lx : left, cy, size, col, tshadow, 0);
+            label(shown, (lalign == 0 ? lx : left) + dx, cy, size, col, tshadow, 0);
             const float after = left + shownW + PX(6);
             if (pill) badge(newTxt.c_str(), after + estW(newTxt, th::TextSmall) + PX(10), cy, newCol, sel ? th::TextSel : 0);  // white on the selection
             else if (dot) rect(after, cy - PY(2.5f), PX(5), PY(5), newCol);
@@ -7097,12 +7194,168 @@ bool themePlaySound(const std::wstring& path) {
     return s_last > 0;
 }
 
+// Universal in-game action guard while the menu is open (plus a 0.3 s closing tail):
+// disables phone, weapon/radio swaps, jump/sprint/crouch/exit, and frontend menu controls via
+// PAD::DISABLE_CONTROL_ACTION while leaving movement, steering, pedals, camera, aiming, and firing intact.
+// Works on every controller (including PS5 DualSense over HID/Bluetooth) and every layer even when
+// GameInput cannot be hooked, and blocks controller/keyboard actions side-channeled into GTA VI's KBM
+// sources by native-controls mods such as JF PC Native Controls (native_input.dll).
+// The names below cover what's known. What sits on the d-pad under other names (the radio wheel and the character switch
+// opened from Left and Right) comes from the game's own table of actions, looked up each time the menu opens
+// (control_actions.h, game build 1.0.2.1 only).
+// Set menu_control_actions=0 in settings.ini to turn off.
+bool readGame(uint64_t at, void* out, size_t size) {
+#if defined(_WIN32) && defined(_MSC_VER)
+    __try {  // memory that's gone fails the read. Not ReadProcessMemory: a system call each, some thousand a look
+        std::memcpy(out, reinterpret_cast<const void*>(uintptr_t(at)), size);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+#else
+    (void)at, (void)out, (void)size;
+    return false;
+#endif
+}
+static std::vector<uint32_t> g_dpadActions;
+static ActionsOff g_off;  // what's switched off each frame, each action once, and what the game has bound
+const ActionsOff& actionsOff() { return g_off; }
+static void findDpadActions(const uint32_t* names, size_t count);
+static void listActions(const uint32_t* names, size_t count) {
+    findDpadActions(names, count);
+    g_off.list.clear(), g_off.has.clear();
+    auto add = [](uint32_t h) { if (g_off.has.insert(h).second) g_off.list.push_back(h); };
+    for (size_t i = 0; i < count; ++i) if (g_off.works(names[i])) add(names[i]);
+    for (uint32_t h : g_dpadActions) add(h);
+    ++g_off.looks;
+    static size_t s_said = 0;
+    if (s_said != g_off.list.size()) util::log("ui: %zu of the game's actions go off each frame the menu is open", g_off.list.size());
+    s_said = g_off.list.size();
+}
+static void findDpadActions(const uint32_t* names, size_t count) {
+    if (getGameVersion() != KEROSENE_GAME_BUILD) return;
+    const std::unordered_set<uint32_t> known(names, names + count);
+    const auto found = control_actions::find(uint64_t(reinterpret_cast<uintptr_t>(getGameBase())), readGame, known, g_off.field);
+    if (found.field >= 0) g_off.field = found.field, g_off.bound = found.bound;
+    static std::string s_said;
+    std::string said;
+    if (!found.actions) {
+        said = "the game's table of actions couldn't be read";
+    } else if (found.field < 0) {
+        said = util::fmt("no hashes recognised in the game's table of %u actions", found.actions);
+    } else {
+        said = util::fmt("%zu of the game's %u actions are on the d-pad or the arrows (hash at +0x%X):", found.hashes.size(),
+                         found.actions, unsigned(found.field));
+        for (uint32_t h : found.hashes) said += util::fmt(known.count(h) ? " %08X" : " %08X*", h);  // *: not among the names
+    }
+    if (found.field >= 0) g_dpadActions = found.hashes;  // else what an earlier look found still counts
+    if (said != s_said) util::log("ui: menu d-pad: %s", said.c_str());
+    s_said = said;
+}
+static double g_menuActionsUntil = -1e9;
+bool gameActionsOff(double now) {
+    static int s_enabled = -1;
+    if (s_enabled < 0) {
+        util::Ini ini;
+        ini.load(util::dataDir() + L"settings.ini");
+        s_enabled = ini.geti("menu_control_actions", 1) != 0 ? 1 : 0;
+        if (!s_enabled) util::log("ui: menu_control_actions=0: in-game action guard while menu is open is off");
+    }
+    if (!s_enabled || !game::nativeOk(0xF863094301664992ull)) return false;
+    static const char* const kActions[] = {
+        "INPUT_PHONE", "INPUT_PHONE_CAMERA", "INPUT_PHONE_NOTIFICATION_ACCEPT",
+        "INPUT_CELLPHONE_UP", "INPUT_CELLPHONE_DOWN", "INPUT_CELLPHONE_LEFT", "INPUT_CELLPHONE_RIGHT",
+        "INPUT_CELLPHONE_SELECT", "INPUT_CELLPHONE_CANCEL", "INPUT_CELLPHONE_OPTION", "INPUT_CELLPHONE_EXTRA_OPTION",
+        "INPUT_SPRINT", "INPUT_JUMP", "INPUT_ENTER", "INPUT_DUCK", "INPUT_COVER", "INPUT_DIVE", "INPUT_RELOAD",
+        "INPUT_TALK", "INPUT_PICKUP", "INPUT_ARREST", "INPUT_DETONATE", "INPUT_SCOPED_DETONATE",
+        "INPUT_SPECIAL_ABILITY", "INPUT_SPECIAL_ABILITY_PC", "INPUT_CHARACTER_WHEEL", "INPUT_SWITCH_CHARACTER",
+        "INPUT_MULTIPLAYER_INFO", "INPUT_PLAYER_MENU", "INPUT_HUD_SPECIAL", "INPUT_REVEAL_HUD", "INPUT_EXPAND_RADAR",
+        "INPUT_SELECT_RADAR_MODE", "INPUT_NEXT_CAMERA", "INPUT_VEH_CIN_CAM",
+        "INPUT_DYNAMIC_SCENARIO", "INPUT_OPEN_EMOTE_WHEEL", "INPUT_EMOTE_ACTION", "INPUT_EMOTE_GREET", "INPUT_EMOTE_COMM",
+        "INPUT_CONTEXT", "INPUT_CONTEXT_SECONDARY", "INPUT_CONTEXT_A", "INPUT_CONTEXT_B", "INPUT_CONTEXT_ACTION",
+        "INPUT_INTERACT_POS", "INPUT_INTERACT_NEG",
+        "INPUT_INTERACT_LOCKON", "INPUT_INTERACT_LOCKON_POS", "INPUT_INTERACT_LOCKON_NEG", "INPUT_INTERACT_LOCKON_ROB",
+        "INPUT_INTERACT_LOCKON_Y", "INPUT_INTERACT_LOCKON_A", "INPUT_INTERACT_LOCKON_TARGET_INFO",
+        "INPUT_INTERACT_LOCKON_STUDY_BINOCULARS", "INPUT_INTERACT_OPTION1", "INPUT_INTERACT_OPTION2",
+        "INPUT_LOOT", "INPUT_LOOT2", "INPUT_LOOT3", "INPUT_LOOT_AMMO", "INPUT_LOOT_ALIVE_COMPONENT", "INPUT_FEED_INTERACT",
+        "INPUT_PICKUP_CARRIABLE", "INPUT_PICKUP_CARRIABLE2", "INPUT_PLACE_CARRIABLE_ONTO_PARENT",
+        "INPUT_CARRIABLE_SUICIDE", "INPUT_CARRIABLE_BREAK_FREE", "INPUT_INTERACT_HIT_CARRIABLE",
+        "INPUT_CATCH", "INPUT_CATCH_HOLD", "INPUT_DROP", "INPUT_SURRENDER", "INPUT_SHOVE",
+        "INPUT_SHOP_BUY", "INPUT_SHOP_SELL", "INPUT_SHOP_SPECIAL", "INPUT_SHOP_INSPECT", "INPUT_SHOP_CHANGE_CURRENCY",
+        "INPUT_MINIGAME_QUIT", "INPUT_OPEN_WHEEL_MENU", "INPUT_SELECT_ITEM_WHEEL", "INPUT_SELECT_NEXT_WHEEL",
+        "INPUT_QUICK_SELECT_INSPECT", "INPUT_QUICK_SELECT_SECONDARY_NAV_NEXT", "INPUT_QUICK_SELECT_SECONDARY_NAV_PREV",
+        "INPUT_HUD_QUICK_SELECT_NEXT_ITEM", "INPUT_HUD_QUICK_SELECT_PREV_ITEM", "INPUT_HUD_QUICK_SELECT_QUICK_USE_RDOWN",
+        "INPUT_QUICK_USE_ITEM", "INPUT_QUICK_EQUIP_ITEM", "INPUT_NEXT_WEAPON", "INPUT_PREV_WEAPON",
+        "INPUT_SELECT_NEXT_WEAPON", "INPUT_SELECT_PREV_WEAPON", "INPUT_SELECT_WEAPON_UNARMED", "INPUT_SELECT_WEAPON_MELEE",
+        "INPUT_SELECT_WEAPON_HANDGUN", "INPUT_SELECT_WEAPON_SHOTGUN", "INPUT_SELECT_WEAPON_SMG",
+        "INPUT_SELECT_WEAPON_AUTO_RIFLE", "INPUT_SELECT_WEAPON_SNIPER", "INPUT_SELECT_WEAPON_HEAVY",
+        "INPUT_SELECT_WEAPON_SPECIAL", "INPUT_TOGGLE_HOLSTER", "INPUT_VEH_TOGGLE_HOLSTER", "INPUT_DROP_WEAPON",
+        "INPUT_DROP_AMMO", "INPUT_SWITCH_SHOULDER", "INPUT_SWITCH_FIRING_MODE", "INPUT_WEAPON_SPECIAL",
+        "INPUT_WEAPON_SPECIAL_TWO", "INPUT_MELEE_ATTACK", "INPUT_MELEE_ATTACK_LIGHT", "INPUT_MELEE_ATTACK_HEAVY",
+        "INPUT_MELEE_BLOCK", "INPUT_MELEE_COUNTER", "INPUT_MELEE_GRAPPLE", "INPUT_MELEE_GRAPPLE_ATTACK",
+        "INPUT_VEH_EXIT", "INPUT_VEH_DUCK", "INPUT_VEH_HORN", "INPUT_VEH_HANDBRAKE", "INPUT_VEH_RADIO_WHEEL",
+        "INPUT_VEH_HEADLIGHT", "INPUT_VEH_HEADLIGHT_NEXT", "INPUT_VEH_ROOF", "INPUT_VEH_JUMP", "INPUT_VEH_GRAPPLING_HOOK",
+        "INPUT_VEH_SHUFFLE", "INPUT_VEH_DROP_PROJECTILE", "INPUT_VEH_NEXT_RADIO", "INPUT_VEH_PREV_RADIO",
+        "INPUT_VEH_NEXT_RADIO_TRACK", "INPUT_VEH_PREV_RADIO_TRACK", "INPUT_VEH_SELECT_NEXT_WEAPON", "INPUT_VEH_SELECT_PREV_WEAPON",
+        "INPUT_VEH_FLY_SELECT_NEXT_WEAPON", "INPUT_VEH_FLY_SELECT_PREV_WEAPON",
+        "INPUT_VEH_FLY_SELECT_TARGET_LEFT", "INPUT_VEH_FLY_SELECT_TARGET_RIGHT", "INPUT_VEH_FLY_VERTICAL_FLIGHT_MODE",
+        "INPUT_PARACHUTE_DEPLOY", "INPUT_PARACHUTE_DETACH", "INPUT_PARACHUTE_SMOKE", "INPUT_PARACHUTE_PRECISION_LANDING",
+        "INPUT_SCRIPT_RDOWN", "INPUT_SCRIPT_RRIGHT", "INPUT_SCRIPT_PAD_UP", "INPUT_SCRIPT_PAD_DOWN",
+        "INPUT_SCRIPT_PAD_LEFT", "INPUT_SCRIPT_PAD_RIGHT", "INPUT_CURSOR_ACCEPT", "INPUT_CURSOR_CANCEL",
+        "INPUT_FRONTEND_UP", "INPUT_FRONTEND_DOWN", "INPUT_FRONTEND_LEFT", "INPUT_FRONTEND_RIGHT",
+        "INPUT_FRONTEND_ACCEPT", "INPUT_FRONTEND_CANCEL", "INPUT_FRONTEND_LB", "INPUT_FRONTEND_RB",
+        "INPUT_FRONTEND_NAV_UP", "INPUT_FRONTEND_NAV_DOWN", "INPUT_FRONTEND_NAV_LEFT", "INPUT_FRONTEND_NAV_RIGHT",
+        "INPUT_GAME_MENU_UP", "INPUT_GAME_MENU_DOWN", "INPUT_GAME_MENU_LEFT", "INPUT_GAME_MENU_RIGHT",
+        "INPUT_GAME_MENU_ACCEPT", "INPUT_GAME_MENU_CANCEL", "INPUT_GAME_MENU_TAB_LEFT", "INPUT_GAME_MENU_TAB_RIGHT",
+        "INPUT_GAME_MENU_TAB_LEFT_ALT", "INPUT_GAME_MENU_TAB_RIGHT_ALT",
+    };
+    constexpr size_t kCount = sizeof(kActions) / sizeof(kActions[0]);
+    static uint32_t s_hashes[kCount];
+    static bool s_hashed = false;
+    if (!s_hashed) {
+        s_hashed = true;
+        for (size_t i = 0; i < kCount; ++i) s_hashes[i] = util::joaat(kActions[i]);
+        util::log("ui: menu_control_actions=1: disabling %zu game control actions while menu is open (+0.3s tail)", kCount);
+    }
+    static double s_last = -1e9;
+    if (now == s_last) return true;  // Noclip asks too, with the menu open: this frame's are off already
+    perflog::Timer t("game actions off");
+    if (now - s_last > 0.5) listActions(s_hashes, kCount);  // the menu just opened: bindings may have changed
+    s_last = now;
+    for (uint32_t h : g_off.list) PAD::DISABLE_CONTROL_ACTION(0, h, FALSE);
+    return true;
+}
+
+// The game takes a button for its phone or phone camera: a line in the log with what the menu and the d-pad were doing (at most 40
+// a run just after the menu or Noclip, and 10 otherwise). Only the button is asked about: the phone itself is left to Phone Guard.
+static void phoneWatch(double now) {
+    static double last = 0, longest = 0, longestAt = 0, menuAt = -1e9, dpadAt = -1e9;
+    static bool was = false;
+    static int said = 0, saidFar = 0;
+    const double frame = last ? now - last : 0;
+    last = now;
+    if (frame > longest || now - longestAt > 3) longest = frame, longestAt = now;  // of the last few seconds
+    if (g_open || flightpad::on()) menuAt = now;
+    if (g_padNow & kPadDpad) dpadAt = now;
+    const bool camera = PAD::IS_CONTROL_PRESSED(0, util::joaat("INPUT_PHONE_CAMERA")) != FALSE;
+    const bool phone = PAD::IS_CONTROL_PRESSED(0, util::joaat("INPUT_PHONE")) != FALSE;
+    const bool up = camera || phone;
+    if (up && !was && (now - menuAt < 5 ? ++said <= 40 : ++saidFar <= 10)) {
+        util::log("ui: the game got its %s button: menu %s, Noclip %s, one of them on %.2f s ago, d-pad 0x%X now and held %.2f s ago, "
+                  "longest frame lately %.0f ms, pad filter %s", phone ? camera ? "phone and phone camera" : "phone" : "phone camera",
+                  g_open ? "open" : "closed", flightpad::on() ? "on" : "off", std::min(now - menuAt, 9999.0), unsigned(g_padNow & kPadDpad),
+                  std::min(now - dpadAt, 9999.0), longest * 1000, pads::cameraPadKept() ? "in place" : "not in place");
+    }
+    was = up;
+}
+
 void tick(double now, float dt) {
     ++g_frameNo;
     worldsmithNoteTick(now);
     shadderInsertTick();
     displayCaptureTick(now);
     updateInput(now);
+    const bool wasOpenOrToggling = g_open || g_btn[B_TOGGLE].pressed;
     captureTick(now);
 
     if (g_text.active && g_text.live && (!g_open || g_nav.empty() || !get(g_nav.back().menu).search))
@@ -7132,6 +7385,7 @@ void tick(double now, float dt) {
         }
         if (g_text.active) textInputFrame(now);
         pads::block(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);  // typing: every key
+        g_menuActionsUntil = std::max(g_menuActionsUntil, now + 0.30);
     } else {
         if (g_btn[B_TOGGLE].pressed) { if (g_open) close(); else open(); }
         else if (g_open) navigate();
@@ -7147,15 +7401,29 @@ void tick(double now, float dt) {
             g_keepAllUntil = std::max(g_keepAllUntil, now + 0.15);
         }
         const bool keepAll = g_capturing || now < g_keepAllUntil || g_typedLinger;
-        if (g_open || keepAll || (g_blockLinger && anyMenuKeyHeld())) {
+        const bool lingers = !g_open && menuLingers(now);
+        if (g_open || keepAll || lingers) {
             // Only the menu's own keys (WASD still walks and drives), every key while a hotkey is being set; the pad's
             // d-pad, A and B whichever way the layer reads the pad (pads.cpp).
             pads::block((keepAll ? VH_BLOCK_KEYBOARD : 0) | pads::kBlockMenuKeys | VH_BLOCK_PAD_NAV);
-        } else {
-            g_blockLinger = false;
         }
+        // The game's actions: off while the menu is open, and a moment after it closes whatever is held.
+        if (wasOpenOrToggling || g_open) g_menuActionsUntil = now + menu_linger::kActionsMost;
+    }
+    // A d-pad direction held in the menu or in Noclip stays theirs until it's let go, however long: handed over while still
+    // down, the game took it for a press of its own and began to open the phone's camera. (A controller that's gone holds nothing;
+    // kDpadMost is only for a release that never arrives.)
+    static WORD s_dpad = 0;
+    static double s_dpadFrom = 0;
+    constexpr double kDpadMost = 15.0;
+    if (g_open || flightpad::on()) s_dpad = WORD(g_padNow & kPadDpad), s_dpadFrom = now;
+    else s_dpad = now - s_dpadFrom < kDpadMost ? WORD(s_dpad & g_padNow) : WORD(0);
+    if (s_dpad && !g_open) pads::block(VH_BLOCK_PAD_NAV), g_menuActionsUntil = std::max(g_menuActionsUntil, now + 0.1);
+    if (g_open || g_text.active || g_capturing || now < g_menuActionsUntil) {  // never with the menu long closed
+        gameActionsOff(now);
     }
     typingGuard(g_text.active);
+    phoneWatch(now);
 
     // Animation
     ensureTheme();

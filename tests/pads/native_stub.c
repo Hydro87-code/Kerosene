@@ -1,7 +1,8 @@
 // The source of kNatCode in src/pads.cpp (the native pads). It is compiled by itself, position independent, and its bytes
 // are kept in pads.cpp; tests\pads\pads_test.cpp runs those bytes.
-//   clang-cl /nologo /c /O1 /GS- /Gy /Oi- native_stub.c     then the bytes of the function (no relocations allowed)
-// The bytes there are from Visual Studio 2022's own clang-cl, 19.1.5.
+//   clang --target=x86_64-pc-windows-msvc -Os -ffreestanding -fno-builtin -mno-stack-arg-probe -c native_stub.c
+// then the bytes of the function, .text (no relocations allowed). tests/pads/native_stub_exec_test.c runs them on Linux.
+// The bytes there are from clang 18.1.3.
 // It stands in the pad objects' table in the place of their update, runs on the game's input thread and must outlive
 // Kerosene.asi (a thread can still be in it when that's unloaded), so it calls nothing but what its data block points at.
 // 0x1122334455667788 is where that block's address goes.
@@ -44,6 +45,9 @@ typedef struct {
     u32 bits[16];           // +116 the game's button numbers as GameInput's bits
     volatile u32 combo;     // +180 the buttons down as a combo right now, as Kerosene has it (while gUntil)
     Pad pads[4];            // +184 the game has four
+    // Down on that pad object since the menu, Noclip or another mode had it: never the game's until it's let go. `until` alone let a
+    // held d-pad through: after a freeze longer than that, the pads are read once before Kerosene's next frame renews it.
+    u32 mine[4];            // +1880
 } Nat;
 
 // The pad object, as the update leaves it.
@@ -57,6 +61,7 @@ typedef struct {
 // pad object really had and the game didn't get, once, on that pad object. (Kerosene reads the pads by itself too, and all
 // of them as one, so it can't say whose a press was.) Not one from longer ago than this, nor from before the pad went.
 #define kOwedMs 300
+#define kDpad 0x3C0u
 #define kTapMs 60  // a tap handed on is as long as it was, and this at least
 #define PAIR(b) ((b) & ((b) - 1))  // more than one button
 
@@ -66,7 +71,8 @@ void natUpdate(u8* pad) {
     Nat* d = at;
     Pad* p = d->pads;
     u64 now;
-    u32 was, is, raw = 0, keep = ~0u, guard = ~0u, add = 0, asked, combo = 0, ended, on, n;
+    u32 was, is, raw = 0, keep = ~0u, guard = ~0u, add = 0, asked, combo = 0, ended, on, n, held;
+    volatile u32* mine;
     d->orig(pad);
     for (n = 0; n < 3 && p->pad != pad && p->pad; ++n) ++p;
     if (THERE(pad) != 1) {
@@ -74,6 +80,9 @@ void natUpdate(u8* pad) {
         return;
     }
     now = d->now();
+    mine = &d->mine[p - d->pads];
+    held = p->pad == pad && p->at ? *mine : 0;
+    if (p->pad == pad && p->at && now - p->at > kOwedMs && d->until > p->at) held = ~d->keep;  // a freeze, and it was kept before
     if (p->pad != pad || now - p->at > kOwedMs) p->pad = pad, p->was = p->given = p->passed = p->owed = p->late = p->used = 0;
     p->at = now;
     was = is = BUTTONS(pad);
@@ -106,7 +115,8 @@ void natUpdate(u8* pad) {
         if (p->late & bit && (now >= p->over[n] || !(asked & bit))) p->late &= ~bit, ended |= bit;
         if (p->was & ~raw & bit) {  // let go
             p->letGo[n] = now;
-            if (!((p->given | p->used) & bit)) p->owed |= bit;
+            if (held & bit) ;  // the menu's: no tap of it for the game either
+            else if (!((p->given | p->used) & bit)) p->owed |= bit;
             else if (add & bit && now < p->from[n] + kTapMs) p->late |= bit, p->over[n] = p->from[n] + kTapMs;
             p->given &= ~bit, p->passed &= ~bit;
         }
@@ -119,12 +129,17 @@ void natUpdate(u8* pad) {
             }
         }
     }
+    // One the game had already when it was taken goes back to it; not the d-pad: down again is a press to the game, and held it
+    // opens the phone's camera.
+    if (now < d->until) held |= ~d->keep & (~p->given | kDpad);
+    held &= raw;
+    *mine = held;
     p->was = raw;
     p->used &= raw;
     add &= ~p->late & ~ended;  // the end of one press is seen before the next one comes
     p->passed |= raw & add;
-    p->given |= raw & ((keep & guard) | p->passed);
-    on = (raw & ((keep & (guard | p->passed)) | add)) | p->late;
+    p->given |= raw & ~held & ((keep & guard) | p->passed);
+    on = (raw & ~held & ((keep & (guard | p->passed)) | add)) | p->late;
     for (n = 2; n < 16; ++n) {
         const u32 bit = d->bits[n], one = 1u << n;
         if (!bit || !(on & bit) == !(was & one)) continue;

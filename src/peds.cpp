@@ -22,6 +22,7 @@
 // hotkey, and Phone Guard, which puts you back in your story character as soon as the phone comes up (tick()).
 // docs/KNOWN-LIMITS.md has the details.
 #include "kerosene.h"
+#include "ghost_pick.h"
 
 #include <algorithm>
 
@@ -40,6 +41,7 @@ std::string part(const std::string& c, int i) {
     const std::vector<std::string> v = util::split(c, '/');
     return size_t(i) < v.size() ? v[size_t(i)] : std::string();
 }
+bool g_ghostOn = true;  // Preview
 bool g_showRejected = false, g_spawnHere = false, g_despawnPrev = false;
 std::vector<Ped> g_spawned;
 Ped g_last;
@@ -287,11 +289,15 @@ void pruneSpawned() {
     g_spawned.erase(std::remove_if(g_spawned.begin(), g_spawned.end(), [](const Ped& p) { return !game::exists(p); }), g_spawned.end());
 }
 
+ghost_pick::Picker g_ghostPick;
+uint64_t g_ghostSkip = 0;  // the row just spawned: no preview on top of the real one
+
 // A ped of this model, on the ground in front of you, kept as a mission entity so it doesn't stream out.
 // then (optional): runs on the worker once the ped stands there (Saved NPCs dress it). Saved NPCs don't take the place of
 // the last ped (Despawn Previous is the Ped Spawner's), so several can stand around together.
 void spawnBeside(uint64_t key, const std::string& label, std::function<void(const Ped&)> then = nullptr) {
     const bool dropPrev = g_despawnPrev && !then;
+    g_ghostSkip = g_ghostPick.row;
     jobs::post(util::fmt("Spawning %s", label.c_str()).c_str(), [key, label, dropPrev, then] {
         const bool loaded = game::loadModel(key, 6000);
         util::log("ped spawn \"%s\": key 0x%016llX loaded %d ped %d", label.c_str(), (unsigned long long)key, loaded, game::modelIsPed(key));
@@ -879,6 +885,9 @@ int buildMenu() {
     };
 
     ui::get(g_spawnMenu).rebuild = [fillCategories](ui::Menu& m) {
+        m.toggle("Preview", &g_ghostOn, "Shows the highlighted person or animal in front of you, see-through and turning slowly, "
+                 "before you spawn it. It moves with you, and is as solid as the Vehicle Spawner's preview.")
+            .saveAs("Ped Spawner Preview");
         m.toggle("Despawn Previous", &g_despawnPrev, "Delete the last ped this spawner made when you spawn the next one.")
             .link("Clothing", wardrobe::pedClothingMenu(),
                   "Dress the ped you spawned last: any piece from the catalog, take things off, or put their clothes "
@@ -1017,10 +1026,139 @@ int buildMenu() {
     return id;
 }
 
+// Preview: the highlighted ped of the Ped Spawner's lists, as vehicles.cpp shows a vehicle. Made overhead,
+// frozen, untouchable and deaf to what goes on, then stood on its feet by its model's own size, as the Spooner does.
+namespace {
+Ped g_ghost;
+}
+Ped previewPed() { return g_ghost; }
+namespace {
+uint64_t g_ghostRow = 0;  // the model it is
+float g_ghostTurn = 0.f;
+uint64_t ghostWanted(int off = 0) {  // off: the row that many further down
+    if (!g_ghostOn || !g_spawnHere || !ui::isOpen()) return 0;
+    const int page = ui::currentMenu(), sel = ui::selected() + off;
+    if ((page != g_catMenu && page != g_searchMenu) || sel < 0 || sel >= int(ui::get(page).items.size())) return 0;
+    const ui::Item& it = ui::get(page).items[size_t(sel)];
+    if (!it.thing || it.thing->kind != "ped" || it.badge == ui::Badge::NA) return 0;
+    return strtoull(it.thing->id.c_str(), nullptr, 16);
+}
+struct Size { float halfLen = 0.5f, halfWid = 0.5f, bottom = 1.f; };
+Size sizeOf(uint64_t key) {
+    static uint64_t s_key = 0;
+    static Size s_size;
+    if (key == s_key) return s_size;
+    constexpr uint64_t kModelDimensions = 0x2FAB58182347222Aull;
+    alignas(16) float mn[8] = {}, mx[8] = {};
+    if (game::nativeOk(kModelDimensions)) vh::invoke<void>(kModelDimensions, key, reinterpret_cast<Any>(mn), reinterpret_cast<Any>(mx));
+    Size s;
+    const float l = std::max(std::fabs(mn[1]), std::fabs(mx[1])), w = std::max(std::fabs(mn[0]), std::fabs(mx[0]));
+    if (std::isfinite(l) && std::isfinite(w) && std::isfinite(mn[2]) && l > 0.01f && l < 25.f && w > 0.01f && w < 25.f && mn[2] <= 0.f && mn[2] > -10.f)
+        s = {l, w, -mn[2]};
+    s_key = key, s_size = s;
+    return s;
+}
+void ghostPlace(double now, bool fresh) {
+    if (!game::exists(game::mover())) return;
+    const Size s = sizeOf(g_ghostRow);
+    ENTITY::SET_ENTITY_COORDS_NO_OFFSET(g_ghost, vehicles::previewSpot(now, fresh, s.halfLen, s.halfWid, s.bottom), FALSE, FALSE, FALSE, -1.0f);
+    ENTITY::SET_ENTITY_HEADING(g_ghost, g_ghostTurn);
+}
+void ghostLook() {
+    const int pct = vehicles::previewOpacity();
+    if (pct >= 100) ENTITY::RESET_ENTITY_ALPHA(g_ghost);
+    else ENTITY::SET_ENTITY_ALPHA(g_ghost, pct * 255 / 100, FALSE);
+}
+void ghostRemove() {  // worker fiber
+    Ped old = g_ghost;
+    g_ghost = Ped{}, g_ghostRow = 0;
+    if (game::exists(old)) game::deleteEntity(old);
+}
+void ghostMake(uint64_t key) {  // worker fiber
+    if (ghostWanted() != key) return;  // moved on while this waited its turn
+    game::requestModel(key);
+    for (const double until = util::now() + 3.0; !game::modelLoaded(key) && util::now() < until && ghostWanted() == key;) WAIT(0);
+    Ped p;
+    const Vector3 at = game::coords(game::mover());
+    const bool ok = ghostWanted() == key && game::modelIsPed(key) &&
+                    game::createHelperPed(key, game::vec(at.x, at.y, at.z + 18.f), 0.f, &p) && game::exists(p);
+    game::releaseModel(key);
+    if (!ok) {
+        if (ghostWanted() == key) g_ghostPick.failed = key;
+        return;
+    }
+    ENTITY::SET_ENTITY_VISIBLE(p, FALSE);
+    ENTITY::SET_ENTITY_AS_MISSION_ENTITY(p, TRUE, TRUE);
+    ENTITY::SET_ENTITY_COLLISION(p, FALSE, FALSE, FALSE);
+    ENTITY::FREEZE_ENTITY_POSITION(p, TRUE);
+    ENTITY::SET_ENTITY_INVINCIBLE(p, TRUE);
+    PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(p, TRUE);
+    if (ghostWanted() != key) return void(game::deleteEntity(p));
+    if (!g_ghost.valid()) g_ghostTurn = game::heading(game::mover()) + 2.6f;  // turned towards you
+    Ped before = g_ghost;
+    g_ghost = p, g_ghostRow = key;
+    ghostPlace(util::now(), true);
+    ghostLook();
+    ENTITY::SET_ENTITY_VISIBLE(p, TRUE);
+    if (before.valid() && game::exists(before)) game::deleteEntity(before);
+}
+// The highlighted row's model starts streaming in at once; when its preview is there, so does the next row's, the way you go.
+void ghostAhead(uint64_t want) {
+    static uint64_t s_row = 0, s_asked[2] = {};
+    static int s_sel = -1, s_way = 1;
+    static bool s_next = false;
+    auto ask = [](int i, uint64_t key) {
+        if (key == s_asked[i]) return;
+        if (s_asked[i] && s_asked[i] != s_asked[1 - i]) game::releaseModel(s_asked[i]);
+        if ((s_asked[i] = key)) game::requestModel(key);
+    };
+    if (want != s_row) {
+        const int sel = ui::selected();
+        if (sel != s_sel) s_way = sel < s_sel ? -1 : 1;
+        s_row = want, s_sel = sel, s_next = false;
+        ask(0, want);
+        if (!want) ask(1, 0);
+    } else if (want && !s_next && g_ghostRow == want) {
+        s_next = true;
+        ask(1, ghostWanted(s_way));
+    }
+}
+void ghostUnload() {
+    if (g_ghost.valid()) game::deleteEntity(g_ghost);
+}
+void ghostTick(double now) {
+    static const bool s_unload = util::onPluginUnload(&ghostUnload);
+    (void)s_unload;
+    static double s_last = 0, s_nextLook = 0;
+    const float dt = float(std::max(0.0, std::min(0.1, now - s_last)));
+    s_last = now;
+    uint64_t want = ghostWanted();
+    if (want != g_ghostSkip) g_ghostSkip = 0;
+    else want = 0;
+    if (g_ghost.valid() && !game::exists(g_ghost)) g_ghost = Ped{}, g_ghostRow = 0;
+    if (g_ghost.valid()) {
+        g_ghostTurn = std::fmod(g_ghostTurn + 0.45f * dt, 6.2831853f);
+        if (want) ghostPlace(now, false);
+        else ENTITY::SET_ENTITY_VISIBLE(g_ghost, FALSE);
+        if (want && now >= s_nextLook) s_nextLook = now + 0.25, ENTITY::SET_ENTITY_VISIBLE(g_ghost, TRUE), ghostLook();
+    }
+    ghostAhead(want);
+    g_ghostPick.settle = 0.1;
+    const auto todo = g_ghostPick.step(now, want, g_ghostRow, jobs::busy());
+    if (todo == ghost_pick::Do::Nothing) return;
+    const bool make = todo == ghost_pick::Do::Make;
+    jobs::post("Preview", [make, want] {
+        if (make) ghostMake(want);
+        else ghostRemove();
+    });
+}
+}  // namespace
+
 // UI fiber, every frame: the Restore Original Character hotkey, and four times a second the limits notice and Phone
 // Guard (four natives while you're a model, none while you're yourself), skipped while a job runs.
 void tick(double now) {
     if (ui::hotkeyPressed(ui::Hotkey::RestoreCharacter)) restoreOriginal();
+    ghostTick(now);
     static double next = 0;
     if (now < next || jobs::busy()) return;
     next = now + 0.25;

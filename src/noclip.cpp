@@ -22,6 +22,10 @@ int g_transp = 60;            // percent
 bool g_loaded = false;
 cammotion::Rig g_rig;         // 0.15.0: even steps, soft starts and stops (camera_motion.h)
 double g_nextAlpha = 0;
+double g_nextHold = 0;       // frozen and without collision: said again now and then, not every frame
+Vector3 g_put;               // the place it was last put at, and how it was turned
+float g_putYaw = 0;
+bool g_isPut = false;
 bool g_logged = false;
 // After switching off: keep the last flown entities invincible until they land (or 8 s pass).
 Entity g_landEnt;
@@ -39,6 +43,9 @@ const wchar_t* kStateFile = L"state.ini";
 double g_stepNext = 0;      // held: the next repeat
 int g_stepKey = 0;          // the key held for it
 int g_stepPad = 0;          // or the pad combo
+flightpad::Flying g_flying; // the controller's buttons (flight_pad.cpp)
+float g_fast = 1.f;         // R1 / L1 held
+bool g_onPad = false;       // the controller was used last: the bar shows its buttons
 struct SpeedKey { int vk, dir; };
 SpeedKey g_owns[4] = {};    // the speed keys that are Noclip's this frame (beginFrame)
 
@@ -98,7 +105,8 @@ bool savePrefs(bool soon = false) {
 // The speed the keys set is written once it settles, or at once when the flight ends before that.
 void saveSpeed() {
     if (!g_saveAt) return;
-    g_saveAt = savePrefs() ? 0 : util::now() + 5.0;  // settings.ini can't be written now: again later
+    savePrefs(true);  // by the writer thread: writing settings.ini here held the game up
+    g_saveAt = 0;
 }
 // ViceHook's unload handler, before a reload: a speed that hasn't settled is handed to the writer thread (no waiting here).
 void unloadNow() {
@@ -110,7 +118,7 @@ void saveState(bool on) {
     util::Ini ini;
     ini.load(util::dataDir() + kStateFile);
     ini.seti("noclip_active", on ? 1 : 0);
-    ini.save(util::dataDir() + kStateFile, "# Kerosene runtime state (used to recover after a hot reload)\n");
+    ini.saveSoon(util::dataDir() + kStateFile, "# Kerosene runtime state (used to recover after a hot reload)\n");
 }
 
 float toRad(float v) { return game::rotIsDegrees() ? v * 0.01745329252f : v; }
@@ -134,6 +142,7 @@ void grab(const Entity& e, const Ped& pedInside) {
     g_ent = e;
     g_ped = pedInside;
     g_pos = g_last = game::coords(e);
+    g_isPut = false, g_nextHold = 0;
     ENTITY::SET_ENTITY_COLLISION(e, FALSE, FALSE, FALSE);
     ENTITY::FREEZE_ENTITY_POSITION(e, TRUE);
     ENTITY::SET_ENTITY_INVINCIBLE(e, TRUE);
@@ -165,6 +174,8 @@ void start() {
     if (v.valid()) grab(v, me);
     else grab(me, Ped{});
     g_rig = {};
+    g_flying.begin();
+    g_fast = 1.f;
     g_on = true;
     saveState(true);
 }
@@ -194,7 +205,8 @@ void endLanding(double now) {
 void fly(double now, float dt) {
     // Something else moved it (a teleport, a bookmark, a script): carry on from there.
     Vector3 at = game::coords(g_ent);
-    if (game::dist(at, g_last) > 3.0f) g_pos = at;
+    const float off = game::dist(at, g_last);
+    if (off > 3.0f) g_pos = at;
 
     Vector3 gr = CAM::GET_GAMEPLAY_CAM_ROT(2);
     const float yaw = toRad(gr.z), pitch = toRad(gr.x);
@@ -205,18 +217,21 @@ void fly(double now, float dt) {
         side += (ui::keyDown('D') ? 1.f : 0.f) - (ui::keyDown('A') ? 1.f : 0.f);
         up += ((ui::keyDown(VK_SPACE) || ui::keyDown('E')) ? 1.f : 0.f) - ((ui::keyDown(VK_CONTROL) || ui::keyDown('Q')) ? 1.f : 0.f);
     }
+    if (fwd != 0.f || side != 0.f || up != 0.f) g_onPad = false;
     util::Pad pad;
     if (util::padState(&pad)) {
         float px, py;
         cammotion::stick(float(pad.lx) / 32767.f, float(pad.ly) / 32767.f, 0.16f, &px, &py);
         fwd += py;
         side += px;
-        up += float(pad.rightTrigger) / 255.f - float(pad.leftTrigger) / 255.f;
+        const float lift = float(pad.rightTrigger) / 255.f - float(pad.leftTrigger) / 255.f;
+        if (px != 0.f || py != 0.f || lift != 0.f || pad.buttons) g_onPad = true;
+        up += lift;
     }
     fwd = std::max(-1.f, std::min(1.f, fwd));
     side = std::max(-1.f, std::min(1.f, side));
     up = std::max(-1.f, std::min(1.f, up));
-    const float mult = (ui::keyDown(VK_SHIFT) ? 4.f : 1.f) * (ui::keyDown(VK_MENU) ? 0.25f : 1.f);
+    const float mult = (ui::keyDown(VK_SHIFT) ? 4.f : 1.f) * (ui::keyDown(VK_MENU) ? 0.25f : 1.f) * g_fast;
     const float v = 10.f * g_speed * mult, tau = cammotion::flyTau(camfeel::smoothing());
     dt = g_rig.step(dt);
     // Forward follows where the camera looks (pitch included), strafing stays level.
@@ -226,12 +241,24 @@ void fly(double now, float dt) {
     g_pos.y += g_rig.y.step((f.y * fwd + r.y * side) * v, dt, tau);
     g_pos.z += g_rig.z.step((f.z * fwd + up) * v, dt, tau);
 
-    ENTITY::FREEZE_ENTITY_POSITION(g_ent, TRUE);
-    ENTITY::SET_ENTITY_COLLISION(g_ent, FALSE, FALSE, FALSE);
+    // Only what changes: placing a vehicle, freezing it and taking its collision make the game work out its physics again each time.
+    const bool pushed = off > 0.02f;  // something else moved it
+    if (now >= g_nextHold || pushed) {
+        g_nextHold = now + 0.25;
+        ENTITY::FREEZE_ENTITY_POSITION(g_ent, TRUE);
+        ENTITY::SET_ENTITY_COLLISION(g_ent, FALSE, FALSE, FALSE);
+    }
     // SET_ENTITY_COORDS, as the freecam's no-clip fallback (tested in game); _NO_OFFSET didn't move you.
-    game::teleport(g_ent, g_pos);
-    ENTITY::SET_ENTITY_HEADING(g_ent, yaw);
-    g_last = game::coords(g_ent);  // where the game says it is now, so a pivot offset isn't taken for a teleport
+    if (!g_isPut || pushed || game::dist(g_pos, g_put) > 0.001f) {
+        game::teleport(g_ent, g_pos);
+        g_put = g_pos;
+        g_last = game::coords(g_ent);  // where the game says it is now, so a pivot offset isn't taken for a teleport
+    }
+    if (!g_isPut || pushed || std::fabs(yaw - g_putYaw) > 0.0005f) {
+        ENTITY::SET_ENTITY_HEADING(g_ent, yaw);
+        g_putYaw = yaw;
+    }
+    g_isPut = true;
     if (!g_logged && (fwd != 0 || side != 0 || up != 0)) {  // once per session: does moving work?
         g_logged = true;
         util::log("noclip: moving: wanted %.1f %.1f %.1f, now at %.1f %.1f %.1f (was %.1f %.1f %.1f)", g_pos.x, g_pos.y,
@@ -288,7 +315,7 @@ void toggleRow(ui::Menu& m) {
     loadPrefs();
     m.toggle("Noclip", &g_want,
              "Fly through anything, on foot or in a vehicle. WASD moves where you look, Space / Ctrl up and down, "
-             "Shift fast. Turn it off to drop where you are.",
+             "Shift fast. Controller: L2 / R2 down and up, R1 fast, L1 slow, hold Circle to stop. Turn it off to drop where you are.",
              [] { setActive(g_want); })
         .noSave()  // never switched on by itself at a game start (Remember Options)
         .real("Noclip Speed", &g_speed, 0.1f, 10.0f, 0.1f, "%.1fx", "Base speed 10 m/s times this. Shift x4, Alt x0.25. Two hotkeys below, or Num + / Num -, change it while flying.", [] { savePrefs(); })
@@ -332,6 +359,14 @@ void tick(double now, float dt) {
         else grab(me, Ped{});
     }
     speedKeys(now);
+    const flightpad::Flight f = g_flying.read(now);
+    if (f.step) stepSpeed(f.step, now);
+    g_fast = f.fast;
+    if (f.leave) {
+        util::notify("Noclip off");
+        return off();
+    }
+    flightpad::keep();
     pads::block(VH_BLOCK_KEYBOARD | (ui::isOpen() ? VH_BLOCK_PAD_NAV : 0));  // WASD must not walk or drive
     pads::keepCameraPad(false);  // 0.12.0: nor the left stick and triggers; the right stick still turns the game's camera
     fly(now, dt);
@@ -343,7 +378,9 @@ void drawHud() {
     if (const int vk = ui::hotkey(ui::Hotkey::NoclipFaster)) keys = "[" + ui::keyName(vk) + "] faster  ";
     if (const int vk = ui::hotkey(ui::Hotkey::NoclipSlower)) keys += "[" + ui::keyName(vk) + "] slower  ";
     if (keys.empty()) keys = "Num +/- speed  ";
-    std::string s = util::fmt("NOCLIP   speed %.1fx   |   WASD move  Space/Ctrl up/down  %sShift fast  Alt slow  %s exit",
+    std::string s = g_onPad ? util::fmt(i18n::tr("NOCLIP   %.1fx   |   Sticks: fly   L2 / R2: down / up   R1: fast   L1: slow   Up / Down: speed   Hold %s: exit").c_str(),
+                                        g_speed, "Circle")
+                            : util::fmt("NOCLIP   speed %.1fx   |   WASD move  Space/Ctrl up/down  %sShift fast  Alt slow  %s exit",
                               g_speed, keys.c_str(), ui::keyName(ui::hotkey(ui::Hotkey::Noclip)).c_str());
     float w = float(util::utf8Len(s)) * 0.0125f * 0.56f / ui::winAspect() + ui::PX(24);
     ui::rect(0.5f - w * 0.5f, 0.955f, w, ui::PY(24), 0x0A0713B0);

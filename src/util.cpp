@@ -48,6 +48,20 @@ void notify(const char* f, ...) {
     }
 }
 
+// The answer to a button just pressed: always shown, also when its wording makes it a warning (isWarning), which notify
+// keeps to the log by default. Without it a refusal looked like a dead button.
+void answer(const char* f, ...) {
+    char buf[512];
+    const std::string translated = i18n::tr(f ? f : "");
+    va_list ap;
+    va_start(ap, f);
+    vsnprintf(buf, sizeof(buf), translated.c_str(), ap);
+    va_end(ap);
+    logLine((std::string("[Kerosene] ") + buf).c_str());
+    ui::notice(buf, false);
+    wine::noteToast();
+}
+
 void toast(const char* f, ...) {
     if (ui::settings.cleanMode) return;
     char buf[512];

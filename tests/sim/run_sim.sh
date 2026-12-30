@@ -5,7 +5,7 @@ set -e
 cd "$(dirname "$0")"
 VICEHOOK=${VICEHOOK:-../../../vicehook}
 python3 gen_native_db.py "$VICEHOOK/data/natives-1794606036.json"
-g++ -std=c++17 -O1 -w -Ishim -I"$VICEHOOK/sdk/inc" -I../../src -I../../include sim.cpp training_test.cpp hashspawn_test.cpp addons_test.cpp bodyshape_test.cpp dump_test.cpp workshop_test.cpp hud_test.cpp input_test.cpp noclip_test.cpp events_test.cpp apitest_test.cpp services_test.cpp theme_test.cpp ../../src/*.cpp -o sim -ldl
+g++ -std=c++17 -O1 -w -Ishim -I"$VICEHOOK/sdk/inc" -I../../src -I../../include sim.cpp training_test.cpp hashspawn_test.cpp addons_test.cpp bodyshape_test.cpp dump_test.cpp workshop_test.cpp hud_test.cpp input_test.cpp noclip_test.cpp events_test.cpp apitest_test.cpp services_test.cpp theme_test.cpp feature_test.cpp ../../src/*.cpp -o sim -ldl
 # Super Punch's hit rules (0.14.0, codeApe-7's #227): 1,440 approach angles on four vehicle lengths, damage sources,
 # stale flags, body contact, grapples, slaps and riding.
 g++ -std=c++17 -O1 -I"$VICEHOOK/sdk/inc" -I../../src punch_rules_test.cpp -o punch_rules_test && ./punch_rules_test
@@ -27,6 +27,36 @@ g++ -std=c++17 -O2 -Wall -Wextra -Werror ../vpreview_store_test.cpp -o "$store_t
 scooter_test=$(mktemp)
 trap 'rm -f -- "$scooter_test"' 0
 g++ -std=c++17 -O2 -Wall -Wextra -Werror ../scooter_focus_test.cpp -o "$scooter_test" && "$scooter_test"
+)
+# The see-through vehicle preview: when it's made, swapped and taken away.
+(
+ghost_test=$(mktemp)
+trap 'rm -f -- "$ghost_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../ghost_pick_test.cpp -o "$ghost_test" && "$ghost_test"
+)
+# After the menu closes: its buttons go back to the game, a stuck one included.
+(
+linger_test=$(mktemp)
+trap 'rm -f -- "$linger_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../menu_linger_test.cpp -o "$linger_test" && "$linger_test"
+)
+# The open menu's d-pad: the game's actions on it, from the game's table of actions.
+(
+actions_test=$(mktemp)
+trap 'rm -f -- "$actions_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../control_actions_test.cpp -o "$actions_test" && "$actions_test"
+)
+# A vehicle made from a preset, found among those around you.
+(
+find_test=$(mktemp)
+trap 'rm -f -- "$find_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../preset_find_test.cpp -o "$find_test" && "$find_test"
+)
+# Vehicle Variants & Presets: cross-kit factory variant collector, deduplication, and cycling.
+(
+variants_test=$(mktemp)
+trap 'rm -f -- "$variants_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../vehvariants_test.cpp -o "$variants_test" && "$variants_test"
 )
 # Mod Shop (0.14.2, #363, #146): Back to Stock's plan and part names without the game's text markup.
 (
@@ -332,7 +362,7 @@ KEROSENE_SIM_ROOT="$PWD/run_quick/" KEROSENE_SIM_QUICK=2 ./sim
 # Ground. Then the same with Snow on the Ground built in, as a lab build has it (-DKEROSENE_SNOW_GROUND: the snow cover settings).
 rm -rf run_wfix && mkdir -p run_wfix/mods/Kerosene && cp -r ../../data/* run_wfix/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_wfix/" KEROSENE_SIM_WFIX=1 ./sim
-g++ -std=c++17 -O1 -w -DKEROSENE_SNOW_GROUND -Ishim -I"$VICEHOOK/sdk/inc" -I../../src -I../../include sim.cpp training_test.cpp hashspawn_test.cpp addons_test.cpp bodyshape_test.cpp dump_test.cpp workshop_test.cpp hud_test.cpp input_test.cpp noclip_test.cpp events_test.cpp apitest_test.cpp services_test.cpp theme_test.cpp ../../src/*.cpp -o sim_ground
+g++ -std=c++17 -O1 -w -DKEROSENE_SNOW_GROUND -Ishim -I"$VICEHOOK/sdk/inc" -I../../src -I../../include sim.cpp training_test.cpp hashspawn_test.cpp addons_test.cpp bodyshape_test.cpp dump_test.cpp workshop_test.cpp hud_test.cpp input_test.cpp noclip_test.cpp events_test.cpp apitest_test.cpp services_test.cpp theme_test.cpp feature_test.cpp ../../src/*.cpp -o sim_ground
 rm -rf run_wfix && mkdir -p run_wfix/mods/Kerosene && cp -r ../../data/* run_wfix/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_wfix/" KEROSENE_SIM_WFIX=1 ./sim_ground
 rm -rf run_wfix sim_ground
@@ -407,6 +437,12 @@ KEROSENE_SIM_ROOT="$PWD/run_keybinds/" KEROSENE_SIM_KEYBINDS=2 ./sim
 rm -rf run_noclip && mkdir -p run_noclip/mods/Kerosene && cp -r ../../data/* run_noclip/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_noclip/" KEROSENE_SIM_NOCLIP=1 ./sim
 rm -rf run_noclip
+# Variants, previews that move with you, a meal's buffs, garages, and the controller with the menu open and in Noclip.
+for m in pad buffs whole people follow garage preview-apc preview-stockade preview-lowline; do
+  rm -rf run_feature && mkdir -p run_feature/mods/Kerosene && cp -r ../../data/* run_feature/mods/Kerosene/
+  KEROSENE_SIM_ROOT="$PWD/run_feature/" KEROSENE_SIM_FEATURE=$m ./sim
+done
+rm -rf run_feature
 # The update check (0.11.0): what the servers answer, and what the menu does with it.
 for m in newer:v99.0.0-alpha same:v0.11.0-alpha older:v0.10.2-alpha none: junk:latest off:v99.0.0-alpha; do
   rm -rf run_update && mkdir -p run_update/mods/Kerosene && cp -r ../../data/* run_update/mods/Kerosene/

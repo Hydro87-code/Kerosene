@@ -21,6 +21,7 @@
 
 #include <chrono>
 #include <cctype>
+#include <set>
 
 namespace search {
 namespace {
@@ -195,6 +196,48 @@ void addRecent(const std::string& q) {
 void startTyping();
 
 // ---- the page ------------------------------------------------------------------------------------------------------
+// The row an entry is for, on page `m`: itself, working there, or a way to it. False: it's gone.
+bool addEntry(ui::Menu& m, const Entry& e) {
+    const ui::RowRef r = refOf(e);
+    auto ref = std::make_shared<const ui::RowRef>(r);
+    const std::string& path = g_paths[size_t(e.chain)];
+    const std::string where = path.empty() ? i18n::tr("On the Main Menu.") : util::fmt(i18n::tr("In %s.").c_str(), path.c_str());
+    int at = -1;
+    bool live = false;
+    const int page = e.live ? ui::findRef(r, &at, &live) : -1;
+    if (page >= 0 && at >= 0 && live) {  // the row itself, working here
+        ui::Item copy = ui::get(page).items[size_t(at)];
+        copy.ref = ref;
+        copy.desc = where + " " + copy.desc;
+        copy.newIn = nullptr;
+        copy.remember = false;
+        if (!copy.adjustable()) {
+            if (!copy.value && !path.empty()) copy.value = [path] { return path; };
+            if (!copy.onRight) {
+                copy.onRight = [r] { if (!ui::goToRef(r, false)) util::notify("Couldn't find it in the menu: it may not be there now"); };
+                copy.rightHint = "Go To";
+            }
+        }
+        m.items.push_back(std::move(copy));
+    } else if (!e.live) {  // behind a link that sets something up: there, as you would go
+        m.items.emplace_back();
+        ui::Item& it = m.items.back();
+        it.type = ui::Type::Action;
+        it.label = e.label;
+        it.key = e.key;
+        it.desc = where + " " + i18n::tr("Enter goes there (Right too).");
+        it.fn = [r] { if (!ui::goToRef(r, false)) util::notify("Couldn't find it in the menu: it may not be there now"); };
+        it.onRight = it.fn;
+        it.rightHint = "Go To";
+        it.value = [path] { return path; };
+        it.ref = ref;
+        it.remember = false;
+    } else {
+        return false;
+    }
+    return true;
+}
+
 void addMenuResults(ui::Menu& m, const std::vector<std::string>& ws, const std::string& whole) {
     std::vector<std::pair<int, int>> hits;  // score, entry
     for (size_t i = 0; i < g_index.size(); ++i)
@@ -209,43 +252,7 @@ void addMenuResults(ui::Menu& m, const std::vector<std::string>& ws, const std::
     for (const auto& h : hits) {
         if (shown >= kMaxRows) break;
         const Entry& e = g_index[size_t(h.second)];
-        const ui::RowRef r = refOf(e);
-        auto ref = std::make_shared<const ui::RowRef>(r);
-        const std::string& path = g_paths[size_t(e.chain)];
-        const std::string where = path.empty() ? i18n::tr("On the Main Menu.") : util::fmt(i18n::tr("In %s.").c_str(), path.c_str());
-        int at = -1;
-        bool live = false;
-        const int page = e.live ? ui::findRef(r, &at, &live) : -1;
-        if (page >= 0 && at >= 0 && live) {  // the row itself, working here
-            ui::Item copy = ui::get(page).items[size_t(at)];
-            copy.ref = ref;
-            copy.desc = where + " " + copy.desc;
-            copy.newIn = nullptr;
-            copy.remember = false;
-            if (!copy.adjustable()) {
-                if (!copy.value && !path.empty()) copy.value = [path] { return path; };
-                if (!copy.onRight) {
-                    copy.onRight = [r] { if (!ui::goToRef(r, false)) util::notify("Couldn't find it in the menu: it may not be there now"); };
-                    copy.rightHint = "Go To";
-                }
-            }
-            m.items.push_back(std::move(copy));
-        } else if (!e.live) {  // behind a link that sets something up: there, as you would go
-            m.items.emplace_back();
-            ui::Item& it = m.items.back();
-            it.type = ui::Type::Action;
-            it.label = e.label;
-            it.key = e.key;
-            it.desc = where + " " + i18n::tr("Enter goes there (Right too).");
-            it.fn = [r] { if (!ui::goToRef(r, false)) util::notify("Couldn't find it in the menu: it may not be there now"); };
-            it.onRight = it.fn;
-            it.rightHint = "Go To";
-            it.value = [path] { return path; };
-            it.ref = ref;
-            it.remember = false;
-        } else {
-            continue;  // gone since the index was made
-        }
+        if (!addEntry(m, e)) continue;  // gone since the index was made
         ++shown;
     }
     if (int(hits.size()) > shown && shown >= kMaxRows)
@@ -324,6 +331,29 @@ void buildPage(ui::Menu& m) {
         if (m.items[i].type != ui::Type::Info) { g_firstResult = int(i); break; }
 }
 
+// ---- Switched On ----------------------------------------------------------------------------------------------------
+// At the bottom of the Main Menu: every switch that's on and is off by default, from any page, working right there. One you
+// switch off here keeps its row until you leave, so it can be switched back on.
+int g_onMenu = -1;
+std::set<std::pair<int, std::string>> g_onRows;  // page, key
+
+void buildSwitchedOn(ui::Menu& m) {
+    if (g_index.empty()) {
+        m.info("Reading the menu...", "A moment: every page of the menu is being read.");
+        return;
+    }
+    std::set<const bool*> shown;  // one switch on two pages: once
+    remember::eachSwitchedOn([&](int page, const ui::Item& it) { if (shown.insert(it.b).second) g_onRows.insert({page, it.key}); });
+    std::vector<int> rows;
+    std::set<std::pair<int, std::string>> done;
+    for (size_t i = 0; i < g_index.size(); ++i) {
+        const std::pair<int, std::string> k{g_index[i].page, g_index[i].key};
+        if (g_index[i].type == ui::Type::Toggle && g_onRows.count(k) && done.insert(k).second) rows.push_back(int(i));
+    }
+    for (int i : rows) addEntry(m, g_index[size_t(i)]);
+    if (m.items.empty()) m.info("Nothing is switched on", "Switch something on anywhere in the menu and it's listed here.");
+}
+
 void onChange(const std::string& q) {
     g_query = q;
     if (ui::currentMenu() != g_menu) return;
@@ -346,6 +376,8 @@ void startTyping() {
     ui::textInputLive(g_query, onChange, onEnter, onEnd);
 }
 }  // namespace
+
+int switchedOnMenu() { return g_onMenu; }
 
 void addSource(const char* name, std::function<void(ui::Menu&, const std::string&)> rows, std::function<void(const std::string&)> full,
                bool inEverything) {
@@ -374,6 +406,14 @@ void openIn(const char* source) {
 }
 
 void tick(double) {
+    static bool onList = false;
+    const bool list = ui::isOpen() && g_onMenu >= 0 && ui::currentMenu() == g_onMenu;
+    if (list && !onList) {  // arrived: as things are now (the index is made here, not inside a row's code)
+        if (indexStale() || g_index.empty()) buildIndex();
+        g_onRows.clear();
+        ui::refresh();
+    }
+    onList = list;
     static bool wasOn = false;
     if (ui::hotkeyPressed(ui::Hotkey::Search)) {
         if (onPage() && !ui::textInputActive()) ui::close();  // its hotkey again: closed
@@ -417,6 +457,11 @@ int buildMenu() {
     m.copies = true;
     m.search = &g_query;
     m.rebuild = buildPage;
+    g_onMenu = ui::create("Switched On", "switched_on");
+    ui::Menu& on = ui::get(g_onMenu);
+    on.remember = false;
+    on.copies = true;
+    on.rebuild = buildSwitchedOn;
     util::Ini ini;
     ini.load(util::dataDir() + L"settings.ini");
     for (const std::string& r : util::split(ini.get("search_recent"), '|'))

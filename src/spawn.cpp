@@ -303,6 +303,7 @@ bool tokenOrLender(uint64_t& prog, uint64_t hash, const char* what, uint32_t* to
     return true;
 }
 
+bool g_refused = false;   // the last create was turned down by the game itself
 bool g_timedOut = false;  // the last create was given up on while the game still had it
 
 // Creates given up on (0.13.1): still pinned (releasing a running task corrupted the heap in ViceHook's tests), watched
@@ -342,7 +343,7 @@ bool finish(uint64_t task, Entity* out, const char* what, std::string* why) {
             if (((q[2] >> 16) & 0xFF) == 5) {
                 uint64_t err = q[4], a = q[5], b = q[6];
                 reinterpret_cast<void (*)(void*, void*)>(g_imgLo + kUnpinRva)(holder, nullptr);  // only once done
-                if (err) { *why = "the game refused it"; return false; }
+                if (err) { *why = "the game refused it"; g_refused = true; return false; }
                 out->a = a;
                 out->b = b;
                 if (!out->valid()) { *why = "the task finished with no entity"; return false; }
@@ -374,7 +375,7 @@ bool ready(std::string* why) {
 
 bool vehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out, std::string* why) {
     std::string w;
-    g_timedOut = false;
+    g_timedOut = g_refused = false;
     if (!why) why = &w;
     if (!ready(why)) return false;
     uint64_t prog = currentProgram();
@@ -405,7 +406,7 @@ bool vehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out, std::string
 
 bool ped(uint64_t key, Vector3 pos, float heading, Ped* out, std::string* why) {
     std::string w;
-    g_timedOut = false;
+    g_timedOut = g_refused = false;
     if (!why) why = &w;
     if (!ready(why)) return false;
     uint64_t prog = currentProgram();
@@ -433,7 +434,7 @@ bool ped(uint64_t key, Vector3 pos, float heading, Ped* out, std::string* why) {
 // position, false, true, (unread), false, false, 0, the cancel token, the type token.
 bool object(uint64_t key, Vector3 pos, Object* out, std::string* why, bool dynamic) {
     std::string w;
-    g_timedOut = false;
+    g_timedOut = g_refused = false;
     if (!why) why = &w;
     if (!ready(why)) return false;
     uint64_t prog = currentProgram();
@@ -527,6 +528,7 @@ bool giveQuantity(const Ped& p, const uint64_t parent[2], uint32_t item, int qua
 int slot() { return g_slot; }
 
 bool lastTimedOut() { return g_timedOut; }
+bool lastRefused() { return g_refused; }
 size_t pendingLate() { return g_late.size(); }
 
 // Every frame, script thread (0.13.1): the creates given up on. One the game has finished is let go of, and what it

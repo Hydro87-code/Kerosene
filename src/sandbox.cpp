@@ -188,7 +188,7 @@ void invertTick(double now) {
 // ---- Vehicle Launcher ----
 const char* const kLaunchClasses[] = {"Any",        "Super",        "Sports",          "Sports Classics", "Muscle",
                                       "Coupes & Sedans", "SUVs & Pickups", "Off-Road",  "Vans & Buses",   "Industrial & Utility",
-                                      "Police & Service", "Emergency & Military", "Motorcycles & Bicycles", "Planes", "Helicopters"};
+                                      "Police & Emergency", "Military", "Motorcycles & Bicycles", "Planes", "Helicopters"};
 int g_launchClass = 0, g_keepLaunched = 20;
 float g_launchSpeed = 100.f;
 std::deque<Vehicle> g_launched;

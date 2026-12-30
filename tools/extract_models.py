@@ -42,8 +42,8 @@ ARCHIVE_CATEGORY = {
     "cars_suv": "SUVs & Pickups", "cars_pickup": "SUVs & Pickups",
     "cars_off-road": "Off-Road", "quads": "Off-Road",
     "motorbikes": "Motorcycles & Bicycles", "bicycles-scooters-mobility": "Motorcycles & Bicycles",
-    "ambulance": "Emergency & Military", "fire": "Emergency & Military", "police": "Emergency & Military",
-    "coastguard": "Emergency & Military", "security": "Emergency & Military", "military": "Emergency & Military",
+    "ambulance": "Police & Emergency", "fire": "Police & Emergency", "police": "Police & Emergency",
+    "coastguard": "Police & Emergency", "security": "Police & Emergency", "military": "Military",
     "flyers": "Aircraft",
     "boats_fishing": "Boats", "boats_misc": "Boats", "boats_sail": "Boats", "boats_small": "Boats",
     "boats_speed": "Boats", "boats_sports": "Boats", "boats_swamp": "Boats", "boats_tour": "Boats",
@@ -58,7 +58,7 @@ ARCHIVE_CATEGORY = {
 # the rest to Planes (add a new helicopter's name here if one shows up under Planes).
 KNOWN_HELIS = {"buzzard", "cargobob", "maverick", "polmav", "seasparrow", "supervolito", "swift", "valkyrie", "volatus"}
 ORDER = ["Super", "Sports", "Sports Classics", "Muscle", "Coupes & Sedans", "SUVs & Pickups", "Off-Road",
-         "Motorcycles & Bicycles", "Emergency & Military", "Helicopters", "Planes", "Boats",
+         "Motorcycles & Bicycles", "Police & Emergency", "Military", "Helicopters", "Planes", "Boats",
          "Industrial & Utility", "Vans & Buses", "Trailers & Trains", "Unreleased"]
 
 VEHICLE_ARCHIVE = re.compile(r"/vehicles_([a-z0-9_\-]+)\.rpf/([^/]+)$", re.I)

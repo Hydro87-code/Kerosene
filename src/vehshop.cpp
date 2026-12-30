@@ -1653,7 +1653,9 @@ void forgetCar() {
     forgetNowParts();
 }
 
-void beginBatch(const std::string& what) { g_batches.push_back({g_openBatch = g_nextBatch++, what, 0, 0, 0}); }
+void beginBatch(const std::string& what) {
+    g_batches.push_back({g_openBatch = g_nextBatch++, what, 0, 0, 0});
+}
 void endBatch() {
     for (size_t i = 0; i < g_batches.size(); ++i)
         if (g_batches[i].id == g_openBatch && g_batches[i].total == 0) g_batches.erase(g_batches.begin() + long(i));
@@ -1778,6 +1780,7 @@ int wheelsMenu() {
 }
 
 void tick(double now) {
+    vgarage::tick(now);
     if (g_catalogState == 1) {  // the catalog by the game's slot native, a thousand a frame
         for (int k = 0; k < 1000 && g_classifyAt < g_catalog.size(); ++k, ++g_classifyAt) {
             const uint32_t h = g_catalog[g_classifyAt].hash;
@@ -1852,6 +1855,27 @@ void tick(double now) {
         const Vehicle v = game::vehicle();
         if (game::exists(v)) VEHICLE::SET_VEHICLE_TYRES_CAN_BURST(v, FALSE);
     }
+}
+
+bool lookSlot(uint32_t slot) {
+    load();
+    const auto it = g_slotIndex.find(slot);
+    return it != g_slotIndex.end() && g_slots[it->second].group == "Paint & Wraps";
+}
+
+std::vector<ModelPart> partsForModelSlot(const Vehicle& v, uint32_t slot, bool* listKnown) {
+    std::vector<ModelPart> out;
+    *listKnown = false;
+    if (!game::exists(v) || !slot) return out;
+    load();
+    car(false);
+    std::set<uint32_t> seen;
+    for (uint32_t h : listed(slot))
+        if (h && seen.insert(h).second) out.push_back({h, true});
+    *listKnown = !out.empty();  // an empty list may also be one that couldn't be read
+    for (uint32_t h : modelParts(slot))
+        if (h && seen.insert(h).second) out.push_back({h, false});
+    return out;
 }
 
 }  // namespace vshop

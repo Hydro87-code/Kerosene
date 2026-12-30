@@ -1269,7 +1269,7 @@ int32_t spawn(void* ctx, int kind, uint64_t key, float x, float y, float z, floa
         return ok && game::exists(e);
     };
     bool ok = make();
-    if (!ok && !vspawn::lastTimedOut()) {  // given up on after 12 s: the game may still be making it, so not asked for twice
+    if (!ok && !vspawn::lastTimedOut() && !(kind == KEROSENE_ENTITY_VEHICLE && game::modelIsTrain(key))) {  // given up on after 12 s: the game may still be making it, so not asked for twice
         WAIT(250);
         game::loadModel(key, 2000);
         ok = make();

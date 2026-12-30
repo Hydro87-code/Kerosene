@@ -21,6 +21,7 @@ constexpr uint64_t GET_ENTITY_MODEL             = 0x6DEF2C9A2589560Cull;
 constexpr uint64_t IS_MODEL_A_PED               = 0x292E82253C0F6216ull;
 constexpr uint64_t IS_MODEL_A_VEHICLE           = 0xD21824F5CAB09D98ull;
 constexpr uint64_t IS_MODEL_VALID               = 0xF848F103C6D37271ull;
+constexpr uint64_t IS_THIS_MODEL_A_TRAIN        = 0x3E120E8B03F73707ull;
 constexpr uint64_t IS_THIS_MODEL_A_BOAT         = 0xA48BC4EA86630383ull;
 constexpr uint64_t REQUEST_MODEL                = 0x9DB903CF05D701C5ull;
 constexpr uint64_t HAS_MODEL_LOADED             = 0x622A2E49ED7C4747ull;
@@ -85,8 +86,14 @@ float dist(Vector3 a, Vector3 b) {
 uint64_t modelOf(const Entity& e) { return e.valid() ? vh::invoke<uint64_t>(id::GET_ENTITY_MODEL, e) : 0; }
 bool modelIsPed(uint64_t k) { return k && bool8(vh::invoke<uint64_t>(id::IS_MODEL_A_PED, k)); }
 bool modelIsVehicle(uint64_t k) { return k && bool8(vh::invoke<uint64_t>(id::IS_MODEL_A_VEHICLE, k)); }
+bool modelIsTrain(uint64_t k) { return k && bool8(vh::invoke<uint64_t>(id::IS_THIS_MODEL_A_TRAIN, k)); }
 bool modelIsBoat(uint64_t k) { return k && bool8(vh::invoke<uint64_t>(id::IS_THIS_MODEL_A_BOAT, k)); }
 bool modelValid(uint64_t k) { return k && bool8(vh::invoke<uint64_t>(id::IS_MODEL_VALID, k)); }
+
+void requestModel(uint64_t k) {
+    if (k) vh::invoke<void>(id::REQUEST_MODEL, k, FALSE);
+}
+bool modelLoaded(uint64_t k) { return k && bool8(vh::invoke<uint64_t>(id::HAS_MODEL_LOADED, k)); }
 
 bool loadModel(uint64_t k, int timeoutMs) {
     if (!k) return false;
@@ -1315,12 +1322,17 @@ bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out) {
             util::log("create vehicle 0x%016llX: %s; not asked for again", (unsigned long long)key, why.c_str());
             return false;
         }
+        // ViceHook's makes the very same call: the game crashed on it right after refusing a freight train.
+        if (vspawn::lastRefused()) {
+            util::log("create vehicle 0x%016llX: %s", (unsigned long long)key, why.c_str());
+            return false;
+        }
         util::log("create vehicle 0x%016llX: %s; trying ViceHook's spawnVehicle", (unsigned long long)key, why.c_str());
         if (!spawnVehicle(key, pos, heading, out) || !out->valid()) return false;
     }
     show(*out);
     remember(*out);
-    addons::entitySpawned(KEROSENE_ENTITY_VEHICLE, key, *out);
+    if (!g_quietSpawns) addons::entitySpawned(KEROSENE_ENTITY_VEHICLE, key, *out);
     return true;
 }
 // An object (a prop, Spawn by Hash, 0.12.0; the same create as Kyuhl's Spooner, #106): Kerosene's own slot first, then
@@ -1345,6 +1357,12 @@ bool createObject(uint64_t key, Vector3 pos, Object* out, bool dynamic) {
 bool createHelperPed(uint64_t key, Vector3 pos, float heading, Ped* out) {
     QuietSpawn quiet;
     return createPed(key, pos, heading, out);
+}
+
+// The same for a vehicle only shown for a moment (the vehicle preview).
+bool createHelperVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out) {
+    QuietSpawn quiet;
+    return createVehicle(key, pos, heading, out);
 }
 
 bool createPed(uint64_t key, Vector3 pos, float heading, Ped* out) {
@@ -1548,7 +1566,7 @@ std::vector<Entity> nearby(int kind, float radius, int max, const Scan& scan, co
 std::vector<Ped> nearbyPeds(float radius, int max) {
     const Ped self = me();
     if (!self.valid()) return {};
-    const Ped base = basePed();
+    const Ped base = basePed(), shown = peds::previewPed();
     const std::vector<Entity> found = nearby(
         VH_WORLD_PEDS, radius, max,
         [&](const auto& take) { return nativeOk(id::GET_PED_NEARBY_PEDS) && scanManaged([&](Any buf) { PED::GET_PED_NEARBY_PEDS(self, buf, -1); }, take); },
@@ -1556,7 +1574,7 @@ std::vector<Ped> nearbyPeds(float radius, int max) {
             Entity e;
             return PED::GET_CLOSEST_PED(p, radius * 0.5f, TRUE, TRUE, reinterpret_cast<Any>(&e), FALSE, FALSE, FALSE, FALSE) ? e : Entity{};
         },
-        [&](const Entity& e) { return e != self && e != base && ENTITY::IS_ENTITY_A_PED(e) && !PED::IS_PED_A_PLAYER(e); });
+        [&](const Entity& e) { return e != self && e != base && e != shown && ENTITY::IS_ENTITY_A_PED(e) && !PED::IS_PED_A_PLAYER(e); });
     return {found.begin(), found.end()};
 }
 

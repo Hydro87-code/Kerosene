@@ -222,8 +222,15 @@ static int nativePads() {
     CHECK(natFrame(All) == (All & ~Nav) && natTriggers(0.75f, 0.5f) && natSticks(0.5f, -0.5f, 0.25f, -0.25f), "menu open: d-pad, A and B kept from the game, the rest not");
     uint32_t got = 0;
     CHECK(pads::layerButtons(&got) && got == 0xF3FF, "the layer's own buttons are still known, before the filter");
-    Sleep(450);
-    CHECK(natFrame(All) == All, "0.4 s after the last frame: every button again");
+    Sleep(1050);
+    CHECK(natFrame(All) == (All & ~Nav), "a second after the last frame, the menu's buttons still held: not the game's yet");
+    natFrame(0);
+    CHECK(natFrame(All) == All, "let go and pressed again: every button");
+    pads::keepFromGame(), natFrame(Down);
+    Sleep(1050);
+    CHECK(natFrame(Down) == 0 && natFrame(Down) == 0, "a direction held in the menu through a freeze: still not the game's");
+    CHECK(natFrame(0) == 0 && natFrame(Down) == Down, "until it's let go; the next press is");
+    natFrame(0);
     // R1 + Triangle as a pad combo (XInput: RB 0x200, Y 0x8000)
     CHECK(pads::guardPad(0x8200, 0, 0), "a combo's buttons can be guarded");
     CHECK(natFrame(RB | Y | X | LB) == (X | LB), "RB + Y held: the game gets neither, and still gets the others");
@@ -261,6 +268,8 @@ static int nativePads() {
     pads::tick();
     Sleep(80);
     pads::tick();   // a whole frame without an ask
+    CHECK(natFrame(All) == (RB | Y), "nobody asks any more: what was pressed for the camera mode stays its own until it's let go");
+    natFrame(0);
     CHECK(natFrame(All) == (All & ~Nav) && natTriggers(0.75f, 0.5f) && natSticks(0.5f, -0.5f, 0.25f, -0.25f), "nobody asks any more: it all comes back (the menu's buttons after the 0.4 s)");
     pads::keepTriggers();
     CHECK(natFrame(All) == (All & ~Nav) && natTriggers(0, 0) && natSticks(0.5f, -0.5f, 0.25f, -0.25f), "a shop menu opened here: the triggers rest, and only they do");
@@ -691,8 +700,8 @@ static void darnerTests() {
     pads::g_hid = nullptr, pads::g_hidDone = false, pads::g_hidNext = 0;
     pads::hidTick();
     CHECK(pads::g_hid == before && later(a, ds, 78) == cut, "a second copy shares the filter already there");
-    Sleep(450);
-    CHECK(later(a, ds, 78) == ds, "0.4 s after the last frame: every button again (Kerosene stopped, the pause menu)");
+    Sleep(1050);
+    CHECK(later(a, ds, 78) == ds, "a second after the last frame: every button again (Kerosene stopped, the pause menu)");
     pads::keepFromGame();
     pads::shutdown();
     CHECK(later(a, ds, 78) == ds, "shutdown: every button at once");
@@ -792,8 +801,13 @@ int main(int argc, char** argv) {
     CHECK(padNow() == 0xFFFF, "menu closed: the game still reads every button");
     pads::keepFromGame();
     CHECK(padNow() == (0xFFFFu & ~0x3CCu), "menu open: d-pad, A and B left out, the rest kept");
+    Sleep(1050);
+    CHECK(padNow() == 0xFFFF, "a second after the last frame: every button again (Kerosene stopped)");
+    pads::keepFromGame(), pads::tick();
     Sleep(450);
-    CHECK(padNow() == 0xFFFF, "0.4 s after the last frame: every button again (Kerosene stopped)");
+    CHECK(padNow() == (0xFFFFu & ~0x3CCu), "a hitch of 0.45 s with the menu open: still kept");
+    pads::tick();
+    CHECK(padNow() == 0xFFFF, "the menu closed: given back 0.4 s after its last frame");
 
     // ---- settings.ini pad_input=0: no pad is read, and the game keeps every button ------------------------------
     printf("-- pad_input=0\n");
@@ -846,6 +860,8 @@ int main(int argc, char** argv) {
         CHECK(padNow() == 0, "and the combo guard hands no button on meanwhile");
         pads::guardPad(0, 0, 0);
         Sleep(450);
+        CHECK(padNow() == 0, "a hitch of 0.45 s: the whole pad is still kept");
+        Sleep(600);
         pads::g_camKeepAt = 0;  // as tick() does once no camera mode asks
         for (pads::StubData* d : pads::g_stubs) d->keep = ~pads::kGiNav;
         CHECK(padNow() == 0xFFFF, "camera mode over: every button");
@@ -1147,7 +1163,8 @@ int main(int argc, char** argv) {
             pads::emuWrite(GetTickCount64());
             pads::keepFromGame();
             CHECK(lGet(0, &got) == ERROR_SUCCESS && got.Gamepad.wButtons == 0x4000, "menu open: d-pad, A and B left out, X kept");
-            Sleep(450);
+            Sleep(1050);
+            pads::emuWrite(GetTickCount64());  // the pad itself lapses after a second without one
             CHECK(lGet(0, &got) == ERROR_SUCCESS && got.Gamepad.wButtons == (0x2000 | 0x0002 | 0x4000), "menu closed: every button");
             // A layer that reads the pad itself too (larp-dilih reads PlayStation pads beside an XInput pad): with the
             // menu open the emulated pad holds A back, so an A that still reaches the game came from the layer's own

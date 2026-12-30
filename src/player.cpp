@@ -61,6 +61,7 @@ void stopFights(const Ped& me, bool everyone) {
             util::log("player: Everyone Ignores You: a passer-by running away was calmed (logged once a session)");
     }
 }
+bool refillFocus();
 double g_lastTick = 0;  // Run Speed frame time
 int g_savedMaxWanted = -1;
 
@@ -75,6 +76,51 @@ void fillVitals(const Ped& p) {
 void cleanUp(const Ped& p) {
     PED::CLEAR_PED_BLOOD_DAMAGE(p);
     PED::CLEAR_PED_WETNESS(p);
+}
+
+// The buffs a meal gives (health, stamina, Focus), with Heal & Restore Vitals: the three switches the game's own script
+// throws for them, each (ped, on, quiet), beside filling the bar and its screen effect (Shared, 1AF731 / 489C8 / 5483DC on
+// leonidapedia.wiki). The game's script keeps the time of its own; these are timed here, by the game's clock (24 hours
+// of it), and off again after. Sleeping passes the time as it would.
+constexpr uint64_t kBuffs[] = {0xB47AFE1F79A7F3ABull, 0x5C7300FDB87C96D6ull, 0x21568C7116B0B85Bull};
+constexpr uint64_t kClockEpoch = 0xED1BC94D87027417ull;  // VI_GET_CLOCK_EPOCH_SECONDS
+constexpr double kBuffTime = 24 * 3600.0, kRealPerGame = 1.0 / 30.0;  // game seconds; a game hour is 2 minutes
+Ped g_buffed;
+double g_buffsLeft = 0, g_buffsAt = 0;  // game seconds left; when that was last counted down
+int64_t g_buffsClock = 0;
+void buffsOff() {
+    if (g_buffed.valid() && game::exists(g_buffed))
+        for (uint64_t b : kBuffs) if (game::nativeOk(b)) vh::invoke<void>(b, g_buffed, FALSE, TRUE);
+    g_buffed = Ped{};
+}
+bool buffsOn(const Ped& p) {
+    static const bool s_unload = util::onPluginUnload(&buffsOff);
+    (void)s_unload;
+    if (!game::exists(p) || game::transformed()) return false;
+    for (uint64_t b : kBuffs) if (!game::nativeOk(b)) return false;
+    if (g_buffed.valid() && g_buffed != p) buffsOff();
+    for (uint64_t b : kBuffs) vh::invoke<void>(b, p, TRUE, FALSE);
+    g_buffed = p, g_buffsLeft = kBuffTime, g_buffsAt = util::now();
+    g_buffsClock = game::nativeOk(kClockEpoch) ? vh::invoke<int>(kClockEpoch) : 0;
+    PED::_RESTORE_PED_STAMINA(p, 1.0f);
+    GRAPHICS::_ANIMPOSTFX_PLAY_TAG(0xC884D4A1u);
+    util::log("player: the food buffs are on for %.0f game hours", kBuffTime / 3600.0);
+    return true;
+}
+// Once a second. A clock put back (Set Time) or stopped takes nothing off.
+void buffsTick(double now) {
+    if (!g_buffed.valid() || now - g_buffsAt < 1.0) return;
+    if (game::nativeOk(kClockEpoch)) {
+        const int64_t clock = vh::invoke<int>(kClockEpoch);
+        if (clock > g_buffsClock) g_buffsLeft -= double(clock - g_buffsClock);
+        g_buffsClock = clock;
+    } else {
+        g_buffsLeft -= (now - g_buffsAt) / kRealPerGame;
+    }
+    g_buffsAt = now;
+    if (g_buffsLeft > 0) return;
+    buffsOff();
+    util::log("player: the food buffs are over");
 }
 
 void heal() {
@@ -1200,6 +1246,7 @@ void applyOffs(const State& b) {
 }
 
 void reset() {
+    buffsOff();
     trainingMenu::reset();
     stopClearWanted(game::me());  // a Clear Wanted Level in progress
     releaseWantedLock();          // 0.14.2 (#348): put back by the next tick while Lock Wanted Level stays on
@@ -1345,7 +1392,12 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
                                     "reset it.",
                 changed(&State::god))
         .action("Heal & Restore Vitals", "Full health and all six vitals (armour too, while you wear a vest), and washes "
-                "off blood and dries you.", [] { heal(); util::notify("Healed"); })
+                "off blood and dries you.", [] {
+            const bool fed = buffsOn(game::me());  // first: a buff may raise what full is
+            heal();
+            refillFocus();
+            util::notify(fed ? "Healed, with the food buffs for 24 game hours" : "Healed");
+        })
         .action("Clean Up", "Washes off blood and dries you, without healing.", [] {
             const Ped p = game::me();
             if (!game::exists(p)) return;
@@ -1619,6 +1671,7 @@ void tick(double now) {
     if (S.infiniteConsumables) consumablesTick(now);
     vestTick(p, now);
     blockReactions();
+    buffsTick(now);
     if (S.focus && now >= g_nextFocus) {  // a quarter second: Focus drains while you aim, a capped charge keeps it topped up
         g_nextFocus = now + 0.25;
         if (focusOn(p)) PLAYER::VI_CHARGE_SPECIAL_ABILITY(p, kFocusSlot, kFocusCharge, TRUE, FALSE);

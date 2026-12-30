@@ -4,7 +4,7 @@
 // plain one is 0xA547B790), with a lightbar, sirens, push bar, police rims and livery. The game builds it from a
 // preset: applying one of the police kit's presets to a plain Lowline turns it into the police car, kit and parts
 // (tested in game 2026-12-06). The presets of every model and which are police / taxi / news come from the game files
-// (research\vehicles\NOTES.md) and are listed in vehicles.txt under "Police & Service".
+// (research\vehicles\NOTES.md) and are listed in vehicles.txt under "Police & Emergency".
 //
 // Natives (letilav0/VISE's reading of build 1.0.2.1; the first three checked in game):
 //   0xC16C62D9131B10A7 _GET_POSSIBLE_PRESETS_FOR_VEHICLE (vehicle, out*): the presets of the car's current kit, as the
@@ -23,11 +23,17 @@
 // picks one of these for a plain car (trackers.cpp).
 #include "kerosene.h"
 
+#include "preset_find.h"
+
 #include <algorithm>
+#include <cstddef>
+#include <cstring>
 
 namespace vpresets {
 namespace {
 constexpr uint64_t kPossible = 0xC16C62D9131B10A7ull;
+constexpr uint64_t kPossibleForItem = 0x5E7295BC62A9C0D7ull;
+constexpr uint64_t kPreloadModItem = 0x813BB26FB97959B2ull;
 constexpr uint64_t kApply = 0x6641A3E95C5A9BCFull;
 constexpr uint64_t kItemsOn = 0xA94B764BC661FD57ull;
 constexpr uint32_t kBodyless[] = {0x526BC3A0u, 0x6459677Bu, 0x691E2C3Bu};  // sorted (binary search)
@@ -88,13 +94,109 @@ bool sameSet(std::vector<uint32_t> a, std::vector<uint32_t> b) {
     std::sort(b.begin(), b.end());
     return a == b;
 }
+
+#if defined(_WIN32) && defined(_MSC_VER)
+// Build 1794606036 (Xbox Series 1.0.2.1): internal vehicle-create submit (RVA 0x04ABE250).
+// Setting flags[+0x46 - 0x38] = 1 and putting the 32-bit preset hash at +0x00 tells the game
+// to build the vehicle whole from the preset (resolving model, mod kit, body, lights, and
+// turret/weapon seats at creation time, instead of patching an existing vehicle).
+constexpr uint64_t kCreateSubmitRva = 0x04ABE250u;
+constexpr int32_t kCreateStatusTaken = 5;
+constexpr int32_t kCreateStatusBusy = 1;
+constexpr uint32_t kCreateNoRequest = 0xFFFFFFFFu;
+constexpr uint8_t kCreateSubmitSig[] = {
+    0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x81, 0xEC, 0x68, 0x08, 0x00, 0x00,
+    0xC5, 0x78, 0x29, 0xBC, 0x24, 0x50, 0x08, 0x00, 0x00};
+
+struct alignas(16) CreateVec4 {
+    float x = 0.0f, y = 0.0f, z = 0.0f, w = 0.0f;
+};
+struct alignas(16) PresetCreateRequest {
+    uint64_t modelOrPreset = 0;       // +0x00: preset hash when flags[+0x46 - 0x38] == 1
+    uint32_t randomType = 0;          // +0x08
+    uint32_t reserved0 = 0;           // +0x0C
+    void* variation = nullptr;        // +0x10
+    uint32_t variationHash = 0;       // +0x18
+    int32_t region = -1;              // +0x1C
+    CreateVec4 position{};            // +0x20
+    float heading = 0.0f;             // +0x30 (radians)
+    float groundOffset = 0.0f;        // +0x34
+    uint8_t flags[0x18]{};            // +0x38 (+0x3A=1, +0x45=1, +0x46=1 for preset create)
+    float tuning = 0.0f;              // +0x50
+    float placementRadius = 3.0f;     // +0x54
+    uint64_t reserved1 = 0;           // +0x58
+    uint32_t modCapacity = 9;         // +0x60
+    uint32_t modCount = 0;            // +0x64
+    uint32_t* mods = nullptr;         // +0x68
+    uint32_t inlineMods[9]{};         // +0x70
+    uint32_t reserved2[3]{};          // +0x94
+    CreateVec4 rotation{};            // +0xA0
+    uint32_t scriptHash = 0;          // +0xB0
+    int32_t sourceIndex = -1;         // +0xB4
+    float extraTuning = 0.0f;         // +0xB8
+    uint32_t reserved3 = 0;           // +0xBC
+};
+static_assert(sizeof(PresetCreateRequest) == 0xC0);
+static_assert(offsetof(PresetCreateRequest, position) == 0x20);
+static_assert(offsetof(PresetCreateRequest, heading) == 0x30);
+static_assert(offsetof(PresetCreateRequest, flags) == 0x38);
+static_assert(offsetof(PresetCreateRequest, placementRadius) == 0x54);
+static_assert(offsetof(PresetCreateRequest, modCapacity) == 0x60);
+static_assert(offsetof(PresetCreateRequest, mods) == 0x68);
+static_assert(offsetof(PresetCreateRequest, inlineMods) == 0x70);
+static_assert(offsetof(PresetCreateRequest, sourceIndex) == 0xB4);
+
+using CreateSubmitFn = uint32_t(__fastcall*)(PresetCreateRequest*, const void*, int32_t*);
+int g_presetSpawnState = 0;  // 0 unchecked, 1 ready, -1 unavailable or faulted
+uint64_t g_createSubmitAddr = 0;
+
+bool checkPresetSpawn() {
+    if (g_presetSpawnState) return g_presetSpawnState > 0;
+    g_presetSpawnState = -1;
+    if (getGameVersion() != KEROSENE_GAME_BUILD) return false;
+    const uint64_t base = reinterpret_cast<uint64_t>(getGameBase());
+    if (!base || !readablePtr(base + kCreateSubmitRva, sizeof(kCreateSubmitSig))) return false;
+    if (std::memcmp(reinterpret_cast<const void*>(base + kCreateSubmitRva),
+                    kCreateSubmitSig, sizeof(kCreateSubmitSig)) != 0) {
+        util::log("presets: vehicle-create submit bytes at RVA %08llX don't match; preset rebuild disabled",
+                  (unsigned long long)kCreateSubmitRva);
+        return false;
+    }
+    g_createSubmitAddr = base + kCreateSubmitRva;
+    g_presetSpawnState = 1;
+    return true;
+}
+
+bool guardedSubmitPreset(PresetCreateRequest* req, uint32_t* outId, int32_t* outStatus) {
+    *outId = kCreateNoRequest;
+    *outStatus = 0;
+    alignas(16) uintptr_t callbacks[12] = {};
+    __try {
+        *outId = reinterpret_cast<CreateSubmitFn>(g_createSubmitAddr)(req, callbacks, outStatus);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_presetSpawnState = -1;
+        util::log("presets: vehicle-create submit faulted; preset rebuild disabled for this session");
+        return false;
+    }
+}
+#endif
 }  // namespace
+bool readable(uint64_t p, size_t n) { return readablePtr(p, n); }
+std::vector<uint32_t> hashList(uint64_t arr) { return readHashes(arr); }
 
 bool supported() { return game::nativeOk(kPossible) && game::nativeOk(kApply); }
 
 bool bodyless(uint32_t preset) { return std::binary_search(std::begin(kBodyless), std::end(kBodyless), preset); }
 
 std::vector<uint32_t> possible(const Vehicle& v) { return arrayCall(kPossible, v); }
+
+std::vector<uint32_t> possibleForItem(uint32_t itemHash) {
+    if (!itemHash || !game::nativeOk(kPossibleForItem)) return {};
+    alignas(16) uint64_t buf[8] = {};
+    vh::invoke<void>(kPossibleForItem, uint64_t(itemHash), uint64_t(0), reinterpret_cast<Any>(buf));
+    return readHashes(buf[0]);
+}
 
 std::vector<uint32_t> items(const Vehicle& v) { return arrayCall(kItemsOn, v); }
 
@@ -159,6 +261,158 @@ bool applyKeepingBody(const Vehicle& v, uint32_t preset) {
     util::log("presets: 0x%08X keeps the body: mod items before%s | put back%s | now%s (%zu -> %zu items in all)", preset,
               list(modsBefore).c_str(), list(back).c_str(), list(items(v)).c_str(), before.size(), now.size());
     return true;
+}
+
+#if !(defined(_WIN32) && defined(_MSC_VER))
+bool (*g_testWhole)(uint32_t preset, uint64_t model, Vector3 pos, float heading, Vehicle* out) = nullptr;  // the simulator's create
+#endif
+bool canSpawnFromPreset() {
+#if defined(_WIN32) && defined(_MSC_VER)
+    return checkPresetSpawn();
+#else
+    return g_testWhole != nullptr;
+#endif
+}
+
+// A preview also has the other way: the plain model with the preset put on.
+bool canPreview() { return canSpawnFromPreset() || supported(); }
+
+#if defined(_WIN32) && defined(_MSC_VER)
+namespace {
+// One that was asked for and hadn't turned up when the wait ended. It may still come, and then nobody has it: a real vehicle,
+// overhead (in game, previews in a helicopter or plane).
+struct Asked {
+    uint32_t preset = 0;
+    uint64_t model = 0;
+    preset_find::At at{};
+    bool overhead = false;
+    double since = 0;
+    std::vector<Vehicle> before;  // there already
+};
+std::vector<Asked> g_late;
+
+Vehicle findAsked(const Asked& a, bool late, float* howFar) {
+    const Vector3 me = game::coords(game::mover());
+    const double since = util::now() - a.since;
+    Vehicle best;
+    *howFar = 1e9f;
+    for (const Vehicle& c : game::nearbyVehicles(preset_find::reach({me.x, me.y, me.z}, a.at, since), 256)) {
+        if (!game::exists(c) || std::find(a.before.begin(), a.before.end(), c) != a.before.end()) continue;
+        if (a.model && game::modelOf(c) != a.model) continue;
+        vmods::Info in;
+        const Vector3 p = game::coords(c);
+        const preset_find::Seen seen{{p.x, p.y, p.z}, vmods::inspect(c, &in) ? vmods::preset(in) : 0,
+                                     !Entity(VEHICLE::GET_PED_IN_VEHICLE_SEAT(c, -1)).valid()};
+        if (late && !preset_find::lateOne(seen, a.preset, a.at, a.overhead, since)) continue;
+        const float d = preset_find::distance(seen, a.preset, a.at, a.overhead, since);
+        if (d >= 0.f && d < *howFar) *howFar = d, best = c;
+    }
+    return best;
+}
+}  // namespace
+#endif
+
+// One that came too late, once: whoever asked has given up on it.
+bool cameLate(Vehicle* out, const std::function<bool(const Vehicle&)>& ours) {
+#if defined(_WIN32) && defined(_MSC_VER)
+    for (size_t i = 0; i < g_late.size(); ++i) {
+        if (util::now() - g_late[i].since > 12.0) {
+            g_late.erase(g_late.begin() + long(i--));
+            continue;
+        }
+        float d = 0.f;
+        const Vehicle v = findAsked(g_late[i], true, &d);
+        if (!v.valid()) continue;
+        if (ours(v)) {  // made for a later request
+            g_late[i].before.push_back(v);
+            continue;
+        }
+        util::log("presets: 0x%08X came late, %.1f s after it was asked for: taken away", g_late[i].preset, util::now() - g_late[i].since);
+        g_late.erase(g_late.begin() + long(i));
+        *out = v;
+        return true;
+    }
+#else
+    (void)out, (void)ours;
+#endif
+    return false;
+}
+
+bool spawnFromPreset(uint32_t preset, uint64_t expectedModelKey, Vector3 pos, float headingRad,
+                     const Vehicle& ignoreVeh, Vehicle* out) {
+    if (out) *out = Vehicle{};
+#if defined(_WIN32) && defined(_MSC_VER)
+    if (!preset || !out || !checkPresetSpawn()) return false;
+    if (expectedModelKey) game::loadModel(expectedModelKey, 3000);
+    if (game::nativeOk(kPreloadModItem)) {
+        vh::invoke<void>(kPreloadModItem, uint64_t(preset));
+    }
+
+    Asked asked;
+    asked.preset = preset, asked.model = expectedModelKey, asked.at = {pos.x, pos.y, pos.z};
+    asked.overhead = pos.z - game::coords(game::me()).z > 10.f;
+    asked.before = game::nearbyVehicles(110.f, 256);
+    asked.before.push_back(ignoreVeh);
+
+    PresetCreateRequest req{};
+    req.modelOrPreset = uint64_t(preset);
+    req.region = -1;
+    req.position = {pos.x, pos.y, pos.z, 0.0f};
+    req.heading = headingRad;
+    req.flags[0x3Au - 0x38u] = 1u;
+    req.flags[0x45u - 0x38u] = 1u;
+    req.flags[0x46u - 0x38u] = 1u;  // build vehicle whole from preset hash
+    req.placementRadius = 3.0f;
+    req.modCapacity = 9u;
+    req.mods = req.inlineMods;
+    req.sourceIndex = -1;
+
+    uint32_t reqId = kCreateNoRequest;
+    int32_t status = 0;
+    bool submitted = false;
+    for (int attempt = 0; attempt < 12; ++attempt) {
+        if (!guardedSubmitPreset(&req, &reqId, &status)) {
+            if (expectedModelKey) game::releaseModel(expectedModelKey);
+            return false;
+        }
+        if (status == kCreateStatusTaken && reqId != kCreateNoRequest) {
+            submitted = true;
+            break;
+        }
+        if (status != kCreateStatusBusy) break;
+        WAIT(50);
+    }
+    if (expectedModelKey) game::releaseModel(expectedModelKey);
+    if (!submitted) {
+        util::log("presets: preset-create 0x%08X refused (status=%d id=%08X)", preset, status, reqId);
+        return false;
+    }
+
+    // Poll for the freshly created vehicle near pos for up to ~2.5 seconds. Near there, not near you: in a plane that's behind
+    // you by the next frame.
+    asked.since = util::now();
+    const double deadline = asked.since + 2.5;
+    for (int f = 0; f < 150 || util::now() < deadline; ++f) {
+        WAIT(0);
+        float bestDist = 0.f;
+        const Vehicle best = findAsked(asked, false, &bestDist);
+        if (best.valid()) {
+            ENTITY::SET_ENTITY_AS_MISSION_ENTITY(best, TRUE, TRUE);
+            ENTITY::SET_ENTITY_VISIBLE(best, TRUE);
+            vnokey::unlock(best);
+            *out = best;
+            util::log("presets: spawned preset 0x%08X whole in %d frame(s) (dist=%.1fm, kit=%08X)",
+                      preset, f + 1, bestDist, kitOf(best));
+            return true;
+        }
+    }
+    util::log("presets: preset-create 0x%08X timed out waiting for entity", preset);
+    if (asked.overhead && g_late.size() < 16) g_late.push_back(std::move(asked));
+    return false;
+#else
+    (void)ignoreVeh;
+    return preset && out && g_testWhole && g_testWhole(preset, expectedModelKey, pos, headingRad, out);
+#endif
 }
 
 uint32_t kitOf(const Vehicle& v) {

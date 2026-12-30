@@ -15,6 +15,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdarg>
 #include <cstdint>
@@ -24,6 +25,7 @@
 #include <memory>
 #include <string_view>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -57,6 +59,7 @@
 namespace util {
 std::string fmt(const char* f, ...);
 void notify(const char* f, ...);  // corner notification (skipped in clean recording mode) + one log line
+void answer(const char* f, ...);  // the answer to a button just pressed: always shown
 void toast(const char* f, ...);   // corner notification only: for when the same event already has its own log line
 bool isWarning(const char* english);  // 0.13.1: a warning or error notice, by its English wording (Couldn't, can't, ...)
 void log(const char* f, ...);     // ViceHook.log, prefixed "[Kerosene]"
@@ -121,6 +124,12 @@ struct Ini {
 namespace perflog {
 bool on();
 void add(const char* name, double ms);
+struct Timer {  // times the block it's in
+    const char* name;
+    std::chrono::steady_clock::time_point from = std::chrono::steady_clock::now();
+    explicit Timer(const char* n) : name(n) {}
+    ~Timer() { if (on()) add(name, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count()); }
+};
 }  // namespace perflog
 
 // Linux: Wine, Proton and Gamescope (wine.cpp, 0.12.1). Nothing in it does anything on Windows.
@@ -400,6 +409,9 @@ void cardFor(const char* kind, std::function<bool(const std::string& id, Card* o
 // 0.14.2 (Daniel210191's #257): the same card for the ScooterBros phone app, on the left, level with the minimap, while
 // the menu is closed (vpreview::drawPhone). Draws nothing while the menu shows or in clean recording mode.
 void drawPhoneCard(const Card& c);
+#ifndef _WIN32
+extern float g_simCard[4];  // where the menu's last picture card was, for the simulator's tests
+#endif
 void select(int index);           // selects that row of the current page (scrolled into view)
 bool currentRef(RowRef* out);     // where the selected row is (a copy: where its original is); false if nothing is selected
 bool currentPageRef(RowRef* out); // the page shown, as the link that opens it; false on the Main Menu or when not known
@@ -582,6 +594,16 @@ std::string padComboName(int combo, bool forIni = false);
 std::string padButtonName(int bit);           // 0.12.0: one button (XInput bit, kPadLT / kPadRT) in the labels of the pad in use  // "RB + Left" in the labels of the pad in use; "RB+Left" for settings.ini
 int padComboFromName(const std::string& s);  // padComboName's inverse (settings.ini names); 0 unless it can be a hotkey (one button or two)
 bool reservedPad(int combo, std::string* who);  // a combo another mod uses (ViceMenu: RB + d-pad right)
+bool gameActionsOff(double now);  // this frame: the game's own actions on the menu's buttons do nothing. false: not possible, or switched off in settings.ini
+// What gameActionsOff switches off, and the game's table of actions as it read it.
+struct ActionsOff {
+    std::vector<uint32_t> list;
+    std::unordered_set<uint32_t> has, bound;  // list again; every action something is bound to (empty: the table wasn't read)
+    int field = -1, looks = 0;                // where a record keeps its hash; how many times the list was made
+    bool works(uint32_t h) const { return bound.empty() || bound.count(h) != 0; }  // could a button set it off?
+};
+const ActionsOff& actionsOff();
+bool readGame(uint64_t at, void* out, size_t size);  // the game's memory, false where there is none
 bool padComboHeld(int combo);                 // both buttons down now
 bool padComboPressed(int combo);              // ... and the second went down this frame (not while typing or picking a key)
 bool hotkeyPressed(Hotkey h);                 // its key or its pad combo went down this frame (not while typing or picking a key)
@@ -662,6 +684,7 @@ void beginTyping();                    // the text box live (the Main Menu's lin
 bool onPage();                         // Search All is the page shown
 void tick(double now);                 // UI fiber: its hotkey
 void invalidate();                     // the menu changed (a reload of the data files): index it again
+int switchedOnMenu();  // Main Menu > Switched On (made by buildMenu)
 }  // namespace search
 
 // ============================================================================================

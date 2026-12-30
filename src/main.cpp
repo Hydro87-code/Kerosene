@@ -28,12 +28,12 @@ namespace {
 // What each of Kerosene's per-frame steps costs on the game's script thread, logged every 10 s (ViceHook.log, "perf:"):
 // the whole frame's average and worst, and the five steps that took the most. Off: nothing is timed (one flag read a step).
 namespace perf {
-bool g_on = false;
+bool g_on = false, g_always = false;  // always: perf_log=1, not only while the menu or Noclip is used
 struct Step { const char* name; double sum, worst; };
-Step g_steps[64];
+Step g_steps[128];
 int g_count = 0;
 double g_frameSum = 0, g_frameWorst = 0, g_since = -1;
-int g_frames = 0;
+int g_frames = 0, g_menu = 0, g_fly = 0;
 std::chrono::steady_clock::time_point g_frameStart;
 void addMs(const char* name, double ms) {
     for (int i = 0; i < g_count; ++i)
@@ -42,7 +42,7 @@ void addMs(const char* name, double ms) {
             g_steps[i].worst = std::max(g_steps[i].worst, ms);
             return;
         }
-    if (g_count < 64) g_steps[g_count++] = {name, ms, ms};
+    if (g_count < 128) g_steps[g_count++] = {name, ms, ms};
 }
 void add(const char* name, std::chrono::steady_clock::time_point t0) {
     addMs(name, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
@@ -54,8 +54,13 @@ void frameEnd(double now) {
     g_frameSum += ms;
     g_frameWorst = std::max(g_frameWorst, ms);
     ++g_frames;
+    g_menu += ui::isOpen(), g_fly += noclip::active();
     if (g_since < 0) g_since = now;
     if (now - g_since < 10.0 || g_frames == 0) return;
+    if (!g_always && !g_menu && !g_fly) {  // nothing of ours was in use: no line
+        g_count = 0, g_frameSum = g_frameWorst = 0, g_frames = 0, g_since = now;
+        return;
+    }
     Step top[5] = {};
     for (int i = 0; i < g_count; ++i) {
         Step s = g_steps[i];
@@ -65,11 +70,11 @@ void frameEnd(double now) {
     std::string line;
     for (const Step& t : top)
         if (t.name) line += util::fmt("%s%s %.3f ms avg, %.2f worst", line.empty() ? "" : "; ", t.name, t.sum / g_frames, t.worst);
-    util::log("perf: %d frames in %.0f s (%.1f a second): Kerosene %.3f ms a frame on average, %.2f ms at worst. Most: %s", g_frames,
-              now - g_since, g_frames / (now - g_since), g_frameSum / g_frames, g_frameWorst, line.c_str());
+    util::log("perf: %d frames in %.0f s (%.1f a second): Kerosene %.3f ms a frame on average, %.2f ms at worst; menu open %d%%, noclip %d%%. Most: %s", g_frames,
+              now - g_since, g_frames / (now - g_since), g_frameSum / g_frames, g_frameWorst, 100 * g_menu / g_frames, 100 * g_fly / g_frames, line.c_str());
     g_count = 0;
     g_frameSum = g_frameWorst = 0;
-    g_frames = 0;
+    g_frames = g_menu = g_fly = 0;
     g_since = now;
 }
 }  // namespace perf
@@ -171,7 +176,9 @@ void buildMenus() {
         if (addons::known() > 0)
             m.link("Addons", addonsM, "Pages added by other plugins that use Kerosene's addon API.");
         m.link("Settings", settingsM, "Appearance, language, hotkeys, Remember Options, NEW tags, experimental "
-               "options, and turning everything off.");
+               "options, and turning everything off.")
+            .link("Switched On", search::switchedOnMenu(), "Everything you have switched on, from every page, in one list. "
+                  "Switch things off right here, or press = to add one to Favorites.");
     };
 }
 
@@ -206,8 +213,9 @@ void uiMain() {
     {
         util::Ini ini;
         ini.load(util::dataDir() + L"settings.ini");
-        perf::g_on = ini.geti("perf_log", 0) != 0;
-        if (perf::g_on) {
+        const int perfLog = ini.geti("perf_log", 0);  // -1: only while the menu or Noclip is used
+        perf::g_on = perfLog != 0, perf::g_always = perfLog > 0;
+        if (perfLog > 0) {
             util::log("perf: perf_log=1: Kerosene's per-frame steps are timed and logged every 10 s");
             // ViceHook 0.3.4 times its own share too (the overlay's repaints, keys and pads): one switch for both.
             if (HMODULE vh = GetModuleHandleW(L"ViceHook.dll"))
@@ -313,6 +321,7 @@ void uiMain() {
             PERF("restricted::tick", restricted::tick(now));  // No Restricted Areas
             PERF("sandbox::tick", sandbox::tick(now));  // Sandbox (0.12.0, Gamen0ut's #174)
             PERF("noclip::tick", noclip::tick(now, dt));
+            PERF("flightpad::tick", flightpad::tick(now));  // flying: none of the pad for the game
             PERF("animals::tick", animals::tick(now));
             PERF("freecam::tick", freecam::tick(now, dt));
             PERF("spooner::tick", spooner::tick(now, dt));
