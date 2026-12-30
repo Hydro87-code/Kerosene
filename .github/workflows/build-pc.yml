@@ -40,18 +40,24 @@ jobs:
           New-Item -ItemType Directory -Force -Path "$stage/Kerosene" | Out-Null
           Copy-Item "build/Kerosene.asi" "$stage/Kerosene.asi"
           Copy-Item "release/update-larp-more-better.bat" "$stage/update-larp-more-better.bat"
+          Copy-Item "release/update-tequila.bat" "$stage/update-tequila.bat"
           Copy-Item -Recurse -Force "data/*" "$stage/Kerosene/"
           @"
-          Kerosene 0.15.0 PC beta 2, for larp-more-better
+          Kerosene 0.15.0 PC beta 2, for larp-more-better and Tequila
 
           1. Extract this whole zip to any folder.
           2. Close GTA VI.
-          3. Double-click update-larp-more-better.bat
+          3. Double-click update-tequila.bat if you play on Tequila, update-larp-more-better.bat if on larp-more-better
 
-          It finds your larp-more-better folder, keeps a copy of your previous Kerosene.asi in Kerosene-backup,
+          It finds the folder, keeps a copy of your previous Kerosene.asi in Kerosene-backup,
           and leaves your settings, saved vehicles, outfits and themes alone.
           "@ | Set-Content -Encoding UTF8 "$stage/HOW-TO-UPDATE.txt"
           Get-FileHash "build/Kerosene.asi" -Algorithm SHA256
+
+      - name: Try the Tequila updater
+        shell: pwsh
+        timeout-minutes: 5
+        run: ./tests/installer/tequila_updater_test.ps1 -Stage (Resolve-Path dist/update).Path
 
       - name: Upload it
         uses: actions/upload-artifact@v4

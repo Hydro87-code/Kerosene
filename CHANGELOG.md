@@ -15,6 +15,7 @@ Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-b
   Preview Follows Camera (Vehicle Spawner, Variants & Presets) off: it stays straight ahead of you, as before.
 - **Vehicle Spawner categories**: Police & Service and Emergency are one, Police & Emergency; Military is its own.
 - **No vehicle missing**: all 327 models in the game files are listed. Any other the running game has turns up under Not in the List.
+- **update-tequila.bat**: puts this build in Tequila, keeps your settings, and can bring them over from larp-more-better.
 
 ## 0.15.0-pc-beta.1 (2026-12-30)
 
