@@ -169,7 +169,9 @@ void buildMenus() {
         if (addons::known() > 0)
             m.link("Addons", addonsM, "Pages added by other plugins that use Kerosene's addon API.");
         m.link("Settings", settingsM, "Appearance, language, hotkeys, Remember Options, NEW tags, experimental "
-               "options, and turning everything off.");
+               "options, and turning everything off.")
+            .link("Switched On", search::switchedOnMenu(), "Everything you have switched on, from every page, in one list. "
+                  "Switch things off right here, or press = to add one to Favorites.");
     };
 }
 

@@ -267,6 +267,7 @@ static bool tpVoid(float x, float);
 static bool tpOcean(float x, float y) { return !tpVoid(x, y) && (x > 2800.f || x < -9000.f || y < -7000.f); }
 static bool tpVoid(float x, float) { return std::fabs(x - 20000.f) < 600.f; }
 static bool tpRiver(float x, float y) { return std::hypot(x - 257.2f, y - 4140.5f) < 80.f; }
+static bool g_simAllVehicles = false;  // featureRun: every listed model is known, and the road is at your height
 static float tpT(float x, float y) {
     if (tpOcean(x, y)) return -25.f;
     if (tpRiver(x, y)) return 1.f;
@@ -346,7 +347,7 @@ static bool tpNative(const std::string& n, const std::vector<uint64_t>& c, uint6
     }
     if (n == "GET_CLOSEST_VEHICLE_NODE_WITH_HEADING") {  // 0.14.0: a road along y -5040 by the test buildings, at ground level
         const float x = F(0, 0), y = F(0, 1);
-        if (x > 1400.f && x < 2200.f && std::fabs(y + 5040.f) < 100.f) { put(c[2], x); put(c[2] + 4, -5040.f); put(c[2] + 8, tpT(x, -5040.f)); ret[0] = 1; }
+        if (x > 1400.f && x < 2200.f && std::fabs(y + 5040.f) < 100.f) { put(c[2], x); put(c[2] + 4, -5040.f); put(c[2] + 8, g_simAllVehicles ? 29.f : tpT(x, -5040.f)); ret[0] = 1; }
         return true;
     }
     if (n == "GET_SAFE_COORD_FOR_PED") {
@@ -574,7 +575,6 @@ static BYTE g_simPadRT = 0, g_simPadLT = 0;
 // Mod Shop, Saved Vehicles, Brake Power (KEROSENE_SIM_SHOP, 0.11.1): each car's part in each slot, the game's slot of each
 // part, the car's ground speed, its health.
 static bool g_simShop = false, g_simCarMove = false;
-static bool g_simAllVehicles = false;
 static bool g_simFeature = false;  // a feature run (KEROSENE_SIM_FEATURE): only there do the garage's natives answer
 static std::set<uint64_t> g_simStolen;  // Take Into Paint Shop
 static bool g_simRegistered = false;
@@ -705,7 +705,7 @@ uint64_t* nativeCall() {
     auto& c = g_cells;
     auto E = [&](size_t i) { return c.size() > i ? c[i] : 0; };
     auto ent = [&](size_t i) -> Ent* { auto f = W.find(E(i)); return f == W.end() ? nullptr : &f->second; };
-    if (g_tpWorld && tpNative(n, c, g_ret)) return g_ret;
+    if ((g_tpWorld || (g_simAllVehicles && n == "GET_CLOSEST_VEHICLE_NODE_WITH_HEADING")) && tpNative(n, c, g_ret)) return g_ret;
     if (g_simWanted && simWantedNative(n, c)) return g_ret;
     if (n == "PLAYER_PED_ID") retEnt(g_playerPed);
     else if (n == "_GET_PERSCHAR_OUTFIT") g_ret[0] = E(0) == joaat("player_jason") ? g_simHeld : 0;
@@ -4621,7 +4621,7 @@ static int gripRun() {
     noclip::setActive(true); frames(5);
     { Push p = oneSecond("noclip"); CHECK(p.n == 0, "in Noclip: nothing"); }
     noclip::setActive(false); frames(5);
-    // Not cars: a boat, helicopters, planes (the Lazer and the Crake filed under Military), a trailer.
+    // Not cars: a boat, helicopters, planes (the Lazer filed under Military), a trailer.
     for (const char* m : {"dinghy", "maverick", "lazer", "crake", "dodo", "freighttrailer"}) {
         inCar(m); Push p = oneSecond(m); CHECK(p.n == 0, "%s: left alone", m); }
     inCar("bati");
@@ -5754,7 +5754,8 @@ static void fillHarness(WsHarness& h) {
 static int featureRun(const std::string& what) {
     g_simFeature = true;
     g_vehKeys.insert(mkey("newcar"));
-    g_simAllVehicles = what == "follow";  // the game knows every listed one, so the list gets checked
+    g_simAllVehicles = what == "follow" || what == "place";
+    if (what == "place") g_boats.insert(mkey("dinghy"));  // the game knows every listed one, so the list gets checked
     vmods::g_simModels = {mkey("newcar"), mkey("banshee"), mkey("notavehicle")};
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; W[PLAYER] = pl;
     g_pedOk.insert(PLAYER_KEY);
@@ -5894,6 +5895,11 @@ static int featureRun(const std::string& what) {
         std::vector<uint64_t> v;
         for (auto& [id, e] : W) if (e.kind == 0 && !e.deleted && id != PLAYER) v.push_back(id);
         return v;
+    };
+    h.parked = [](float x, float y) {
+        static uint64_t s_car = 0;
+        if (!s_car) s_car = newEnt(1, mkey("banshee"), x, y, W[PLAYER].z, 0.f);
+        W[s_car].x = x, W[s_car].y = y;
     };
     h.look = [](float yaw, float pitch) { g_camYaw = yaw, g_camPitch = pitch; };
     h.drive = [](float x, float y, float speed) {

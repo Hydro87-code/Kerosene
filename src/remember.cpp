@@ -59,6 +59,7 @@ std::map<std::string, std::string> g_written;   // what settings.ini holds now (
 std::map<std::string, std::string> g_defaults;  // key -> the row's default
 std::vector<std::string> g_pageKeys;            // per page id
 std::set<std::pair<int, std::string>> g_waiting;  // page id, key: EXP rows skipped at the restore, still to be set back (0.15.0)
+std::map<std::string, std::string> g_builtIn;   // the same, never changed by forget(): what Switched On goes by
 int g_noted = 0;                                // pages whose static rows' defaults are recorded (ids below it)
 
 std::wstring path() { return util::dataDir() + L"settings.ini"; }
@@ -170,8 +171,11 @@ bool parse(const ui::Item& it, const std::string& v, int* outI, float* outF, boo
     }
 }
 
+std::string unsavedKey(int id, const ui::Item& it) { return "#" + std::to_string(id) + "." + it.key; }
 void noteDefaults(int id) {
-    forRows(id, [](ui::Item& it, const std::string& k) { g_defaults.emplace(k, valueOf(it)); });
+    forRows(id, [](ui::Item& it, const std::string& k) { g_defaults.emplace(k, valueOf(it)), g_builtIn.emplace(k, valueOf(it)); });
+    for (const ui::Item& it : ui::get(id).items)  // the switches that aren't remembered
+        if (it.type == ui::Type::Toggle && it.b) g_builtIn.emplace(unsavedKey(id, it), *it.b ? "1" : "0");
 }
 
 // A static page made after the start (Vehicle Mods, a ped's Clothing page...): its rows' values when first seen.
@@ -323,6 +327,24 @@ void changed() { g_soon = true; }
 
 void eachKey(const std::function<void(const std::string&)>& fn) {
     for (int id = 0; id < ui::menuCount(); ++id) forRows(id, [&](ui::Item&, const std::string& k) { fn(k); });
+}
+
+// Every switch that's on and wasn't by default (built pages).
+void eachSwitchedOn(const std::function<void(int, const ui::Item&)>& fn) {
+    noteNewPages();
+    for (int id = 0; id < ui::menuCount(); ++id) {
+        const ui::Menu& m = ui::get(id);
+        if (!m.remember || m.copies) continue;  // Settings and the like: how the menu works, not effects
+        std::map<const ui::Item*, std::string> keys;
+        forRows(id, [&](ui::Item& it, const std::string& k) { keys[&it] = k; });
+        auto byDefault = [&](const ui::Item& it) {
+            const auto k = keys.find(&it);
+            const auto d = g_builtIn.find(k != keys.end() ? k->second : unsavedKey(id, it));
+            return d != g_builtIn.end() && d->second == "1";
+        };
+        for (const ui::Item& it : m.items)
+            if (it.type == ui::Type::Toggle && it.b && *it.b && it.badge != ui::Badge::NA && !expHidden(it) && !byDefault(it)) fn(id, it);
+    }
 }
 
 void pageBuilt(int id) {

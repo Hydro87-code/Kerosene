@@ -51,6 +51,20 @@ int main() {
     CHECK(r.actions == count && r.field == field);
     std::sort(r.hashes.begin(), r.hashes.end());
     CHECK((r.hashes == std::vector<uint32_t>{0xA0000001u, 0xA0000002u, 0xA0000004u}));
+    // What shares a button with 3 (A, and a key): not what shares only a key, nor other buttons.
+    {
+        Game f = g;
+        const uint32_t a10[] = {0x3009, 0x3006}, a11[] = {0x1020};
+        f.put(0x30000000ull + 10 * 0x100, a10, 2), f.put(0x30000000ull + 11 * 0x100, a11, 1);
+        std::vector<uint8_t> t3 = t;
+        const uint32_t two = 2;
+        std::memcpy(&t3[10 * kStride + kSourceCount], &two, 4);
+        f.put(table, t3.data(), t3.size());
+        auto s = sharing(image, f, known, {0xA0000003u});
+        std::sort(s.begin(), s.end());
+        CHECK((s == std::vector<uint32_t>{0xA0000003u, 0xA000000Au}));
+        CHECK(sharing(image, f, known, {0xA0000004u}).empty() && sharing(0, f, known, {0xA0000003u}).empty());
+    }
     // Too few names known, or none: nothing is taken from the table.
     CHECK(find(image, g, {0xA0000001u, 0xA0000002u}).field == -1 && find(image, g, {}).hashes.empty());
     // The hash kept twice: either will do. Two different fields as likely as each other: neither.

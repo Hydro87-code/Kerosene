@@ -23,7 +23,8 @@ namespace vehicles {
 namespace {
 // ---- spawner state ----
 bool g_spawnInside = true, g_despawnPrev = true, g_showRejected = false;
-int g_place = 0;        // 0 Beside You (Kerosene's own clearance search), 1 On the Road (the game's road nodes, EXP)
+enum Place { kBeside, kRoad, kAtPreview };  // Kerosene's own clearance search, the game's road nodes, where the preview is
+int g_place = kBeside;
 int g_limit = 20;       // Despawn Previous off: the most spawned vehicles kept (the oldest goes first)
 Vehicle g_last;
 std::vector<Vehicle> g_spawned;  // what this spawner made that may still exist, oldest first
@@ -35,11 +36,14 @@ double g_nextPrune = 0;
 
 // Spawn requests wait here for the worker. One job takes them all, in order; with Despawn Previous on only the
 // newest is kept, so a second click while the first car is still coming makes one car, not two.
+struct Spot { Vector3 pos; float heading = 0.f; float ground = 0.f; bool level = false; };
 struct Request {
     uint64_t key;
     std::string label;
     std::string setup;                           // vehicles.txt's 4th column (vpresets)
     std::function<void(const Vehicle&)> then;    // run on the new vehicle after its version (Saved Vehicles, 0.11.1)
+    Spot spot{};              // Placement > At the Preview: where it was when you picked the row
+    bool hasSpot = false;
 };
 
 // Versions (0.9.2): the preset Kerosene put on each car it made or changed, so capturing it keeps it.
@@ -68,8 +72,8 @@ double g_nextSlow = 0;
 const float kPower[] = {1.0f, 1.5f, 2.0f, 3.0f, 5.0f, 10.0f, 25.0f, 50.0f};
 const char* const kPowerNames[] = {"x1 (stock)", "x1.5", "x2", "x3", "x5", "x10", "x25", "x50"};
 
-// 0.15.0 (#404, #353): a plane, for its boosts: the game's Planes, and the one jet filed under Military and Police & Emergency (its
-// vehicleinfo has the game's plane tag; the Crake, Cargobob, Valkyrie and Police Maverick beside it are helicopters).
+// 0.15.0 (#404, #353): a plane, for its boosts: the game's Planes, and the one jet filed under Military (its
+// vehicleinfo has the game's plane tag; the Cargobob and Valkyrie beside it are helicopters).
 bool planeModel(uint64_t key) {
     static uint64_t s_key = 0;
     static bool s_plane = false;
@@ -368,7 +372,6 @@ struct Footprint {
     Vector3 lo{-1.15f, -2.6f, -1.f}, hi{1.15f, 2.6f, 1.5f};
 };
 struct Box { float x, y, z, heading, halfLen, halfWid; };
-struct Spot { Vector3 pos; float heading = 0.f; float ground = 0.f; bool level = false; };
 
 // GET_MODEL_DIMENSIONS (corroborated in the NativeDB, not verified): two vectors, read into 32-byte buffers so either
 // vector layout fits. Anything implausible keeps the defaults (a typical car, its origin 1 m above its wheels' base:
@@ -489,11 +492,14 @@ std::vector<Spot> roadSlots(const Vector3& from, float heading, const Footprint&
         if (!std::isfinite(pos[0]) || !std::isfinite(pos[1]) || !std::isfinite(pos[2]) || !std::isfinite(h)) continue;
         if (std::fabs(h) > 6.3f) h *= 0.0174533f;  // degrees, as in GTA V
         const float d = std::hypot(pos[0] - from.x, pos[1] - from.y);
-        if (d > 40.f || std::fabs(pos[2] - from.z) > 8.f) continue;
+        if (d > 55.f || std::fabs(pos[2] - from.z) > 8.f) continue;
         bool dup = false;
         for (const Spot& n : nodes) dup = dup || std::hypot(n.pos.x - pos[0], n.pos.y - pos[1]) < 3.f;
         if (!dup) nodes.push_back(Spot{game::vec(pos[0], pos[1], pos[2]), h, pos[2], true});
     }
+    std::stable_sort(nodes.begin(), nodes.end(), [&](const Spot& a, const Spot& b) {  // the closest road first
+        return std::hypot(a.pos.x - from.x, a.pos.y - from.y) < std::hypot(b.pos.x - from.x, b.pos.y - from.y);
+    });
     const float step = fp.halfLen * 2.f + kGap + 0.5f;
     for (const Spot& n : nodes) {
         const float rx = -std::sin(n.heading), ry = std::cos(n.heading);
@@ -509,10 +515,10 @@ std::vector<Spot> roadSlots(const Vector3& from, float heading, const Footprint&
 
 // A clear spot near you for a vehicle of footprint `fp`. Beside You: a row just past your front, then beside you,
 // then further rows ahead and behind, side by side like a car park, all facing your way (`sideFirst`: beside you
-// before ahead of you, for when you're moving). On the Road: the road slots first. Its height: the ground there plus
+// before ahead of you, for when you're moving). On the Road: the road slots first (`road`: not for a boat). Its height: the ground there plus
 // the model's own base height, when that ground is on your level. False when nothing nearby is clear: a crowded spot
 // makes nothing rather than an overlap.
-bool findSpot(const Footprint& fp, bool sideFirst, Spot* out) {
+bool findSpot(const Footprint& fp, bool sideFirst, Spot* out, bool road = true) {
     Ped me = game::me();
     if (!game::exists(me)) return false;
     const Vehicle mine = game::vehicle();
@@ -527,7 +533,7 @@ bool findSpot(const Footprint& fp, bool sideFirst, Spot* out) {
     float baseZ = rp.z - rf.bottom;
     { float gz; if (game::groundZ(rp, &gz) && gz <= rp.z + 0.5f && gz > rp.z - rf.bottom - 3.f) baseZ = gz; }
 
-    if (g_place == 1 && ui::settings.experimental) {
+    if (g_place == kRoad && road) {
         for (const Spot& s : roadSlots(rp, rh, fp)) {
             if (clear(Box{s.pos.x, s.pos.y, s.ground + fp.bottom, s.heading, fp.halfLen, fp.halfWid}, obs)) {
                 *out = s;
@@ -717,7 +723,18 @@ void spawnNow(const Request& req) {
 
     // 3. A spot clear of everything there now (your car included), then the vehicle.
     Spot spot;
-    if (!findSpot(fp, cur.valid() && speed > 3.f && !seat, &spot)) {
+    bool placed = false;
+    if (req.hasSpot) {
+        spot = req.spot;
+        spot.pos.z = spot.ground + fp.bottom + 0.35f;
+        placed = clear(Box{spot.pos.x, spot.pos.y, spot.ground + fp.bottom, spot.heading, fp.halfLen, fp.halfWid}, obstacles());
+        if (!placed) {
+            util::log("spawn \"%s\": another vehicle is where the preview is: beside you instead", label.c_str());
+            util::notify("Another vehicle is in the way there: placed beside you");
+        }
+    }
+    const bool boat = g_place == kRoad && game::modelIsBoat(key);  // no road for a boat: right beside you
+    if (!placed && !findSpot(fp, boat || (cur.valid() && speed > 3.f && !seat), &spot, !boat)) {
         release();
         game::releaseModel(key);
         util::notify("No clear spot near you for %s: move somewhere more open", label.c_str());
@@ -798,10 +815,13 @@ void enqueueSpawn(Request req) {
     if (!g_spawnJob) g_requests.clear();
 }
 
+bool previewedSpot(uint64_t key, Spot* out);
 void spawn(uint64_t key, const std::string& label, const std::string& setup = std::string(),
            std::function<void(const Vehicle&)> then = {}) {
     g_ghostSkip = g_ghostPick.row;
-    enqueueSpawn(Request{key, label, setup, std::move(then)});
+    Request req{key, label, setup, std::move(then)};
+    if (g_place == kAtPreview) req.hasSpot = previewedSpot(key, &req.spot);  // now: it follows the camera while the model loads
+    enqueueSpawn(std::move(req));
 }
 
 // A delete that keeps trying (0.11.1, from akarakalp's pull request #112: "Couldn't delete" seen in game with the car you
@@ -1395,6 +1415,7 @@ struct GhostAsk {
 };
 uint64_t g_ghostRow = 0;   // what g_ghost shows
 float g_ghostTurn = 0.f;
+float g_previewGround = 0.f;  // the ground under it (previewSpot)
 uint64_t g_rowsModel = 0;  // the model the variant rows below are for
 std::map<int, uint32_t> g_variantRows, g_lookRows;  // row -> the preset it stands for
 std::map<int, std::string> g_versionRows;           // Versions: row -> "key|setup", as a Spawner row's thing
@@ -1526,6 +1547,7 @@ Vector3 previewSpot(double now, bool fresh, float halfLen, float halfWid, float 
     const float mid = camera ? cam.z + std::tan(pitch) * std::hypot(x - cam.x, y - cam.y) : base;
     const float up = std::max(0.f, mid - (base + s_rise + bottom));
     s_up = fresh ? up : s_up + (up - s_up) * k;
+    g_previewGround = base + s_rise;
     return game::vec(x, y, base + s_rise + s_up + bottom);
 }
 namespace {
@@ -1535,6 +1557,19 @@ void ghostPlace(double now, bool fresh) {
     const Footprint fp = footprint(g_ghostKey);
     game::teleport(g_ghost, previewSpot(now, fresh, fp.halfLen, fp.halfWid, fp.bottom));
     ENTITY::SET_ENTITY_HEADING(g_ghost, g_ghostTurn);
+}
+
+// Placement > At the Preview: on the ground where the preview is, turned as it is; with none on show, where one would be.
+bool previewedSpot(uint64_t key, Spot* out) {
+    if (!game::exists(game::mover())) return false;
+    if (g_ghost.valid() && game::exists(g_ghost) && g_ghostRow && g_ghostKey == key) {
+        *out = Spot{game::coords(g_ghost), g_ghostTurn, g_previewGround, true};
+        return true;
+    }
+    const Footprint fp = footprint(key);
+    const Vector3 at = previewSpot(util::now(), true, fp.halfLen, fp.halfWid, fp.bottom);
+    *out = Spot{at, game::heading(game::mover()), g_previewGround, true};
+    return true;
 }
 
 void ghostMake(const GhostAsk& a) {  // worker fiber
@@ -1967,9 +2002,9 @@ int buildSpawner() {
             .rememberUnder("vehicle_variants")
             .toggle("Despawn Previous", &g_despawnPrev, "One spawned vehicle at a time: the last one is deleted when "
                     "you spawn another (you're moved over if you're in it). Off: they stay, up to the Spawn Limit.")
-            .list("Placement", &g_place, {"Beside You", "On the Road"},
-                  "Beside You: the nearest clear spot ahead or around you. On the Road (EXP): lined up on the "
-                  "nearest road, facing traffic.")
+            .list("Placement", &g_place, {"Beside You", "On the Road", "At the Preview"},
+                  "Where a vehicle goes when you spawn it. Beside You: the nearest clear spot. On the Road: the closest road, facing traffic "
+                  "(a boat goes beside you). At the Preview: where the preview is.")
             .toggle(i18n::tr("No Trackers"), &vtrackers::enabled(), i18n::tr("Spawned vehicles come without a "
                     "tracker. If one won't come off, you get a tracker-free version (paint may differ). Remove "
                     "Tracker does it for the car you're in."))

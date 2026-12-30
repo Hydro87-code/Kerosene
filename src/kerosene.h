@@ -697,6 +697,7 @@ private:
 };
 void keep();            // once a frame while flying
 void tick(double now);  // after noclip::tick
+bool on();              // the game's weapons and buttons are kept off now (a moment longer than the flight)
 }  // namespace flightpad
 namespace noclip {
 void toggleRow(ui::Menu& m);  // Noclip, Noclip Speed, Noclip Transparency rows (Player menu)
@@ -839,6 +840,7 @@ bool hadGrip();           // once: Grip was on before 0.15.0, when it had a row 
 void snapshotDefaults();  // after the menus are built: every static row's value is its default
 void changed();           // a row changed in the menu (ui.cpp): write soon
 void eachKey(const std::function<void(const std::string&)>& fn);  // every saveable row's key (built pages): for checks
+void eachSwitchedOn(const std::function<void(int, const ui::Item&)>& fn);  // page, switch: on, and off by default
 void pageBuilt(int id);   // a dynamic page built its rows (ui.cpp): the first build gives their defaults
 void forget();            // Settings > Forget Remembered Options
 void beforeOff();         // before Turn Everything Off / Reset Kerosene: options still waiting to come back do so now

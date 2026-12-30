@@ -5,6 +5,17 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## 0.15.0-pc-beta.3 (2026-12-30)
+
+- **Placement > At the Preview** (Vehicle Spawner): the vehicle comes where its preview is, turned the same way, on the ground under it. With
+  another vehicle in the way it goes beside you, and says so.
+- **Placement > On the Road** takes the closest road, up to 55 m away, without Experimental Options. A boat goes beside you.
+- **Switched On** (new, at the bottom of the Main Menu): every switch you have on, from every page, in one list, to switch off right there.
+  Switches that are on from the start aren't listed.
+- **Noclip** keeps your gun and the vehicle's turret from firing: No Restricted Areas no longer lifts that, mouse clicks stay out of the game,
+  and so does everything the game has on the fire buttons.
+- The **Crake** is under Helicopters.
+
 ## 0.15.0-pc-beta.2 (2026-12-30)
 
 - **Variants & Presets**: a vehicle whose versions all share one mod kit (the Maverick's 18) no longer says Current Kit on every row. The

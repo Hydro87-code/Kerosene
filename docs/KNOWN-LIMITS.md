@@ -814,7 +814,7 @@ marked **N/A**, and say what to use instead.
   start a moment later than a street ped's. Since 0.14.2 (#355) a throw needs a real melee hit: a punch within half a
   second of a shot doesn't throw, nor does a punch on someone you'd already hurt who is down or getting up, unless that
   punch is a new hit.
-- Vehicle Spawner > Placement > On the Road is EXP: the game's road nodes (GET_CLOSEST_VEHICLE_NODE_WITH_HEADING) aren't
+- Vehicle Spawner > Placement > On the Road: the game's road nodes (GET_CLOSEST_VEHICLE_NODE_WITH_HEADING) aren't
   checked in game yet; Beside You is the default. `lab vplace` shows what a spawn would do.
 - larp only: larp has its own first-person view (F7, and its F10 menu). While it's on, Kerosene's First Person can't
   turn it off: use one of the two.

@@ -218,7 +218,6 @@ Police & Emergency|verus||name=Police Verus;presets=0xB129588A
 Military|apc||title=APC
 Military|brigade||title=Brigade
 Military|cargobob||title=Cargobob
-Military|crake||title=Crake
 Military|lazer||title=P-996 LAZER
 Military|patriot3||title=Patriot (1992)
 Military|rhino||title=Rhino Tank
@@ -226,6 +225,7 @@ Military|ridgway||title=Ridgway
 Military|valkyrie||title=Valkyrie
 Military|patriot3|0x4F973E5E23201EB3|name=Military Patriot;presets=0x17F1455E,0x72D8A125,0x97AB04DB,0x177A4C8A
 Helicopters|buzzard||title=Buzzard
+Helicopters|crake||title=Crake
 Helicopters|maverick||title=Maverick
 Helicopters|seasparrow||title=Sea Sparrow
 Helicopters|supervolito||title=SuperVolito

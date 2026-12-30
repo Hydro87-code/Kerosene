@@ -6,7 +6,11 @@
 // have is simply one that nothing happens for. The right stick keeps turning the game's camera; Options stays the pause menu.
 #include "kerosene.h"
 
+#include "control_actions.h"
+
 #include <iterator>
+#include <unordered_set>
+#include <vector>
 
 namespace flightpad {
 namespace {
@@ -64,6 +68,37 @@ template <size_t N> void off(const char* const (&names)[N]) {
 }
 static_assert(std::size(kButtons) != std::size(kFlight));
 
+// Whatever else the game has on the buttons that fire (a turret, a mounted gun, under names not listed here), from its own
+// table of actions. The menus' uses of them stay.
+bool readGame(uint64_t at, void* out, size_t size) {
+#ifdef _WIN32
+    SIZE_T got = 0;
+    return ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(uintptr_t(at)), out, size, &got) && got == size;
+#else
+    (void)at, (void)out, (void)size;
+    return false;
+#endif
+}
+std::vector<uint32_t> g_fire;
+void findFire() {
+    g_fire.clear();
+    if (getGameVersion() != KEROSENE_GAME_BUILD) return;
+    std::unordered_set<uint32_t> known, fire, menus;
+    for (const char* n : kButtons) known.insert(util::joaat(n));
+    for (const char* n : kFlight) known.insert(util::joaat(n));
+    for (const char* n : {"INPUT_ATTACK", "INPUT_VEH_ATTACK", "INPUT_VEH_PASSENGER_ATTACK", "INPUT_VEH_FLY_ATTACK"}) fire.insert(util::joaat(n));
+    for (const char* n : {"INPUT_CURSOR_ACCEPT", "INPUT_FRONTEND_ACCEPT", "INPUT_FRONTEND_RT", "INPUT_GAME_MENU_ACCEPT"}) menus.insert(util::joaat(n));
+    for (uint32_t h : control_actions::sharing(uint64_t(reinterpret_cast<uintptr_t>(getGameBase())), readGame, known, fire))
+        if (!menus.count(h)) g_fire.push_back(h);
+    static bool s_said = false;
+    if (s_said) return;
+    s_said = true;
+    std::string said;
+    for (uint32_t h : g_fire) said += util::fmt(known.count(h) ? " %08X" : " %08X*", h);  // *: not among the names
+    util::log("noclip: %zu of the game's actions are on the buttons that fire:%s", g_fire.size(), said.c_str());
+}
+
+bool g_on = false;        // the game's weapons are off now
 bool g_keep = false;      // asked for this frame
 bool g_kept = false;      // and in the last one
 WORD g_heldAtEnd = 0;     // buttons held when it ended: not the game's until let go
@@ -73,10 +108,13 @@ constexpr double kLeaveHold = 0.5;
 }  // namespace
 
 void keep() { g_keep = true; }
+bool on() { return g_on; }
 
 void tick(double now) {
     util::Pad pad;
+    g_on = false;
     if (g_keep) {
+        if (!g_kept) findFire();  // it just started: bindings may have changed
         g_kept = true;
     } else if (g_kept) {  // it just ended: Circle held to leave, or a trigger, mustn't become a punch or a shot
         g_kept = false;
@@ -90,11 +128,14 @@ void tick(double now) {
         return;
     }
     g_keep = false;
+    g_on = true;
     pads::block(VH_BLOCK_PAD_NAV);
+    blockGameInput(VH_BLOCK_MOUSE);  // clicks and the wheel: moving the mouse still turns the camera
     PLAYER::DISABLE_PLAYER_FIRING(static_cast<Any>(game::player()), TRUE);
     if (!ui::gameActionsOff(now)) return;  // settings.ini menu_control_actions=0
     off(kButtons);
     off(kFlight);
+    for (uint32_t h : g_fire) PAD::DISABLE_CONTROL_ACTION(0, h, FALSE);
 }
 
 Flight Flying::read(double now) {

@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstring>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace control_actions {
@@ -70,9 +71,10 @@ struct Result {
     std::vector<uint32_t> hashes;   // the actions on the menu's directions
 };
 
-// read(address, destination, size) -> bool, false for memory that isn't there.
-template <class Read>
-Result find(uint64_t image, Read read, const std::unordered_set<uint32_t>& known) {
+// Every action with what it's bound to: visit(hash, sources). read(address, destination, size) -> bool, false for memory
+// that isn't there.
+template <class Read, class Visit>
+Result each(uint64_t image, Read read, const std::unordered_set<uint32_t>& known, Visit visit) {
     Result r;
     uint32_t count = 0;
     uint64_t table = 0;
@@ -84,7 +86,6 @@ Result find(uint64_t image, Read read, const std::unordered_set<uint32_t>& known
     r.actions = count;
     r.field = hashField(all, known);
     if (r.field < 0) return r;
-    std::unordered_set<uint32_t> have;
     std::vector<uint32_t> sources;
     for (uint32_t i = 1; i < count; ++i) {  // 0 is no action
         const uint8_t* rec = &all[size_t(i) * kStride];
@@ -96,9 +97,39 @@ Result find(uint64_t image, Read read, const std::unordered_set<uint32_t>& known
         if (!hash || !n || n > kMaxSources || !at) continue;
         sources.assign(n, 0);
         if (!read(at, sources.data(), size_t(n) * 4)) continue;
-        if (menuDirection(sources) && have.insert(hash).second) r.hashes.push_back(hash);
+        visit(hash, sources);
     }
     return r;
+}
+
+// The actions on the menu's directions.
+template <class Read>
+Result find(uint64_t image, Read read, const std::unordered_set<uint32_t>& known) {
+    std::unordered_set<uint32_t> have;
+    std::vector<uint32_t> hashes;
+    Result r = each(image, read, known, [&](uint32_t hash, const std::vector<uint32_t>& sources) {
+        if (menuDirection(sources) && have.insert(hash).second) hashes.push_back(hash);
+    });
+    r.hashes = std::move(hashes);
+    return r;
+}
+
+// The actions on any button (not a key: those are all kept from the game in flight) that one of `like` is on, those included.
+template <class Read>
+std::vector<uint32_t> sharing(uint64_t image, Read read, const std::unordered_set<uint32_t>& known, const std::unordered_set<uint32_t>& like) {
+    std::unordered_set<uint32_t> on, have;
+    std::vector<uint32_t> hashes;
+    auto key = [](uint32_t s) { return (s & ~0xFFu) == 0x1000; };
+    each(image, read, known, [&](uint32_t hash, const std::vector<uint32_t>& sources) {
+        if (like.count(hash))
+            for (uint32_t s : sources) if (s && !key(s)) on.insert(s);
+    });
+    if (on.empty()) return hashes;
+    each(image, read, known, [&](uint32_t hash, const std::vector<uint32_t>& sources) {
+        for (uint32_t s : sources)
+            if (on.count(s) && have.insert(hash).second) hashes.push_back(hash);
+    });
+    return hashes;
 }
 
 }  // namespace control_actions

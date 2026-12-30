@@ -119,6 +119,7 @@ const Sig kCalled[] = {
 uintptr_t g_base = 0;
 // What the hooks lift (No Restricted Areas on, hooks in place, and the part's own switch on).
 volatile long g_gunLive = 0;    // Use Weapons: the area checks, the gun's own checks, the stored flags
+volatile long g_flying = 0;     // Noclip keeps your weapons quiet: its own disables aren't lifted
 volatile long g_hurtLive = 0;   // Attack Anyone: the friendly and protected-target checks, the hit, IsFriendly
 volatile long g_carLive = 0;    // Steal Cars: the vehicle theft bans (area bits 0x12, 0x13)
 volatile long g_spareLive = 1;  // Spare Story Characters
@@ -441,7 +442,7 @@ int mapSlot(uint64_t map) {
 }
 bool keepInput(uint64_t map, uint64_t idp) {  // true: the game's disable is dropped
     uint32_t id = 0;
-    if (!(g_gunLive || g_hurtLive) || !map || !idp || !peek(uintptr_t(idp), &id, 3)) return false;
+    if (g_flying || !(g_gunLive || g_hurtLive) || !map || !idp || !peek(uintptr_t(idp), &id, 3)) return false;
     id &= 0xFFFFFF;
     const int mi = mapSlot(map);
     if (!id || mi < 0 || g_maps[mi].ready != 1) return false;
@@ -1231,7 +1232,8 @@ void logReasons() {
 void sync() {
     const bool live = g_on && g_state > 0;
     g_spareLive = g_spare ? 1 : 0;
-    _InterlockedExchange(&g_gunLive, live && g_weapons ? 1 : 0);
+    _InterlockedExchange(&g_flying, flightpad::on() ? 1 : 0);
+    _InterlockedExchange(&g_gunLive, live && g_weapons && !g_flying ? 1 : 0);
     _InterlockedExchange(&g_carLive, live && g_cars ? 1 : 0);
     const long hurt = live && g_attack ? 1 : 0;
     if (_InterlockedExchange(&g_hurtLive, hurt) && !hurt) unmuteAll();
@@ -1274,7 +1276,7 @@ void tick(double now) {
     sync();
     look(now);
     inputIds();
-    if (g_weapons) clearStored();
+    if (g_gunLive) clearStored();
     if (g_attack) {
         targetPass();
         muteHurt(now);

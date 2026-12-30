@@ -642,6 +642,7 @@ void beginTyping();                    // the text box live (the Main Menu's lin
 bool onPage();                         // Search All is the page shown
 void tick(double now);                 // UI fiber: its hotkey
 void invalidate();                     // the menu changed (a reload of the data files): index it again
+int switchedOnMenu();  // Main Menu > Switched On (made by buildMenu)
 }  // namespace search
 
 // ============================================================================================

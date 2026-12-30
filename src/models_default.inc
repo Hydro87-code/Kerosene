@@ -67,7 +67,7 @@ static const char* const kDefaultVehicles[] = {
     "Police & Emergency|coastguard||name=Police Garda;presets=0xC2198D73,0x34F77311,0x1F83156B,0x5EE19C45",
     "Police & Emergency|dinghy||name=Police Como;presets=0x157486C9", "Police & Emergency|rhode||name=Police Rhode;presets=0xAD63973A",
     "Police & Emergency|verus||name=Lifeguard Verus;presets=0xD7248959", "Police & Emergency|verus||name=Police Verus;presets=0xB129588A",
-    "Military|apc", "Military|brigade", "Military|cargobob", "Military|crake", "Military|lazer", "Military|patriot3", "Military|rhino",
+    "Military|apc", "Military|brigade", "Military|cargobob", "Helicopters|crake", "Military|lazer", "Military|patriot3", "Military|rhino",
     "Military|ridgway", "Military|valkyrie",
     "Military|patriot3|0x4F973E5E23201EB3|name=Military Patriot;presets=0x17F1455E,0x72D8A125,0x97AB04DB,0x177A4C8A", "Helicopters|buzzard",
     "Helicopters|maverick", "Helicopters|seasparrow", "Helicopters|supervolito", "Helicopters|swift", "Helicopters|volatus",

@@ -78,6 +78,8 @@ static void padCheck(featsim::Harness& h) {
     CHK(!is(s, "INPUT_LOOK_LR") && !is(s, "INPUT_LOOK_UD"), "the right stick still turns the camera");
     CHK(!is(s, "INPUT_FRONTEND_PAUSE"), "Options is still the pause menu");
     CHK((h.blocked() & VH_BLOCK_PAD_NAV) != 0, "the d-pad, Cross and Circle are kept from the game");
+    CHK((h.blocked() & VH_BLOCK_MOUSE) != 0, "and mouse clicks: no shot");
+    for (const char* n : {"INPUT_ATTACK2", "INPUT_VEH_ATTACK", "INPUT_VEH_ATTACK2", "INPUT_VEH_PASSENGER_ATTACK", "INPUT_VEH_FLY_ATTACK"}) CHK(is(s, n), "off while flying: %s", n);
     auto distance = [&](int buttons) {  // a second forward with these held
         h.pad(buttons); h.sticks(0, 32767, 0, 0, 0, 0); h.frames(30);
         const Vector3 a = at(); h.frames(60);
@@ -616,6 +618,96 @@ static bool followCheck(featsim::Harness& h) {
     return true;
 }
 
+// Main Menu > Switched On: what's on and wasn't from the start, working there.
+static bool switchedCheck(featsim::Harness& h) {
+#define CHK(c, ...) h.check(bool(c), util::fmt(__VA_ARGS__))
+    auto tap = [&](int b) { h.pad(b); h.frames(2); h.pad(0); h.frames(1); };
+    h.frames(400);
+    ui::open(); h.frames(10);
+    auto rows = [&] { std::string s; for (const ui::Item& it : ui::get(ui::currentMenu()).items) s += it.key + (it.b ? *it.b ? "=on; " : "=off; " : "; "); return s; };
+    auto enter = [&](const char* r) { const bool ok = h.select(r); tap(0x1000); h.frames(20); return ok; };
+    CHK(ui::get(0).items.back().key == "Switched On", "at the bottom of the Main Menu");
+    CHK(enter("Switched On") && rows() == "Nothing is switched on; ", "nothing on: it says so (%s)", rows().c_str());
+    tap(0x2000); h.frames(5);
+    CHK(enter("Player") && enter("God Mode"), "God Mode on");
+    tap(0x2000); h.frames(5);
+    CHK(enter("World") && enter("Freeze Traffic & Peds"), "Freeze Traffic on, which isn't remembered");
+    tap(0x2000); h.frames(5);
+    CHK(enter("Switched On"), "the list again");
+    const std::string on = rows();
+    CHK(on == "God Mode=on; Freeze Traffic & Peds=on; ", "both, and nothing else (%s)", on.c_str());
+    CHK(enter("God Mode") && rows() == "God Mode=off; Freeze Traffic & Peds=on; ", "switched off there, its row stays (%s)", rows().c_str());
+    bool real = true;
+    for (int id = 0; id < ui::menuCount(); ++id) if (!ui::get(id).copies) for (const ui::Item& it : ui::get(id).items) if (it.key == "God Mode" && it.b) real = *it.b;
+    CHK(!real, "the real God Mode is off");
+    remember::forget();
+    tap(0x2000); h.frames(5);
+    CHK(enter("Switched On") && rows() == "Freeze Traffic & Peds=on; ", "back in: only what's still on (%s)", rows().c_str());
+    ui::close(); h.frames(20);
+#undef CHK
+    return true;
+}
+
+// Placement: beside you, on the closest road, at the preview (Spawn Inside off).
+static bool placeCheck(featsim::Harness& h) {
+#define CHK(c, ...) h.check(bool(c), util::fmt(__VA_ARGS__))
+    auto tap = [&](int b) { h.pad(b); h.frames(2); h.pad(0); h.frames(1); };
+    for (const char* m : {"emerus", "furia", "dinghy"}) h.size(m, 1.f, 2.4f);
+    h.vehicle(false); h.frames(10); h.car("lowline"); h.drive(1800.f, -5015.f, 0.f); h.look(0.f, -8.f); h.frames(20);
+    const auto was = h.others();
+    auto find = [&](bool ghost) { std::vector<uint64_t> v; for (const auto& [id, p] : h.others()) if (!was.count(id) && bool(h.seen(id)) == ghost) v.push_back(id); return v; };
+    int spawner = -1;
+    for (int id = 0; id < ui::menuCount(); ++id) for (const ui::Item& it : ui::get(id).items) if (it.label == "Placement") spawner = id;
+    ui::open(); h.frames(10);
+    if (spawner < 0) for (int id = 0; id < ui::menuCount() && spawner < 0; ++id) if (ui::get(id).title == "Vehicle Spawner") spawner = id;
+    ui::push(spawner); h.frames(10);
+    CHK(h.select("Spawn Inside"), "Spawn Inside"); tap(0x1000);
+    float me[3], g[3], at[3];
+    auto page = [&](const char* cat, const char* row) { const bool ok = h.select(cat); tap(0x1000); h.frames(10); const bool ok2 = ok && h.select(row); h.frames(150); return ok2; };
+    auto spawnIt = [&] { tap(0x1000); h.frames(200); const auto v = find(false); return v.size() == 1 && h.where(v[0], at); };
+    auto back = [&] { tap(0x2000); h.frames(10); };
+
+    CHK(h.select("Placement"), "Placement"); tap(8); tap(8); h.frames(5);
+    CHK(page("Super", "Emerus"), "a row with a preview");
+    h.look(60.f, 25.f); h.frames(90);  // to the left, and up
+    auto gh = find(true);
+    CHK(gh.size() == 1 && h.where(gh[0], g), "its preview");
+    h.where(0, me);
+    CHK(spawnIt(), "At the Preview: one is made");
+    CHK(std::hypot(at[0] - g[0], at[1] - g[1]) < 0.5f && at[2] < g[2] - 1.f, "where the preview was (%.2f m off), on the ground (%.1f lower)", std::hypot(at[0] - g[0], at[1] - g[1]), g[2] - at[2]);
+    CHK(at[0] < me[0] - 3.f, "so to the left, where the camera looks (%.1f)", at[0] - me[0]);
+    CHK(h.select("Furia"), "another row"); h.frames(120);
+    h.look(-90.f, -8.f); h.frames(90); gh = find(true);
+    CHK(gh.size() == 1 && h.where(gh[0], g) && spawnIt() && std::hypot(at[0] - g[0], at[1] - g[1]) < 0.5f, "and again on the right");
+    {   // something in the way
+        h.select("Emerus"); h.frames(120); gh = find(true);
+        const bool had = gh.size() == 1 && h.where(gh[0], g);
+        h.parked(g[0], g[1]); h.frames(5);
+        const size_t n0 = h.notes->size();
+        tap(0x1000); h.frames(200);
+        bool said = false; for (size_t i = n0; i < h.notes->size(); ++i) said = said || (*h.notes)[i].find("in the way there") != std::string::npos;
+        bool on = false; int made = 0;
+        for (uint64_t id : find(false)) { h.where(id, at); const float d = std::hypot(at[0] - g[0], at[1] - g[1]); if (d < 0.1f) continue; ++made; on = on || d < 2.f; }
+        CHK(had && said && made == 1 && !on, "with a vehicle there it goes beside you and says so (%d made, said %d)", made, said);
+        h.parked(5000.f, 5000.f);
+    }
+    back();
+    CHK(h.select("Placement"), "Placement again"); tap(4); h.frames(5);
+    auto was2 = h.others();
+    auto newest = [&] { h.frames(200); int n = 0; for (const auto& [id, p] : h.others()) if (!was2.count(id) && !h.seen(id)) { ++n; h.where(id, at); } return n; };
+    CHK(page("Super", "Furia"), "a car's row"); was2 = h.others(); tap(0x1000);
+    CHK(newest() == 1 && std::fabs(at[1] + 5040.f) < 3.f, "On the Road: on the road, with Experimental Options off (y %.1f)", at[1]);
+    back();
+    CHK(page("Boats", "Como"), "a boat's row (%s)", h.selected().c_str());
+    was2 = h.others(); tap(0x1000);
+    h.where(0, me);
+    const int boats = newest();
+    CHK(boats == 1 && std::hypot(at[0] - me[0], at[1] - me[1]) < 8.f && std::fabs(at[1] + 5040.f) > 5.f, "a boat goes beside you (%d, %.1f m)", boats, std::hypot(at[0] - me[0], at[1] - me[1]));
+    ui::close(); h.frames(30);
+#undef CHK
+    return true;
+}
+
 bool featureTest(const std::string& what, featsim::Harness& h) {
     h.frames(300);
     if (what == "pad") return padCheck(h), true;
@@ -623,6 +715,8 @@ bool featureTest(const std::string& what, featsim::Harness& h) {
     if (what == "whole") return wholeCheck(h);
     if (what == "people") return pedCheck(h);
     if (what == "follow") return followCheck(h);
+    if (what == "switched") return switchedCheck(h);
+    if (what == "place") return placeCheck(h);
     if (what == "garage") return garageCheck(h);
     if (what.rfind("preview-", 0) == 0) return previewCheck(h, what.c_str() + 8), true;
     printf("no such run: %s\n", what.c_str());
