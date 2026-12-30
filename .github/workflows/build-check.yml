@@ -1,0 +1,40 @@
+name: Build Kerosene (PC, larp-more-better)
+
+on:
+  push:
+    branches:
+      - kerosene-pr-check
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build Kerosene.asi with MSVC (build.bat)
+        shell: cmd
+        run: |
+          call build.bat < NUL
+          if not exist build\Kerosene.asi (
+            echo ERROR: build\Kerosene.asi was not produced
+            exit /b 1
+          )
+
+      - name: Validate locales and ViceHook imports
+        shell: pwsh
+        run: |
+          python tools/validate_locales.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python tools/check_vicehook_calls.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Try the controller filters
+        shell: cmd
+        timeout-minutes: 5
+        run: call tests\pads\run-pads-test.cmd < NUL
+
