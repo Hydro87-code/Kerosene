@@ -10,6 +10,9 @@ Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-b
 - **Placement > At the Preview** (Vehicle Spawner): the vehicle comes where its preview is, turned the same way, on the ground under it. With
   another vehicle in the way it goes beside you, and says so.
 - **Placement > On the Road** takes the closest road, up to 55 m away, without Experimental Options. A boat goes beside you.
+- **Save Current as Variant** (Variants & Presets): the vehicle you're in, with its mod kit, paint and parts, as a variant of your own. It's
+  listed whenever you're in that vehicle, marked Saved by You, with a preview; rename or delete it there. For versions the game has no
+  preset of, which the list can't show by itself.
 - **Switched On** (new, at the bottom of the Main Menu): every switch you have on, from every page, in one list, to switch off right there.
   Switches that are on from the start aren't listed.
 - **Noclip** keeps your gun and the vehicle's turret from firing: No Restricted Areas no longer lifts that, mouse clicks stay out of the game,

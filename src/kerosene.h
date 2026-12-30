@@ -343,7 +343,7 @@ int64_t readSlot(const Vehicle& v, uint32_t slot);         // the item in a slot
 // routine first (no kit check), as a part the car's kit doesn't list needs. Fits between beginBatch and endBatch are
 // counted together ("Full Upgrade: 9 of 9 parts on").
 void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart);
-void beginBatch(const std::string& what);
+void beginBatch(const std::string& what, bool quiet = false);  // quiet: no notification
 void endBatch();
 void forgetCar();  // read the car's mod component again (after a preset changed its kit)
 // Spawn by Hash (0.12.0): a part by its item hash.
@@ -357,6 +357,13 @@ std::vector<std::pair<uint32_t, std::string>> findParts(const std::string& text,
 namespace vsaved {
 int buildMenu();
 std::string usedText();  // "3 / 10"
+// Variants of your own (Variants & Presets > Save Current as Variant), in Kerosene\variants_saved.ini. UI fiber.
+struct UserVariant { int id = 0; std::string name, when; uint32_t kit = 0, preset = 0; std::vector<uint32_t> parts; };
+std::vector<UserVariant> variantsOf(uint64_t modelKey);
+int saveVariant(const Vehicle& v, const std::string& title);  // its id; 0: couldn't be saved (says why)
+bool renameVariant(int id, const std::string& name);
+bool deleteVariant(int id);
+void dress(const Vehicle& v, int id, bool built, bool quiet);  // worker fiber. built: made whole from its preset already
 }  // namespace vsaved
 // The game's own inventory requests (itemreq.cpp): an item added at a place, one taken out, an item's data
 // written. Each gives the game's number for it (0: refused); what came of it is read from the inventory.

@@ -242,6 +242,71 @@ static bool wholeCheck(featsim::Harness& h) {
     return true;
 }
 
+// Save Current as Variant: a Rhino on a kit no preset of the list is on, kept and put on another Rhino.
+static bool ownCheck(featsim::Harness& h) {
+#define CHK(c, ...) h.check(bool(c), util::fmt(__VA_ARGS__))
+    auto tap = [&](int b) { h.pad(b); h.frames(2); h.pad(0); h.frames(2); };
+    constexpr uint32_t kPaint = 0x11110001u, kBody = 0x11110002u, kNoose = 0x22220001u, kPlate = 0x22220002u;
+    int variants = -1;
+    for (int id = 0; id < ui::menuCount(); ++id) if (ui::get(id).title.rfind("Variants & Presets", 0) == 0) variants = id;
+    auto page = [&] { ui::close(); h.frames(10); ui::open(); h.frames(10); ui::push(variants); h.frames(10); };
+    auto value = [&](const std::string& name) { for (const ui::Item& it : ui::get(variants).items) if (it.label == name && it.value) return it.value(); return std::string("-"); };
+    auto noted = [&](const char* t) { for (const std::string& n : *h.notes) if (n.find(t) != std::string::npos) return true; return false; };
+    auto rhino = [&](const char* model, uint32_t kit) { ui::close(); h.vehicle(false); h.frames(10); h.car(model); h.parts(kit); h.frames(20); };
+    h.shop({{kNoose, kPaint}, {kPlate, kBody}}, {kNoose, kPlate});
+    rhino("rhino", 0x205A1DACu);
+    h.fitted(kPaint, kNoose), h.fitted(kBody, kPlate);
+    page();
+    CHK(h.select("Save Current as Variant"), "the row"); tap(0x1000); h.frames(10);
+    const auto mine = vsaved::variantsOf(game::modelOf(game::vehicle()));
+    CHK(mine.size() == 1 && mine[0].kit == 0x205A1DACu && mine[0].parts.size() == 2, "saved with its kit and parts (%zu)", mine.size());
+    const std::string name = mine.empty() ? "?" : mine[0].name;
+    CHK(value(name) == "Saved by You, Active", "%s is listed as yours and on (%s)", name.c_str(), value(name).c_str());
+    { util::Ini ini; ini.load(util::dataDir() + L"variants_saved.ini"); CHK(ini.get("variant.1").find("205A1DAC") != std::string::npos, "and kept in its file"); }
+
+    rhino("apc", 0x1u); page();
+    CHK(value(name) == "-", "not in another vehicle");
+    rhino("rhino", 0x44A336BFu);
+    const auto was = h.others();
+    page();
+    CHK(value(name) == "Saved by You", "in another Rhino it's there again (%s)", value(name).c_str());
+    CHK(h.select(name), "onto it"); h.frames(150);
+    int ghosts = 0;
+    for (const auto& [id, p] : h.others()) ghosts += !was.count(id) && h.seen(id);
+    CHK(ghosts == 1 && !noted("parts on"), "it has a preview, with nothing said (%d)", ghosts);
+    tap(0x1000); h.frames(300);
+    CHK(h.fitted(kPaint, -1) == kNoose && h.fitted(kBody, -1) == kPlate, "picked: its parts are on (%08X %08X)", h.fitted(kPaint, -1), h.fitted(kBody, -1));
+    CHK(noted("2 of 2 parts on") && noted("kept the vehicle's own mod kit"), "it says so, and that the kit stayed");
+
+    h.whole(true);  // one that came from a preset is built whole from it, then gets its parts
+    std::string listed;
+    for (const ui::Item& it : ui::get(variants).items) if (it.desc.find("(kit ") != std::string::npos && listed.empty()) listed = it.label;
+    CHK(h.select(listed), "a listed one (%s)", listed.c_str()); tap(0x1000); h.frames(500);
+    const uint32_t preset = h.preset();
+    h.fitted(kPaint, kNoose);
+    page(); h.select("Save Current as Variant"); tap(0x1000); h.frames(10);
+    const auto two = vsaved::variantsOf(game::modelOf(game::vehicle()));
+    CHK(two.size() == 2 && two[1].preset == preset && two[1].name != two[0].name, "a second one, with its preset (%zu)", two.size());
+    rhino("rhino", 0x44A336BFu); page();
+    const uint64_t old = game::vehicle().a;
+    CHK(two.size() == 2 && h.select(two[1].name), "onto a fresh Rhino"); tap(0x1000); h.frames(500);
+    CHK(game::vehicle().a != old && h.preset() == preset && h.fitted(kPaint, -1) == kNoose, "built whole, and dressed");
+    h.whole(false);
+
+    CHK(vsaved::renameVariant(1, "NOOSE | Rhino"), "renamed"); page();
+    CHK(value("NOOSE   Rhino") != "-", "under its new name");
+    CHK(h.select("Rename or Delete Saved Variants"), "the page for it"); tap(0x1000); h.frames(10);
+    CHK(h.select("Delete NOOSE   Rhino"), "delete"); tap(0x1000); h.frames(10);
+    CHK(vsaved::variantsOf(game::modelOf(game::vehicle())).size() == 1, "one left");
+    ui::close(); h.frames(150);
+    ghosts = 0;
+    for (const auto& [id, p] : h.others()) ghosts += h.seen(id);
+    CHK(!ghosts, "no preview left behind");
+    vmods::simReset(false, 0);
+#undef CHK
+    return true;
+}
+
 // Replace a Garage Vehicle: the one picked becomes the one you're in, the others stay, and one the game can't place is refused.
 static bool garageCheck(featsim::Harness& h) {
 #define CHK(c, ...) h.check(bool(c), util::fmt(__VA_ARGS__))
@@ -715,6 +780,7 @@ bool featureTest(const std::string& what, featsim::Harness& h) {
     if (what == "whole") return wholeCheck(h);
     if (what == "people") return pedCheck(h);
     if (what == "follow") return followCheck(h);
+    if (what == "own") return ownCheck(h);
     if (what == "switched") return switchedCheck(h);
     if (what == "place") return placeCheck(h);
     if (what == "garage") return garageCheck(h);

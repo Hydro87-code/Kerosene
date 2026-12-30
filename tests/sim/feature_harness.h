@@ -35,6 +35,7 @@ struct Harness {
     std::function<uint32_t()> preset;  // the one on your vehicle
     // The Mod Shop: the slot each part goes in, the parts the game takes on your car, and what's in a slot of it
     std::function<void(const std::map<uint32_t, uint32_t>& slots, const std::set<uint32_t>& takes)> shop;
+    std::function<void(uint32_t kit)> parts;  // the parts on a car can be read, and its mod kit is this one
     std::function<bool()> stolen;
     std::function<void()> newYou;  // another ped is you, as after a load
     std::function<void(int seconds)> clock;  // the game's clock on (or back)

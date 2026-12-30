@@ -1197,6 +1197,54 @@ void cleanupReplacedVehicle(Vehicle oldVeh) {
     ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&ref));
 }
 
+// The vehicle you're in swapped for one the game builds whole from a preset, where it stands. Not made: an invalid one, and
+// the old one is as it was. Worker fiber.
+Vehicle rebuiltAs(const Vehicle& v, uint64_t modelKey, uint32_t p, const std::string& label) {
+    const Ped me = game::me();
+    const Vector3 pos = game::coords(v);
+    const float head = game::heading(v);
+    const float speed = ENTITY::GET_ENTITY_SPEED(v);
+    const int seat = playerSeatIn(v);
+
+    // Hold the old vehicle still and non-colliding so the rebuilt preset spawns cleanly on the same spot.
+    ENTITY::FREEZE_ENTITY_POSITION(v, TRUE);
+    ENTITY::SET_ENTITY_COLLISION(v, FALSE, FALSE, FALSE);
+
+    Vehicle fresh;
+    if (vpresets::spawnFromPreset(p, modelKey, pos, head, v, &fresh) && game::exists(fresh)) {
+        game::teleport(fresh, pos);
+        ENTITY::SET_ENTITY_HEADING(fresh, head);
+        VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY(fresh, FALSE, 0, FALSE);
+        if (game::exists(me)) {
+            PED::SET_PED_INTO_VEHICLE(me, fresh, seat);
+            for (int i = 0; i < 20 && game::vehicle() != fresh; ++i) WAIT(0);
+        }
+        if (speed > 1.5f && game::vehicle() == fresh) {
+            VEHICLE::SET_VEHICLE_FORWARD_SPEED(fresh, speed, FALSE);
+        }
+        // Kerosene made the new one, whatever the old one was: Despawn Previous and the Spawn Limit count it.
+        g_spawned.erase(std::remove(g_spawned.begin(), g_spawned.end(), v), g_spawned.end());
+        g_spawned.push_back(fresh);
+        g_rebuilt.erase(std::remove_if(g_rebuilt.begin(), g_rebuilt.end(), [](const Vehicle& o) { return !game::exists(o); }),
+                        g_rebuilt.end());
+        g_rebuilt.push_back(fresh);
+        if (g_last == v) {
+            g_last = fresh;
+            g_lastName = label;
+        }
+        cleanupReplacedVehicle(v);
+        rememberPreset(fresh, p);
+        vshop::forgetCar();
+        if (vtrackers::enabled()) vtrackers::watch(fresh, true, label);
+        return fresh;
+    }
+    if (game::exists(v)) {
+        ENTITY::SET_ENTITY_COLLISION(v, TRUE, TRUE, FALSE);
+        ENTITY::FREEZE_ENTITY_POSITION(v, FALSE);
+    }
+    return Vehicle{};
+}
+
 void applyVariantPreset(const Vehicle& v, const vvariants::Entry& entry, int idx, int total) {
     if (!game::exists(v)) return util::notify("Get in a vehicle first");
     if (!vpresets::supported()) return util::notify(i18n::tr("Presets need natives this game build doesn't have").c_str());
@@ -1206,42 +1254,7 @@ void applyVariantPreset(const Vehicle& v, const vvariants::Entry& entry, int idx
         const uint64_t modelKey = game::modelOf(v);
         jobs::post(i18n::tr("Switching vehicle variant").c_str(), [v, modelKey, entry, p, idx, total] {
             if (!game::exists(v)) return;
-            const Ped me = game::me();
-            const Vector3 pos = game::coords(v);
-            const float head = game::heading(v);
-            const float speed = ENTITY::GET_ENTITY_SPEED(v);
-            const int seat = playerSeatIn(v);
-
-            // Hold the old vehicle still and non-colliding so the rebuilt preset spawns cleanly on the same spot.
-            ENTITY::FREEZE_ENTITY_POSITION(v, TRUE);
-            ENTITY::SET_ENTITY_COLLISION(v, FALSE, FALSE, FALSE);
-
-            Vehicle fresh;
-            if (vpresets::spawnFromPreset(p, modelKey, pos, head, v, &fresh) && game::exists(fresh)) {
-                game::teleport(fresh, pos);
-                ENTITY::SET_ENTITY_HEADING(fresh, head);
-                VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY(fresh, FALSE, 0, FALSE);
-                if (game::exists(me)) {
-                    PED::SET_PED_INTO_VEHICLE(me, fresh, seat);
-                    for (int i = 0; i < 20 && game::vehicle() != fresh; ++i) WAIT(0);
-                }
-                if (speed > 1.5f && game::vehicle() == fresh) {
-                    VEHICLE::SET_VEHICLE_FORWARD_SPEED(fresh, speed, FALSE);
-                }
-                // Kerosene made the new one, whatever the old one was: Despawn Previous and the Spawn Limit count it.
-                g_spawned.erase(std::remove(g_spawned.begin(), g_spawned.end(), v), g_spawned.end());
-                g_spawned.push_back(fresh);
-                g_rebuilt.erase(std::remove_if(g_rebuilt.begin(), g_rebuilt.end(), [](const Vehicle& o) { return !game::exists(o); }),
-                                g_rebuilt.end());
-                g_rebuilt.push_back(fresh);
-                if (g_last == v) {
-                    g_last = fresh;
-                    g_lastName = entry.label;
-                }
-                cleanupReplacedVehicle(v);
-                rememberPreset(fresh, p);
-                vshop::forgetCar();
-                if (vtrackers::enabled()) vtrackers::watch(fresh, true, entry.label);
+            if (const Vehicle fresh = rebuiltAs(v, modelKey, p, entry.label); fresh.valid()) {
                 g_versionText = util::fmt("%d of %d", idx + 1, total);
                 util::log("variants: rebuilt %s whole (preset 0x%08X, kit 0x%08X, %d of %d)",
                           entry.label.c_str(), p, vpresets::kitOf(fresh), idx + 1, total);
@@ -1250,10 +1263,8 @@ void applyVariantPreset(const Vehicle& v, const vvariants::Entry& entry, int idx
                 return;
             }
 
-            // Fallback: restore collision & apply preset live onto the existing vehicle.
+            // Fallback: the preset live onto the existing vehicle.
             if (game::exists(v)) {
-                ENTITY::SET_ENTITY_COLLISION(v, TRUE, TRUE, FALSE);
-                ENTITY::FREEZE_ENTITY_POSITION(v, FALSE);
                 vpresets::applyKeepingBody(v, p);
                 rememberPreset(v, p);
                 vshop::forgetCar();
@@ -1285,6 +1296,38 @@ void applyVariantPreset(const Vehicle& v, const vvariants::Entry& entry, int idx
               entry.label.c_str(), p, entry.kit, idx + 1, total);
     util::notify(i18n::tr("Applied %s (%d of %d)").c_str(), entry.label.c_str(), idx + 1, total);
     ui::refresh();
+}
+
+// A variant of your own, on the vehicle you're in: built whole from the preset it came from (a turret needs that), then every
+// part as you saved it. With no preset known, its parts go on the vehicle as it is.
+void applyOwnVariant(const vsaved::UserVariant& u) {
+    const Vehicle v = needVehicle();
+    if (!v.valid()) return;
+    const bool whole = g_variantRebuild && u.preset && vpresets::canSpawnFromPreset() && currentPresetOf(v) != u.preset;
+    jobs::post(i18n::tr("Switching vehicle variant").c_str(), [v, u, whole] {
+        if (!game::exists(v)) return;
+        Vehicle on = v;
+        bool built = false;
+        if (whole)
+            if (const Vehicle fresh = rebuiltAs(v, game::modelOf(v), u.preset, u.name); fresh.valid()) on = fresh, built = true;
+        vsaved::dress(on, u.id, built, false);
+        for (int f = 0; f < 10 && game::exists(on); ++f) WAIT(0);
+        if (!game::exists(on)) return;
+        if (!built && u.preset) rememberPreset(on, u.preset);
+        vshop::forgetCar();
+        const uint32_t kit = vpresets::kitOf(on);
+        util::log("variants: yours, %s: %s, kit %08X now, %08X saved", u.name.c_str(), built ? "built whole" : "put on", kit, u.kit);
+        if (u.kit && kit && kit != u.kit) util::notify("%s: its parts are on, but the game kept the vehicle's own mod kit", u.name.c_str());
+        ui::refresh();
+    });
+}
+bool wearing(const Vehicle& v, const vsaved::UserVariant& u) {
+    vmods::Info in;
+    std::vector<vmods::Part> parts;
+    if (u.parts.empty() || !vmods::inspect(Entity(v), &in) || vmods::kit(in) != u.kit || !vmods::parts(in, &parts)) return false;
+    std::set<uint32_t> on;
+    for (const vmods::Part& p : parts) on.insert(p.hash);
+    return std::all_of(u.parts.begin(), u.parts.end(), [&](uint32_t p) { return on.count(p) != 0; });
 }
 
 void cycleAllVariants(int dir) {
@@ -1412,12 +1455,14 @@ struct GhostAsk {
     uint64_t key = 0;     // its model
     uint32_t preset = 0;  // a variant: built from this
     std::string setup;    // a Spawner row: its version, as the Spawner puts it on
+    int own = 0;          // a variant of yours: its parts go on after
 };
 uint64_t g_ghostRow = 0;   // what g_ghost shows
 float g_ghostTurn = 0.f;
 float g_previewGround = 0.f;  // the ground under it (previewSpot)
 uint64_t g_rowsModel = 0;  // the model the variant rows below are for
 std::map<int, uint32_t> g_variantRows, g_lookRows;  // row -> the preset it stands for
+std::map<int, vsaved::UserVariant> g_ownRows;       // row -> the variant of yours it stands for
 std::map<int, std::string> g_versionRows;           // Versions: row -> "key|setup", as a Spawner row's thing
 
 void ghostLook(const Vehicle& v) {
@@ -1434,6 +1479,15 @@ GhostAsk ghostWanted(int off = 0) {  // off: the row that many further down
     if (!game::exists(ref)) return {};
     GhostAsk a;
     if (page == g_variantsMenu || page == g_variantLiveriesMenu) {
+        if (const auto mine = g_ownRows.find(sel); page == g_variantsMenu && mine != g_ownRows.end()) {
+            const Vehicle in = game::vehicle();
+            if (!g_ghostVariants || !vpresets::canPreview() || !game::exists(in) || game::modelOf(in) != g_rowsModel) return {};
+            a.key = g_rowsModel;
+            a.row = 0x4000000000000000ull | uint32_t(mine->second.id);  // never a preset's 32 bits, nor a Spawner row's
+            a.own = mine->second.id;
+            if (vpresets::canSpawnFromPreset()) a.preset = mine->second.preset;
+            return a;
+        }
         const auto& rows = page == g_variantsMenu ? g_variantRows : g_lookRows;
         const auto it = rows.find(sel);
         const Vehicle v = game::vehicle();
@@ -1478,7 +1532,9 @@ bool ghostBuild(const GhostAsk& a, Vehicle* out) {  // worker fiber
     bool ok = false;
     if (a.preset) {
         ok = vpresets::spawnFromPreset(a.preset, a.key, up, game::heading(ref), game::vehicle(), out);
-    } else if (game::modelValid(a.key) || game::modelIsVehicle(a.key)) {
+    }
+    const bool built = ok;
+    if (!ok && (!a.preset || a.own) && (game::modelValid(a.key) || game::modelIsVehicle(a.key))) {
         game::requestModel(a.key);  // looked at every frame, and only while it's still the row you're on (ghostTick asked already)
         for (const double until = util::now() + 3.0; !game::modelLoaded(a.key) && util::now() < until && ghostWanted().row == a.row;) WAIT(0);
         if (ghostWanted().row == a.row) ok = game::createHelperVehicle(a.key, up, game::heading(ref), out);
@@ -1490,6 +1546,10 @@ bool ghostBuild(const GhostAsk& a, Vehicle* out) {  // worker fiber
     ENTITY::FREEZE_ENTITY_POSITION(*out, TRUE);
     ENTITY::SET_ENTITY_INVINCIBLE(*out, TRUE);
     if (!a.setup.empty()) applySetup(*out, a.key, a.setup, "preview", true);
+    if (a.own) {
+        vsaved::dress(*out, a.own, built, true);
+        vshop::forgetCar();
+    }
     return game::exists(*out);
 }
 
@@ -1765,12 +1825,38 @@ int buildVariantLiveriesMenu() {
     return g_variantLiveriesMenu;
 }
 
+int g_ownMenu = -1;
+int buildOwnVariantsMenu() {  // Rename or Delete
+    if (g_ownMenu >= 0) return g_ownMenu;
+    g_ownMenu = ui::create("My Saved Variants", "vehicle_variants");
+    ui::get(g_ownMenu).remember = false;
+    ui::get(g_ownMenu).noSearch = true;
+    ui::get(g_ownMenu).rebuild = [](ui::Menu& m) {
+        const Vehicle v = game::vehicle();
+        if (game::exists(v))
+            for (const vsaved::UserVariant& u : vsaved::variantsOf(game::modelOf(v))) {
+                m.action(util::fmt(i18n::tr("Rename %s").c_str(), u.name.c_str()), "Type a new name.", [u] {
+                    ui::textInput(i18n::tr("New name:"), u.name, [id = u.id](const std::string& typed) {
+                        if (vsaved::renameVariant(id, typed)) ui::refresh();
+                    });
+                });
+                m.action(util::fmt(i18n::tr("Delete %s").c_str(), u.name.c_str()), "Takes it off the list for good.", [u] {
+                    if (vsaved::deleteVariant(u.id)) util::notify("Deleted %s", u.name.c_str());
+                    ui::refresh();
+                });
+            }
+        if (m.items.empty()) m.info("None Saved", "Variants you save for the vehicle you're in are listed here.");
+    };
+    return g_ownMenu;
+}
+
 int buildVariantsMenu() {
     if (g_variantsMenu >= 0) return g_variantsMenu;
-    const int liveriesPage = buildVariantLiveriesMenu();
+    const int liveriesPage = buildVariantLiveriesMenu(), ownPage = buildOwnVariantsMenu();
     g_variantsMenu = ui::create("Variants & Presets", "vehicle_variants");
-    ui::get(g_variantsMenu).rebuild = [liveriesPage](ui::Menu& m) {
+    ui::get(g_variantsMenu).rebuild = [liveriesPage, ownPage](ui::Menu& m) {
         g_variantRows.clear();
+        g_ownRows.clear();
         m.toggle("Preview", &g_ghostVariants,
                  "Shows the highlighted variant in front of your vehicle, see-through and turning slowly, before you pick it. "
                  "It moves with you. Works on the Look rows of Liveries & Factory Paints too.")
@@ -1801,6 +1887,22 @@ int buildVariantsMenu() {
 
         m.link("Liveries & Factory Paints...", liveriesPage,
                "Switch individual liveries, wraps, and factory paints across all kits for this vehicle.");
+
+        m.action("Save Current as Variant",
+                 "Keeps the vehicle you're in as it is now (mod kit, paint, every part) as a variant of your own. It's listed here "
+                 "whenever you're in this vehicle, marked Saved by You.",
+                 [title] {
+                     if (vsaved::saveVariant(game::vehicle(), title)) ui::refresh();
+                 });
+        const std::vector<vsaved::UserVariant> own = vsaved::variantsOf(g_rowsModel);
+        for (const vsaved::UserVariant& u : own) {
+            const bool on = wearing(v, u);
+            m.action(u.name, util::fmt(i18n::tr("Saved by you on %s, mod kit %08X. Puts it on the vehicle you're in.").c_str(), u.when.c_str(), u.kit),
+                     [u] { applyOwnVariant(u); })
+                .val([on] { return i18n::tr(on ? "Saved by You, Active" : "Saved by You"); });
+            if (!on) g_ownRows[int(m.items.size()) - 1] = u;
+        }
+        if (!own.empty()) m.link("Rename or Delete Saved Variants", ownPage, "The ones you saved for this vehicle.");
 
         if (cat.entries.empty()) {
             m.info("No Variants Listed",

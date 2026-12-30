@@ -5816,6 +5816,12 @@ static int featureRun(const std::string& what) {
     h.preset = [] { return g_applied.count(g_playerVeh) ? g_applied[g_playerVeh] : 0u; };
     h.shop = [](const std::map<uint32_t, uint32_t>& slots, const std::set<uint32_t>& takes) { g_simShop = true, g_simItemSlot = slots, g_simTakes = takes; };
     h.fitted = [](uint32_t slot, int64_t put) { auto& s = g_simFitted[g_playerVeh][slot]; if (put >= 0) s = uint32_t(put); return s; };
+    h.parts = [](uint32_t kit) {
+        vmods::simReset(true, kit);
+        for (const auto& [item, slot] : g_simItemSlot) vmods::simCatalogItem(item, slot), vmods::simSlot(slot, {item});
+        vmods::simHooks([](uint64_t car, uint32_t item) { if (g_simItemSlot.count(item)) g_simFitted[car][g_simItemSlot[item]] = item; },
+                        [](uint64_t car) { std::vector<uint32_t> v; for (auto& [s, it] : g_simFitted[car]) if (it) v.push_back(it); return v; });
+    };
     h.newYou = [] { const uint64_t n = 0x7E570000 + g_playerPed % 0x1000 + 1; W[n] = W[g_playerPed]; g_playerPed = n; g_simNewYou = true; };
     h.clock = [](int seconds) { g_wfEpoch0 += seconds; };
     h.stolen = [] { return g_simStolen.count(g_playerVeh) > 0; };

@@ -269,7 +269,7 @@ void rememberStock(const Vehicle& v, uint32_t slot, int64_t cur) {
 
 // Fits waiting for their check, and batches (Full Upgrade, a saved vehicle) that say how many took when all are checked.
 struct Pending { Vehicle v; uint32_t slot = 0, item = 0; double at = 0; bool added = false; int batch = 0; };
-struct Batch { int id = 0; std::string what; int total = 0, done = 0, took = 0; bool noForce = false; };
+struct Batch { int id = 0; std::string what; int total = 0, done = 0, took = 0; bool noForce = false, quiet = false; };
 std::vector<Pending> g_pending;
 std::vector<Batch> g_batches;
 int g_nextBatch = 1, g_openBatch = 0;
@@ -304,7 +304,7 @@ void finish(int batch, bool took) {
         b.took += took ? 1 : 0;
         if (b.done >= b.total) {
             util::log("mod shop: %s: %d of %d parts in their slots", b.what.c_str(), b.took, b.total);
-            util::notify(i18n::tr("%s: %d of %d parts on").c_str(), b.what.c_str(), b.took, b.total);
+            if (!b.quiet) util::notify(i18n::tr("%s: %d of %d parts on").c_str(), b.what.c_str(), b.took, b.total);
             g_batches.erase(g_batches.begin() + long(i));
         }
         return;
@@ -1053,7 +1053,10 @@ void forgetCar() {
     forgetNowParts();
 }
 
-void beginBatch(const std::string& what) { g_batches.push_back({g_openBatch = g_nextBatch++, what, 0, 0, 0}); }
+void beginBatch(const std::string& what, bool quiet) {
+    g_batches.push_back({g_openBatch = g_nextBatch++, what, 0, 0, 0});
+    g_batches.back().quiet = quiet;
+}
 void endBatch() {
     for (size_t i = 0; i < g_batches.size(); ++i)
         if (g_batches[i].id == g_openBatch && g_batches[i].total == 0) g_batches.erase(g_batches.begin() + long(i));

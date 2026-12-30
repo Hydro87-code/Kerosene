@@ -18,6 +18,8 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <ctime>
+#include <map>
 
 namespace vsaved {
 namespace {
@@ -177,7 +179,7 @@ void saveInto(int slot, bool askName) {
 }
 
 // Puts a saved vehicle's version and parts on a car of its model. Worker fiber: waits frames between the steps.
-void restore(const Vehicle& v, const Saved& s) {
+void restore(const Vehicle& v, const Saved& s, bool quiet = false) {
     if (!game::exists(v)) return;
     for (int i = 0; i < 3 && game::exists(v); ++i) WAIT(0);
     // 1. The kit: its preset, else the first preset of the saved kit, when the car isn't on that kit already.
@@ -194,7 +196,7 @@ void restore(const Vehicle& v, const Saved& s) {
     }
     if (!game::exists(v)) return;
     // 2. Every slot as it was (the checks count them: vshop::tick).
-    vshop::beginBatch(s.name);
+    vshop::beginBatch(s.name, quiet);
     for (const auto& kv : s.slots)
         if (vshop::readSlot(v, kv.first) != int64_t(kv.second)) vshop::fit(v, kv.first, kv.second, false);
     vshop::endBatch();
@@ -312,7 +314,109 @@ void buildPicker(ui::Menu& m, int kind) {
     }
     if (kind != 0 && m.items.empty()) m.info("No Saved Vehicles", "");
 }
+
+// ---- variants of your own ----
+// variant.N = a slot's line, then |date. Read once and kept: the page asks for them on every rebuild.
+constexpr int kMostVariants = 200;
+constexpr const char* kVariantsHeader =
+    "# Kerosene: variants saved by you (Vehicle > Variants & Presets): variant.N = name|model|key|kit|preset|dirt|slot:part,...|part,...|date\n";
+std::wstring variantsPath() { return util::dataDir() + L"variants_saved.ini"; }
+struct Own { Saved car; std::string when; };
+std::map<int, Own>& own() {
+    static std::map<int, Own> s_own;
+    static bool s_read = false;
+    if (!s_read) {
+        s_read = true;
+        util::Ini ini;
+        ini.load(variantsPath());
+        for (const auto& kv : ini.kv) {
+            if (kv.first.rfind("variant.", 0) != 0) continue;
+            const int id = atoi(kv.first.c_str() + 8);
+            Own o;
+            o.car = decode(kv.second);
+            const std::vector<std::string> f = util::split(kv.second, '|');
+            if (f.size() > 8) o.when = util::trim(f[8]);
+            if (id > 0 && !o.car.empty()) s_own[id] = std::move(o);
+        }
+    }
+    return s_own;
+}
+bool writeOwn() {
+    util::Ini ini;
+    for (const auto& kv : own()) ini.set(util::fmt("variant.%d", kv.first), encode(kv.second.car) + "|" + kv.second.when);
+    return ini.save(variantsPath(), kVariantsHeader);
+}
 }  // namespace
+
+std::vector<UserVariant> variantsOf(uint64_t modelKey) {
+    std::vector<UserVariant> out;
+    for (const auto& kv : own())
+        if (kv.second.car.key == modelKey)
+            out.push_back({kv.first, kv.second.car.name, kv.second.when, kv.second.car.kit, kv.second.car.preset, kv.second.car.parts});
+    return out;
+}
+
+int saveVariant(const Vehicle& v, const std::string& title) {
+    if (!game::exists(v)) return util::notify("Get in a vehicle first"), 0;
+    if (int(own().size()) >= kMostVariants) return util::notify("You have %d saved variants: delete one first", kMostVariants), 0;
+    Own o;
+    std::string why;
+    capture(v, &o.car, &why);
+    if (!why.empty()) return util::notify("Couldn't save it: this vehicle's parts can't be read"), 0;
+    vmods::Info in;
+    const uint32_t made = vmods::inspect(Entity(v), &in) ? vmods::preset(in) : 0;
+    if (!o.car.preset) o.car.preset = made;  // listed or not: the kit may come with no other
+    if (!o.car.preset && o.car.kit) {
+        const std::vector<uint32_t> of = vpresets::possibleForItem(o.car.kit);
+        if (!of.empty()) o.car.preset = of.front();
+    }
+    const std::vector<UserVariant> had = variantsOf(o.car.key);
+    for (int n = int(had.size()) + 1;; ++n) {  // a name that's free
+        o.car.name = clean(util::fmt(i18n::tr("%s, My Variant %d").c_str(), title.c_str(), n));
+        if (std::none_of(had.begin(), had.end(), [&](const UserVariant& u) { return u.name == o.car.name; })) break;
+    }
+    const time_t t = time(nullptr);
+    char day[16] = {};
+    if (const tm* l = localtime(&t)) strftime(day, sizeof day, "%Y-%m-%d", l);
+    o.when = day;
+    const int id = own().empty() ? 1 : own().rbegin()->first + 1;
+    own()[id] = o;
+    if (!writeOwn()) {
+        own().erase(id);
+        return util::notify("Couldn't write variants_saved.ini"), 0;
+    }
+    util::log("variants: saved by you: %s (kit %08X, preset %08X, made from %08X, %zu slots, %zu parts)", o.car.name.c_str(), o.car.kit,
+              o.car.preset, made, o.car.slots.size(), o.car.parts.size());
+    util::notify("Saved %s: it's listed whenever you're in this vehicle", o.car.name.c_str());
+    return id;
+}
+
+bool renameVariant(int id, const std::string& name) {
+    const auto it = own().find(id);
+    if (it == own().end() || clean(name).empty()) return false;
+    const std::string was = it->second.car.name;
+    it->second.car.name = clean(name);
+    if (writeOwn()) return true;
+    it->second.car.name = was;
+    return util::notify("Couldn't write variants_saved.ini"), false;
+}
+bool deleteVariant(int id) {
+    const auto it = own().find(id);
+    if (it == own().end()) return false;
+    const Own was = it->second;
+    own().erase(it);
+    if (writeOwn()) return true;
+    own()[id] = was;
+    return util::notify("Couldn't write variants_saved.ini"), false;
+}
+
+void dress(const Vehicle& v, int id, bool built, bool quiet) {
+    const auto it = own().find(id);
+    if (it == own().end()) return;
+    Saved s = it->second.car;  // a copy: this waits frames
+    if (built) s.preset = 0;
+    restore(v, s, quiet);
+}
 
 std::string usedText() {
     const int n = used();
