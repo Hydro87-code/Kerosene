@@ -291,6 +291,18 @@ static bool ownCheck(featsim::Harness& h) {
     const uint64_t old = game::vehicle().a;
     CHK(two.size() == 2 && h.select(two[1].name), "onto a fresh Rhino"); tap(0x1000); h.frames(500);
     CHK(game::vehicle().a != old && h.preset() == preset && h.fitted(kPaint, -1) == kNoose, "built whole, and dressed");
+    const uint64_t again = game::vehicle().a;  // the same preset already: still built anew
+    page(); CHK(h.select(two[1].name), "once more"); tap(0x1000); h.frames(500);
+    CHK(game::vehicle().a != again && h.fitted(kPaint, -1) == kNoose, "rebuilt although it's that preset already");
+    rhino("rhino", 0x44A336BFu); page();  // the first one has no preset
+    const uint64_t plain = game::vehicle().a;
+    CHK(h.select(two[0].name), "the one without a preset"); tap(0x1000); h.frames(500);
+    CHK(game::vehicle().a != plain && h.fitted(kPaint, -1) == kNoose, "is rebuilt too, from another of the model's");
+    rhino("rhino", 0x205A1DACu); page();
+    const uint64_t kit = game::vehicle().a;
+    h.notes->clear();
+    CHK(h.select(two[0].name), "on a vehicle with its kit"); tap(0x1000); h.frames(500);
+    CHK(game::vehicle().a == kit && noted("couldn't be rebuilt"), "none to build it from: the kit isn't given up, and it says so");
     h.whole(false);
 
     CHK(vsaved::renameVariant(1, "NOOSE | Rhino"), "renamed"); page();

@@ -1302,25 +1302,42 @@ void applyVariantPreset(const Vehicle& v, const vvariants::Entry& entry, int idx
     ui::refresh();
 }
 
-// A variant of your own, on the vehicle you're in: built whole from the preset it came from (a turret needs that), then every
-// part as you saved it. With no preset known, its parts go on the vehicle as it is.
+// The preset to build a saved variant from: the one it came from, or any other on its mod kit. With none on that kit, one of the
+// model's others, unless the vehicle you're in has the kit already: a new one would lose it. 0: none.
+uint32_t presetToBuild(const Vehicle& v, const vsaved::UserVariant& u) {
+    if (u.preset) return u.preset;
+    const vvariants::Catalog cat = variantsFor(v);
+    if (u.kit) {
+        for (const vvariants::Entry& e : cat.entries) if (e.kit == u.kit && !vpresets::bodyless(e.preset)) return e.preset;
+        for (uint32_t p : vpresets::possibleForItem(u.kit)) if (p) return p;
+        if (vpresets::kitOf(v) == u.kit) return 0;
+    }
+    for (const vvariants::Entry& e : cat.entries) if (!vpresets::bodyless(e.preset)) return e.preset;
+    return 0;
+}
+
+// A variant of your own, on the vehicle you're in. Rebuild Vehicle on: built whole first, always (a turret needs that), then every
+// part as you saved it. Off, or with no preset to build from: its parts go on the vehicle as it is.
 void applyOwnVariant(const vsaved::UserVariant& u) {
     const Vehicle v = needVehicle();
     if (!v.valid()) return;
-    const bool whole = g_variantRebuild && u.preset && vpresets::canSpawnFromPreset() && currentPresetOf(v) != u.preset;
-    jobs::post(i18n::tr("Switching vehicle variant").c_str(), [v, u, whole] {
+    const uint32_t from = g_variantRebuild && vpresets::canSpawnFromPreset() ? presetToBuild(v, u) : 0;
+    if (g_variantRebuild && !from) util::log("variants: yours, %s: no preset to build kit %08X from", u.name.c_str(), u.kit);
+    jobs::post(i18n::tr("Switching vehicle variant").c_str(), [v, u, from] {
         if (!game::exists(v)) return;
         Vehicle on = v;
         bool built = false;
-        if (whole)
-            if (const Vehicle fresh = rebuiltAs(v, game::modelOf(v), u.preset, u.name); fresh.valid()) on = fresh, built = true;
+        if (from) {
+            if (const Vehicle fresh = rebuiltAs(v, game::modelOf(v), from, u.name); fresh.valid()) on = fresh, built = true;
+        }
+        if (g_variantRebuild && !built) util::notify("%s: it couldn't be rebuilt, so its parts go on this vehicle", u.name.c_str());
         vsaved::dress(on, u.id, built, false);
         for (int f = 0; f < 10 && game::exists(on); ++f) WAIT(0);
         if (!game::exists(on)) return;
         if (!built && u.preset) rememberPreset(on, u.preset);
         vshop::forgetCar();
         const uint32_t kit = vpresets::kitOf(on);
-        util::log("variants: yours, %s: %s, kit %08X now, %08X saved", u.name.c_str(), built ? "built whole" : "put on", kit, u.kit);
+        util::log("variants: yours, %s: %s (preset %08X), kit %08X now, %08X saved", u.name.c_str(), built ? "built whole" : "put on", from, kit, u.kit);
         if (u.kit && kit && kit != u.kit) util::notify("%s: its parts are on, but the game kept the vehicle's own mod kit", u.name.c_str());
         ui::refresh();
     });

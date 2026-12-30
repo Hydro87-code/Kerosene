@@ -27,7 +27,7 @@ namespace {
 // What each of Kerosene's per-frame steps costs on the game's script thread, logged every 10 s (ViceHook.log, "perf:"):
 // the whole frame's average and worst, and the five steps that took the most. Off: nothing is timed (one flag read a step).
 namespace perf {
-bool g_on = false;
+bool g_on = false, g_always = false;  // always: perf_log=1, not only while the menu or Noclip is used
 struct Step { const char* name; double sum, worst; };
 Step g_steps[64];
 int g_count = 0;
@@ -56,6 +56,10 @@ void frameEnd(double now) {
     g_menu += ui::isOpen(), g_fly += noclip::active();
     if (g_since < 0) g_since = now;
     if (now - g_since < 10.0 || g_frames == 0) return;
+    if (!g_always && !g_menu && !g_fly) {  // nothing of ours was in use: no line
+        g_count = 0, g_frameSum = g_frameWorst = 0, g_frames = 0, g_since = now;
+        return;
+    }
     Step top[5] = {};
     for (int i = 0; i < g_count; ++i) {
         Step s = g_steps[i];
@@ -208,7 +212,7 @@ void uiMain() {
         util::Ini ini;
         ini.load(util::dataDir() + L"settings.ini");
         const int perfLog = ini.geti("perf_log", -1);  // not set: on in this test build, Kerosene's own steps only
-        perf::g_on = perfLog != 0;
+        perf::g_on = perfLog != 0, perf::g_always = perfLog > 0;
         if (perfLog > 0) {
             util::log("perf: perf_log=1: Kerosene's per-frame steps are timed and logged every 10 s");
             // ViceHook 0.3.4 times its own share too (the overlay's repaints, keys and pads): one switch for both.
