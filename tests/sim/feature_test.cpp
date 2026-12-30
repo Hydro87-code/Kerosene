@@ -1,0 +1,584 @@
+// The simulator's feature runs (KEROSENE_SIM_FEATURE=<what>): variants and their previews, the previews that go along with
+// you, a meal's buffs, Replace a Garage Vehicle, and Noclip with the controller. Worked with the pad, as you would.
+#include "kerosene.h"
+#include "feature_harness.h"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <fstream>
+#include <map>
+#include <set>
+#include <string>
+#include <thread>
+
+namespace featsim {
+Tally g_tally;
+
+// A polygon as the overlay takes it: one strip per run of pixel rows with the same edges (half a pixel apart or less).
+void poly(const float* xy, int n, uint32_t c) {
+    if ((c & 0xFFu) == 0) return;
+    ++g_tally.polys;
+    float y0 = 1e9f, y1 = -1e9f;
+    for (int i = 0; i < n; ++i) y0 = std::min(y0, xy[2 * i + 1] * 1080.f), y1 = std::max(y1, xy[2 * i + 1] * 1080.f);
+    float l0 = -1e9f, r0 = -1e9f;
+    for (float y = std::floor(y0 + .5f) + .5f; y < y1; y += 1.f) {
+        float l = 1e9f, r = -1e9f;
+        for (int i = 0; i < n; ++i) {
+            const float ax = xy[2 * i] * 1920.f, ay = xy[2 * i + 1] * 1080.f;
+            const float bx = xy[2 * ((i + 1) % n)] * 1920.f, by = xy[2 * ((i + 1) % n) + 1] * 1080.f;
+            if ((ay <= y) == (by <= y)) continue;
+            const float x = ax + (y - ay) * (bx - ax) / (by - ay);
+            l = std::min(l, x), r = std::max(r, x);
+        }
+        ++g_tally.polyRows;
+        if (r > l && (std::fabs(l - l0) >= .5f || std::fabs(r - r0) >= .5f)) ++g_tally.items, l0 = l, r0 = r;
+    }
+}
+void maskOn(const uint8_t*, int, int) { ++g_tally.masks; }
+void maskOff() {}
+}  // namespace featsim
+
+namespace ui { int testPageByTitle(const char* title); }
+// With the menu open the game gets nothing of the d-pad; and flying has the whole pad.
+static void padCheck(featsim::Harness& h) {
+#define CHK(cond, ...) h.check(cond, util::fmt(__VA_ARGS__))
+    constexpr int kUp = 1, kDown = 2, kLeft = 4, kRight = 8, kL1 = 0x100, kR1 = 0x200, kCross = 0x1000, kCircle = 0x2000, kSquare = 0x4000,
+                  kTriangle = 0x8000, kTouch = 0x20;
+    auto tap = [&](int b) { h.pad(b); h.frames(3); h.pad(0); h.frames(3); };
+    auto hold = [&](int b, double s) { h.pad(b); h.frames(int(s * 60)); h.pad(0); h.frames(3); };
+    auto saved = [](const char* key) { util::Ini ini; ini.load(util::dataDir() + L"settings.ini"); return ini.getf(key, -1.f); };
+    auto is = [](const std::set<uint32_t>& s, const char* n) { return s.count(util::joaat(n)) != 0; };
+    auto at = [] { return game::coords(game::me()); };
+
+    printf("== the open menu has the d-pad\n");
+    CHK(h.off().empty(), "menu closed: nothing of the game's is off");
+    h.toggleMenu(); h.frames(20);
+    CHK(ui::isOpen(), "RB + Left opens it");
+    for (int b : {0, kUp, kDown, kLeft, kRight}) {
+        h.pad(b); h.frames(2);
+        const auto m = h.off();
+        CHK(is(m, "INPUT_PHONE") && is(m, "INPUT_CHARACTER_WHEEL") && is(m, "INPUT_VEH_RADIO_WHEEL") && is(m, "INPUT_VEH_HEADLIGHT") && (h.blocked() & VH_BLOCK_PAD_NAV),
+            "phone, character wheel, radio and headlights are off with %d held", b);
+        CHK(!is(m, "INPUT_MOVE_LR") && !is(m, "INPUT_VEH_ACCELERATE") && !is(m, "INPUT_LOOK_LR"), "walking, driving and looking aren't");
+        h.pad(0); h.frames(3);
+    }
+    ui::close(); h.frames(60);
+    CHK(h.off().empty(), "closed: all of it is the game's again");
+
+    printf("== Noclip has the whole controller\n");
+    auto s = h.off();
+    CHK(s.empty(), "not flying, menu closed: nothing of the game's is off (%zu)", s.size());
+    noclip::setActive(true); h.frames(5);
+    s = h.off();
+    for (const char* n : {"INPUT_PHONE", "INPUT_SPRINT", "INPUT_JUMP", "INPUT_ENTER", "INPUT_COVER", "INPUT_ATTACK", "INPUT_AIM", "INPUT_CHARACTER_WHEEL",
+                          "INPUT_OPEN_WHEEL_MENU", "INPUT_MOVE_LR", "INPUT_MOVE_UD", "INPUT_VEH_ACCELERATE", "INPUT_VEH_BRAKE", "INPUT_VEH_EXIT",
+                          "INPUT_VEH_HORN", "INPUT_LOOK_BEHIND", "INPUT_RELOAD", "INPUT_DUCK"})
+        CHK(is(s, n), "off while flying: %s", n);
+    CHK(!is(s, "INPUT_LOOK_LR") && !is(s, "INPUT_LOOK_UD"), "the right stick still turns the camera");
+    CHK(!is(s, "INPUT_FRONTEND_PAUSE"), "Options is still the pause menu");
+    CHK((h.blocked() & VH_BLOCK_PAD_NAV) != 0, "the d-pad, Cross and Circle are kept from the game");
+    auto distance = [&](int buttons) {  // a second forward with these held
+        h.pad(buttons); h.sticks(0, 32767, 0, 0, 0, 0); h.frames(30);
+        const Vector3 a = at(); h.frames(60);
+        const float d = game::dist(a, at());
+        h.pad(0); h.sticks(0, 0, 0, 0, 0, 0); h.frames(40);
+        return d;
+    };
+    const float plain = distance(0), fast = distance(kR1), slow = distance(kL1);
+    CHK(plain > 5.f && std::fabs(fast / plain - 4.f) < 0.3f, "R1 held: four times as fast (%.1f m, %.1f m)", plain, fast);
+    CHK(std::fabs(slow / plain - 0.25f) < 0.05f, "L1 held: a quarter (%.1f m)", slow);
+    const float z0 = at().z;
+    h.sticks(0, 0, 0, 0, 0, 255); h.frames(60); h.sticks(0, 0, 0, 0, 0, 0); h.frames(30);
+    const float z1 = at().z;
+    h.sticks(0, 0, 0, 0, 255, 0); h.frames(60); h.sticks(0, 0, 0, 0, 0, 0); h.frames(30);
+    CHK(z1 > z0 + 5.f && at().z < z1 - 5.f, "R2 up, L2 down (%.1f, %.1f, %.1f)", z0, z1, at().z);
+    tap(kUp); h.frames(90);
+    CHK(std::fabs(saved("noclip_speed") - 1.5f) < 0.01f, "D-pad up: the speed a step up, saved (%.2f)", saved("noclip_speed"));
+    tap(kDown); tap(kDown); h.frames(90);
+    CHK(std::fabs(saved("noclip_speed") - 0.9f) < 0.01f, "down twice (%.2f)", saved("noclip_speed"));
+    hold(kUp, 5.0); h.frames(90);
+    CHK(std::fabs(saved("noclip_speed") - 10.f) < 0.01f, "held: it repeats, to 10x (%.2f)", saved("noclip_speed"));
+    tap(kCircle); h.frames(20);
+    CHK(noclip::active(), "a tap of Circle changes nothing");
+    h.pad(kR1); h.frames(30); h.pad(kR1 | kLeft); h.frames(5); h.pad(0); h.frames(5);
+    CHK(!ui::isOpen(), "Left while R1 has been held for speed doesn't open the menu");
+    h.toggleMenu(); h.frames(10);
+    CHK(ui::isOpen() && noclip::active(), "R1 + Left together still does");
+    const float kept = saved("noclip_speed");
+    tap(kDown); tap(kDown); h.frames(90);
+    CHK(std::fabs(saved("noclip_speed") - kept) < 0.01f, "with the menu open the d-pad is the menu's");
+    for (int i = 0; i < 6 && ui::isOpen(); ++i) { h.pad(kCircle); h.frames(60); h.pad(0); h.frames(10); }  // back out of the page it opened on
+    CHK(!ui::isOpen() && noclip::active(), "Circle held to close the menu doesn't end the flight");
+    h.pad(kCircle); h.frames(40);
+    CHK(!noclip::active(), "Circle held: Noclip ends");
+    s = h.off();
+    CHK(is(s, "INPUT_MELEE_ATTACK_LIGHT") && (h.blocked() & VH_BLOCK_PAD_NAV), "Circle still held: the game doesn't get it");
+    h.pad(0); h.frames(30);
+    s = h.off();
+    CHK(s.empty() && !(h.blocked() & VH_BLOCK_PAD_NAV), "let go: everything is the game's again (%zu)", s.size());
+
+    (void)kCross, (void)kSquare, (void)kTriangle, (void)kTouch;
+#undef CHK
+}
+
+// Variants & Presets in one model: KEROSENE_SIM_FEATURE=preview-<model>.
+static void previewCheck(featsim::Harness& h, const char* model) {
+#define CHK(c, ...) h.check(bool(c), util::fmt(__VA_ARGS__))
+    constexpr int kDown = 2, kCross = 0x1000;
+    auto tap = [&](int b) { h.pad(b); h.frames(2); h.pad(0); h.frames(2); };
+    auto noted = [&](const char* what) { return std::any_of(h.notes->begin(), h.notes->end(), [&](const std::string& s) { return s.find(what) != std::string::npos; }); };
+    printf("== the variant preview\n");
+    auto page = [](const std::string& start) {
+        for (int id = 0; id < ui::menuCount(); ++id) if (ui::get(id).title.rfind(start, 0) == 0) return id;
+        return -1;
+    };
+    const int variants = page("Variants & Presets"), liveries = page("Liveries & Factory Paints");
+    auto presetIn = [](const std::string& text) {  // "... preset 1234ABCD)..."
+        const size_t at = text.rfind("preset ");
+        if (at == std::string::npos) return 0u;
+        char* end = nullptr;
+        const uint32_t v = uint32_t(strtoul(text.c_str() + at + 7, &end, 16));
+        return end - (text.c_str() + at + 7) == 8 ? v : 0u;  // ("every preset for this vehicle" is no number)
+    };
+    {
+        h.vehicle(false); h.frames(10);
+        h.car(model); h.frames(20);
+        const auto was = h.others();
+        auto fresh = [&] {  // the cars that weren't there
+            std::map<uint64_t, uint32_t> m;
+            for (const auto& [id, preset] : h.others()) if (!was.count(id)) m[id] = preset;
+            return m;
+        };
+        ui::open(); h.frames(10); ui::push(variants); h.frames(10);
+        const auto& items = ui::get(variants).items;
+        int rows = 0, right = 0, seen = 0, bodyless = 0, none = 0;
+        bool rebuild = false;
+        for (const ui::Item& it : items) {
+            if (it.label == "Preview") CHK(it.offWhy.empty(), "%s: Preview can be used (%s)", model, it.offWhy.c_str());
+            rebuild = rebuild || it.label.find("Rebuild Vehicle") != std::string::npos;
+        }
+        CHK(rebuild, "%s: the switch for a rebuild is there", model);
+        for (int i = 0; i < int(items.size()); ++i) {
+            const uint32_t preset = presetIn(items[size_t(i)].desc);
+            if (!preset || (rows >= 8 && !vpresets::bodyless(preset))) continue;
+            for (int n = 0; n < 600 && ui::selected() != i; ++n) tap(kDown);
+            h.frames(150);
+            const auto now = fresh();
+            if (vpresets::bodyless(preset)) { ++bodyless, none += now.empty(); continue; }
+            ++rows;
+            if (now.size() == 1 && now.begin()->second == preset) ++right, seen += h.seen(now.begin()->first);
+            else printf("    row %d wants %08X: %zu cars, the first with %08X\n", i, preset, now.size(), now.empty() ? 0u : now.begin()->second);
+        }
+        CHK(rows > 1 && right == rows, "%s: each row shows one car, with that row's own preset (%d of %d)", model, right, rows);
+        CHK(seen == rows, "%s: on show and out of the way (%d of %d)", model, seen, rows);
+        CHK(none == bodyless && (bodyless > 0) == (std::string(model) == "stockade" || std::string(model) == "tempesta"), "%s: none for a preset without a body (%d of %d)", model, none, bodyless);
+        ui::close(); h.frames(150);
+        CHK(fresh().empty(), "%s: gone with the menu (%zu left)", model, fresh().size());
+        ui::open(); h.frames(10); ui::push(liveries); h.frames(10);
+        int looks = 0;
+        for (const ui::Item& it : ui::get(liveries).items) looks += it.label.rfind("Look: ", 0) == 0;
+        CHK(looks > 0, "%s: the factory looks are listed (%d)", model, looks);
+        CHK(h.select("Look: "), "%s: and can be picked", model);
+        h.frames(150);
+        CHK(fresh().size() == 1, "%s: with their preview (%zu)", model, fresh().size());
+        tap(kCross); h.frames(400);
+        CHK(noted(" look: ") || noted("no paint or livery of its own"), "%s: picking one reads it and says what it did", model);
+        ui::close(); h.frames(150);
+        CHK(fresh().empty(), "%s: and nothing is left behind (%zu)", model, fresh().size());
+    }
+#undef CHK
+}
+
+// Rebuild Vehicle: a variant built whole is swapped in for the car you're in; switched off, or where the game can't build one,
+// the car you have gets it instead.
+static bool wholeCheck(featsim::Harness& h) {
+#define CHK(c, ...) h.check(bool(c), util::fmt(__VA_ARGS__))
+    auto tap = [&](int b) { h.pad(b); h.frames(2); h.pad(0); h.frames(2); };
+    int variants = -1;
+    for (int id = 0; id < ui::menuCount(); ++id) if (ui::get(id).title.rfind("Variants & Presets", 0) == 0) variants = id;
+    h.vehicle(false); h.frames(10); h.car("apc"); h.frames(20);
+    const auto was = h.others();
+    float car[3], now[3];
+    h.where(0, car);
+    ui::open(); h.frames(10); ui::push(variants); h.frames(10);
+    const uint64_t old = game::vehicle().a;
+    auto rows = [&] { std::vector<int> v; const auto& it = ui::get(variants).items; for (int i = 0; i < int(it.size()); ++i) if (it[size_t(i)].desc.find("(kit ") != std::string::npos) v.push_back(i); return v; };
+    auto pick = [&](size_t n) { const auto r = rows(); if (n >= r.size()) return false; for (int k = 0; k < 600 && ui::selected() != r[n]; ++k) tap(2); tap(0x1000); h.frames(500); return true; };
+    CHK(rows().size() >= 2, "the APC's variants (%zu)", rows().size());
+    CHK(pick(0) && game::vehicle().a == old && h.preset(), "the game can't build one: the variant goes on your APC (%08X)", h.preset());
+    h.whole(true);
+    CHK(pick(1) && game::vehicle().valid() && game::vehicle().a != old, "it can: you're in a new one, built whole (%08X)", h.preset());
+    h.where(0, now);
+    CHK(std::fabs(now[0] - car[0]) + std::fabs(now[1] - car[1]) + std::fabs(now[2] - car[2]) < 1.f, "where the old one was");
+    const uint64_t mine = game::vehicle().a;
+    const uint32_t had = h.preset();
+    CHK(h.select("Rebuild Vehicle"), "the switch");
+    tap(0x1000);
+    CHK(pick(0) && game::vehicle().a == mine && h.preset() != had, "off: it goes on the one you're in (%08X)", h.preset());
+    h.whole(false);
+    ui::close(); h.frames(150);
+    CHK(h.others().size() == was.size(), "nothing left behind (%zu, %zu before)", h.others().size(), was.size());
+#undef CHK
+    return true;
+}
+
+// Replace a Garage Vehicle: the one picked becomes the one you're in, the others stay, and one the game can't place is refused.
+static bool garageCheck(featsim::Harness& h) {
+#define CHK(c, ...) h.check(bool(c), util::fmt(__VA_ARGS__))
+    auto tap = [&](int b) { h.pad(b); h.frames(2); h.pad(0); h.frames(2); };
+    int shop = -1;
+    for (int id = 0; id < ui::menuCount(); ++id) if (ui::get(id).title == "Mod Shop" && shop < 0) shop = id;
+    bool console = false;
+    auto garage = [&](const char* mine) {
+        ui::close(); h.frames(10);
+        h.garage({{"tempesta", 0xAAAA0001u}, {"banshee", 0xAAAA0002u}, {"stockade", 0u}}, console);
+        h.newYou();  // as after a load
+        h.car(mine); h.frames(400);
+        ui::open(); h.frames(10); ui::push(shop); h.frames(60);
+        CHK(h.select("Replace a Garage Vehicle"), "Replace a Garage Vehicle, in a %s", mine);
+        tap(0x1000); h.frames(10);
+    };
+    auto pick = [&](const std::string& name) {
+        CHK(h.select(name), "%s in the list", name.c_str());
+        tap(0x1000); h.frames(10);
+        CHK(h.select("Good to Know"), "the warning can be read");
+        CHK(h.select("Replace It"), "Replace It");
+        tap(0x1000); h.frames(150);
+    };
+    auto nameOf = [](const char* model) { for (const models::Model& m : models::list(models::VEHICLES)) if (m.name == model) return models::vehicleName(m); return std::string("?"); };
+    h.registered(false);
+    garage("patriot3");
+    pick(nameOf("banshee"));
+    CHK(h.stored(0xAAAA0002u, "patriot3", false) && h.stored(0xAAAA0001u, "tempesta", true), "the Banshee's place has the Patriot (1992), the other car stays");
+    console = true;  // from here as a console gave it (28 Dec)
+    h.requests(0, 0, 0, 0, false);  // the game's requests not found: the vehicle is replaced, the phone's name stays
+    garage("patriot3");
+    pick(nameOf("banshee"));
+    CHK(h.stored(0xAAAA0002u, "patriot3", false) && h.stored(0xAAAA0001u, "tempesta", true), "the same when only the item's data has the record");
+    {
+        const uint64_t banshee = util::modelKey("banshee"), patriot = util::modelKey("patriot3"), tempesta = util::modelKey("tempesta");
+        CHK(vgarage::phoneModel(banshee, 0, 0) == patriot && vgarage::phoneModel(tempesta, 0, 0) == tempesta, "the phone's card shows what's really in it");
+        tap(0x2000); h.frames(400);
+        CHK(h.select(nameOf("patriot3")) && !h.select(nameOf("banshee")), "the list has its real name");
+        garage("patriot3");  // an older save: the Banshee is back
+        CHK(h.select(nameOf("banshee")), "loaded in again: asked again, its own name");
+        CHK(vgarage::phoneModel(banshee, 0, 0) == banshee, "and on the card");
+        CHK(h.entries() == "tempesta:AAAA0001 banshee:AAAA0002 stockade:00000000 -", "the entries as they were: %s", h.entries().c_str());
+    }
+    {   // As a shop registers one: the entry itself is the new model's, with the same record
+        const std::string before = "tempesta:AAAA0001 banshee:AAAA0002 stockade:00000000 -";
+        const char* const after = "tempesta:AAAA0001 patriot3:AAAA0002 stockade:00000000 -";
+        const uint64_t banshee = util::modelKey("banshee");
+        auto said = [&](const char* what) { return !h.notes->empty() && h.notes->back().find(what) != std::string::npos; };
+        auto last = [&] { return h.notes->empty() ? std::string() : h.notes->back(); };
+        h.requests(1, 0, 0, 0, false);
+        garage("patriot3");
+        pick(nameOf("banshee")); h.frames(200);
+        CHK(h.entries() == after, "replaced: %s", h.entries().c_str());
+        CHK(h.stored(0xAAAA0002u, "patriot3", false) && h.records() == 2, "and the record has it");
+        CHK(said("by name too"), "said so: %s", last().c_str());
+        CHK(vgarage::phoneModel(banshee, 0, 0) == banshee, "the card has nothing to put right");
+        tap(0x2000); h.frames(400);
+        CHK(h.select(nameOf("patriot3")) && !h.select(nameOf("banshee")), "the list has it");
+        // The record goes with the old entry: stored again
+        h.requests(1, 0, 0, 0, true);
+        garage("patriot3"); pick(nameOf("banshee")); h.frames(200);
+        CHK(h.entries() == "tempesta:AAAA0001 patriot3:BBBB0001 stockade:00000000 -" && h.stored(0xBBBB0001u, "patriot3", false), "record gone with the entry: %s", h.entries().c_str());
+        // Whatever goes wrong, once: the old entry is there after it, with its record
+        const char* const kind[] = {"add", "remove", "data"};
+        for (int k = 0; k < 3; ++k)
+            {
+                h.requests(1, k, k == 2 ? 2 : 1, 3, false);
+                garage("patriot3"); pick(nameOf("banshee")); h.frames(1500);
+                const bool again = k == 2;  // the data's write is tried again
+                CHK(h.entries() == (again ? after : before.c_str()), "the %s refused once: %s", kind[k], h.entries().c_str());
+                CHK(h.stored(0xAAAA0002u, "patriot3", false), "the record is kept");
+                CHK(said(again ? "by name too" : "keeps the old name"), "said: %s", last().c_str());
+            }
+        for (int how = 0; how <= 2; ++how) {
+            h.requests(1, 2, 1, how, false);  // the first write, before anything is taken out
+            garage("patriot3"); pick(nameOf("banshee")); h.frames(1500);
+            CHK(h.entries() == before && said("keeps the old name"), "the data never taken (%d): nothing taken out: %s", how, h.entries().c_str());
+            h.requests(1, 1, 1, how, false);
+            garage("patriot3"); pick(nameOf("banshee")); h.frames(1500);
+            CHK(h.entries() == before && said("keeps the old name"), "never taken out (%d): %s", how, h.entries().c_str());
+            h.requests(1, 0, 1, how, false);
+            garage("patriot3"); pick(nameOf("banshee")); h.frames(1500);
+            CHK(said("don't save"), "gone and can't be put back (%d): %s", how, last().c_str());
+        }
+        // No entry of that model in the game
+        h.requests(1, 0, 0, 0, false); h.noItem("patriot3", true);
+        garage("patriot3"); pick(nameOf("banshee")); h.frames(200);
+        CHK(h.entries() == before && said("has no name for it"), "a model without an entry: %s", last().c_str());
+        h.noItem("patriot3", false);
+        // One replaced on beta 9: its entry put right
+        CHK(vgarage::phoneModel(banshee, 0, 0) == util::modelKey("patriot3"), "replaced as on beta 9");
+        tap(0x2000); h.frames(400);
+        CHK(h.select(nameOf("patriot3")), "in the list by its real name"); tap(0x1000); h.frames(10);
+        CHK(h.select("Correct Its Name"), "Correct Its Name"); tap(0x1000); h.frames(200);
+        CHK(h.entries() == after && h.stored(0xAAAA0002u, "patriot3", false), "put right: %s", h.entries().c_str());
+        CHK(said("calls it"), "said: %s", last().c_str());
+        CHK(vgarage::phoneModel(banshee, 0, 0) == banshee, "and forgotten");
+        // The next free spot
+        auto add = [&](const char* mine) { garage(mine); CHK(h.select("Add to the Next Free Spot"), "Add to the Next Free Spot"); tap(0x1000); h.frames(700); };
+        add("patriot3");
+        CHK(h.entries() == "tempesta:AAAA0001 banshee:AAAA0002 stockade:00000000 patriot3:BBBB0001" && h.stored(0xBBBB0001u, "patriot3", false), "added: %s", h.entries().c_str());
+        CHK(said("spot 5"), "said: %s", last().c_str());
+        h.select("Add to the Next Free Spot"); tap(0x1000); h.frames(300);
+        CHK(said("full") && h.records() == 3, "every spot taken: %s", last().c_str());
+        // A property's second garage isn't one the game looks in (the crash of 29 Dec); another property's is
+        garage("patriot3"); h.twin(false);
+        CHK(h.select("Add to the Next Free Spot"), "Add, with two garages of one property"); tap(0x1000); h.frames(700);
+        CHK(h.inTwin() == 0 && h.entries() == "tempesta:AAAA0001 banshee:AAAA0002 stockade:00000000 patriot3:BBBB0001", "put in the one in use: %s, %d in the other", h.entries().c_str(), h.inTwin());
+        h.select("Add to the Next Free Spot"); tap(0x1000); h.frames(700);
+        CHK(h.inTwin() == 0 && h.records() == 3 && said("the game can use"), "that one full: nothing added: %s", last().c_str());
+        garage("patriot3"); h.twin(true);
+        h.select("Add to the Next Free Spot"); tap(0x1000); h.frames(700);
+        CHK(h.records() == 3, "another property's garage is still used");
+        // One that's out: listed; its spot left alone while there's another; replaced as an entry of its own, the car near you removed
+        const std::string thrax = nameOf("thrax") + " (outside)", added = "tempesta:AAAA0001 banshee:AAAA0002 stockade:00000000 patriot3:BBBB0001";
+        auto outside = [&](int spot, float away) { garage("patriot3"); h.out("thrax", 0xAAAA0009u, spot, away); h.select("Read Again"); tap(0x1000); h.frames(20); };
+        auto again = [&] { h.select("Read Again"); tap(0x1000); h.frames(20); };
+        auto swap = [&] { CHK(h.select(thrax), "the one outside is in the list"); tap(0x1000); h.frames(10); CHK(h.select("Replace It"), "Replace It"); tap(0x1000); h.frames(900); };
+        outside(4, 30.f);
+        CHK(said("3 vehicles in your garages, 1 outside"), "counted: %s", last().c_str());
+        h.select("Add to the Next Free Spot"); tap(0x1000); h.frames(700);
+        CHK(h.entries() == added && h.outThere().first, "its spot is taken only as the last one: %s", h.entries().c_str());
+        outside(4, 30.f); h.twin(true);
+        h.select("Add to the Next Free Spot"); tap(0x1000); h.frames(700);
+        CHK(h.inTwin() == 1 && h.entries() == before, "another garage first: %s, %d there", h.entries().c_str(), h.inTwin());
+        outside(4, 30.f); h.twin(true); swap();
+        CHK(h.entries() == added && h.inTwin() == 0 && said("took the place of"), "replaced, in its own spot: %s: %s", h.entries().c_str(), last().c_str());
+        CHK(!h.outThere().first && h.outThere().second, "the car near you is gone, the other one of its model stays");
+        tap(0x2000); h.frames(400); again();
+        CHK(said("4 vehicles in your garages, 0 outside"), "and its entry: %s", last().c_str());
+        outside(4, 400.f); swap();
+        CHK(h.entries() == added && h.outThere().first, "far away: replaced, the car left alone");
+        outside(2, -1.f); swap();  // its spot has another by now
+        CHK(h.entries() == added, "not there, its spot taken: the next free one: %s", h.entries().c_str());
+        outside(4, 30.f); h.isOut(true); swap(); h.isOut(false);
+        CHK(h.entries() == before && said("yours already"), "in that very car: %s", last().c_str());
+        for (int how = 0; how <= 2; ++how) {
+            h.requests(1, 1, 1, how, false);
+            outside(4, 30.f); swap();
+            CHK(h.entries() == added && h.outThere().first && said("you have both"), "the old one not taken out (%d): %s", how, last().c_str());
+            h.requests(1, 0, 1, how, false);
+            outside(4, 30.f); swap(); h.frames(600);
+            CHK(h.entries() == before && h.outThere().first && said("nothing was added"), "the new one not taken (%d): the old one stays: %s", how, last().c_str());
+        }
+        h.requests(1, 0, 0, 0, false);
+        for (int k : {0, 2})
+            for (int how = 0; how <= 2; ++how) {
+                h.requests(1, k, 1, how, false);
+                add("patriot3"); h.frames(1000);
+                CHK(h.entries() == before && h.records() == 2 && said("nothing was added"), "not taken (%s, %d): %s, %d records", kind[k], how, h.entries().c_str(), h.records());
+            }
+        h.requests(0, 0, 0, 0, false);
+        add("patriot3");
+        CHK(h.entries() == before && h.records() == 2, "requests not found: nothing done");
+        h.requests(1, 0, 0, 0, false); h.registered(true); add("patriot3"); h.registered(false);
+        CHK(h.entries() == before && said("registered already"), "a registered one isn't added");
+    }
+    garage("patriot3");
+    pick(nameOf("stockade"));
+    CHK(h.stored(0xAAAA0001u, "tempesta", true) && h.stored(0xAAAA0002u, "banshee", false), "no record found: nothing changed");
+    CHK(!h.notes->empty() && h.notes->back().find("can't be found") != std::string::npos, "and it says so");
+    garage("patriot3"); h.registered(true);
+    pick(nameOf("tempesta"));
+    CHK(h.stored(0xAAAA0001u, "tempesta", true), "a registered car isn't put in twice");
+    h.registered(false);
+    std::string boat;
+    for (const models::Model& m : models::list(models::VEHICLES)) if (boat.empty() && m.category == "Boats") boat = m.name;
+    garage(boat.c_str());
+    pick(nameOf("tempesta"));
+    CHK(h.stored(0xAAAA0001u, "tempesta", true), "a boat isn't put in a garage");
+    // An empty garage: said so, with what to do; and the log button changes nothing
+    ui::close(); h.frames(10); h.garage({}, true); h.car("patriot3"); h.frames(400);
+    ui::open(); h.frames(10); ui::push(shop); h.frames(60);
+    h.select("Replace a Garage Vehicle"); tap(0x1000); h.frames(10);
+    CHK(h.select("Add to the Next Free Spot"), "an empty garage can be added to"); tap(0x1000); h.frames(300);
+    CHK(h.records() == 0 && !h.notes->empty() && h.notes->back().find("Put any car in a garage") != std::string::npos, "with no car to go by, it says what to do (%d): %s", h.records(), h.notes->back().c_str());
+    CHK(h.select("Read Again"), "Read Again, empty"); tap(0x1000); h.frames(20);
+    CHK(!h.notes->empty() && h.notes->back().find("Looked again: Your garages are empty") != std::string::npos, "it says they're empty: %s", h.notes->back().c_str());
+    garage("patriot3");
+    h.garage({{"tempesta", 0xAAAA0001u}, {"stockade", 0u}}, true);  // one gone while the page is open
+    CHK(h.select("Read Again"), "Read Again"); tap(0x1000); h.frames(20);
+    CHK(!h.notes->empty() && h.notes->back().find("Looked again: 2 vehicles in your garages, 0 outside") != std::string::npos, "it says what it found: %s", h.notes->back().c_str());
+    CHK(!h.select(nameOf("banshee")) && h.select(nameOf("tempesta")), "and the list is the new one");
+    garage("patriot3");
+    CHK(h.select("Write Garage Details to the Log"), "the log button");
+    tap(0x1000); h.frames(20);
+    CHK(h.stored(0xAAAA0001u, "tempesta", true) && h.stored(0xAAAA0002u, "banshee", false), "it changes nothing");
+    ui::close(); h.frames(30);
+#undef CHK
+    return true;
+}
+
+// Heal & Restore Vitals gives a meal's three buffs, once each, and they end.
+static bool buffCheck(featsim::Harness& h) {
+#define CHK(c, ...) h.check(bool(c), util::fmt(__VA_ARGS__))
+    const char* const kBuffs[] = {"_0xB47AFE1F79A7F3AB", "_0x5C7300FDB87C96D6", "_0x21568C7116B0B85B"};
+    auto calls = [&](uint32_t on) { std::string s; for (const char* b : kBuffs) s += util::fmt("%d ", h.count(b, on)); return s; };
+    int page = -1;
+    for (int id = 0; id < ui::menuCount(); ++id) for (const ui::Item& it : ui::get(id).items) if (it.label == "Heal & Restore Vitals" && page < 0) page = id;
+    ui::open(); h.frames(10); ui::push(page); h.frames(5);
+    CHK(h.select("Heal & Restore Vitals"), "the row");
+    CHK(calls(1) == "0 0 0 ", "nothing before (%s)", calls(1).c_str());
+    h.pad(0x1000); h.frames(2); h.pad(0); h.frames(10);
+    CHK(calls(1) == "1 1 1 ", "health, stamina and Focus on (%s)", calls(1).c_str());
+    CHK(std::any_of(h.notes->begin(), h.notes->end(), [](const std::string& s) { return s.find("food buffs for 24 game hours") != std::string::npos; }), "and it says so");
+    ui::close(); h.frames(120);
+    h.clock(23 * 3600); h.frames(120);
+    CHK(calls(0) == "0 0 0 ", "still on after 23 game hours (%s)", calls(0).c_str());
+    h.clock(-6 * 3600); h.frames(120);
+    CHK(calls(0) == "0 0 0 ", "the clock put back: still on (%s)", calls(0).c_str());
+    h.clock(2 * 3600); h.frames(120);
+    CHK(calls(0) == "1 1 1 ", "off after 24 (%s)", calls(0).c_str());
+#undef CHK
+    return true;
+}
+
+// The Ped Spawner's preview: the row you're on, along with you, never in the way and gone with the menu.
+static bool pedCheck(featsim::Harness& h) {
+#define CHK(c, ...) h.check(bool(c), util::fmt(__VA_ARGS__))
+    auto tap = [&](int b) { h.pad(b); h.frames(2); h.pad(0); h.frames(1); };
+    for (const char* m : {"cra_frog_bullamerican_m_00","cra_frog_bullcssmmghh_m_00","cra_frog_leopardsouthern_m_00","cra_frog_pig_m_00","cra_frog_treegreenamerican_m_00","cra_toad_cane_m_00","cra_toad_southern_m_00","crb_anhinga_anhinga_m_00"}) {
+        h.animal(m);
+        for (const models::Model& o : models::list(models::PEDS)) if (o.name == m) const_cast<models::Model&>(o).state = 1;
+    }
+    h.frames(20);
+    const std::vector<uint64_t> was = h.people();
+    auto ghosts = [&] { std::vector<uint64_t> v; for (uint64_t id : h.people()) if (std::find(was.begin(), was.end(), id) == was.end()) v.push_back(id); return v; };
+    ui::open(); h.frames(10);
+    ui::push(peds::spawnerMenu()); h.frames(10);
+    CHK(h.select("Preview"), "its switch");
+    CHK(h.select("Animals"), "the animals' page");
+    tap(0x1000); h.frames(10);
+    CHK(h.select("All Animals"), "all of them");
+    tap(0x1000); h.frames(10);
+    for (int i = 0; i < 3; ++i) { tap(2); h.frames(3); }
+    h.frames(60);
+    auto g = ghosts();
+    CHK(g.size() == 1 && h.seen(g[0]), "one preview of the row you're on (%zu)", g.size());
+    if (g.empty()) return true;
+    float me[3], at[3];
+    auto away = [&](uint64_t id) { h.where(0, me), h.where(id, at); return std::hypot(at[0] - me[0], at[1] - me[1]); };
+    const float d = away(g[0]);
+    CHK(d > 1.5f && d < 8.f && std::fabs(at[2] - me[2]) < 2.f, "in front of you (%.1f m, %.1f up)", d, at[2] - me[2]);
+    bool listed = false;
+    for (const Ped& p : game::nearbyPeds(60.f, 64)) listed = listed || p == peds::previewPed();
+    CHK(!listed, "not one of the people around you (the NPC Inspector, aim assist)");
+    const uint64_t first = g[0];
+    int n = 2;
+    h.pad(2); h.frames(2); h.pad(0);
+    for (; n < 200; ++n) { h.frames(1); g = ghosts(); if (g.size() == 1 && g[0] != first && h.seen(g[0])) break; }
+    CHK(n <= 24, "the next row's is there %d frames after the press", n);
+    const uint64_t mine = g.empty() ? 0 : g[0];
+    float x = me[0], y = me[1];
+    int kept = 0;
+    for (int i = 0; i < 120; ++i) { h.drive(x, y += 0.1f, 6.f); h.frames(1); g = ghosts(); kept += g.size() == 1 && g[0] == mine && away(mine) < d + 3.f; }
+    CHK(kept == 120, "the same one keeps up while you run (%d of 120 frames)", kept);
+    tap(0x1000); h.frames(120);
+    g = ghosts();
+    CHK(g.size() == 1 && g[0] != mine, "spawned: the real one alone (%zu)", g.size());
+    tap(2); h.frames(60);
+    CHK(ghosts().size() == 2, "the next row has its preview again (%zu with the real one)", ghosts().size());
+    ui::close(); h.frames(120);
+    CHK(ghosts().size() == 1, "gone with the menu, the real one stays (%zu)", ghosts().size());
+#undef CHK
+    return true;
+}
+
+// The game's own picture file (KEROSENE_SIM_TTPF), or without it a pictures folder.
+static bool gamePictures() { const char* s = getenv("KEROSENE_SIM_TTPF"); return s && *s && util::fileExists(util::toWide(s)); }
+static bool havePictures() { return gamePictures() || GetFileAttributesW((util::dataDir() + L"pictures").c_str()) != INVALID_FILE_ATTRIBUTES; }
+
+// The Spawner's preview: soon there, further out for a big one, along with you while you drive; and the pictures.
+static bool followCheck(featsim::Harness& h) {
+#define CHK(c, ...) h.check(bool(c), util::fmt(__VA_ARGS__))
+    auto tap = [&](int b) { h.pad(b); h.frames(2); h.pad(0); h.frames(1); };
+    for (const char* m : {"emerus", "furia", "tempesta", "thrax", "vitello", "zorrusso"}) h.size(m, 1.f, 2.4f);
+    h.size("furia", 30.f, 36.f);  // (a jumbo's size)
+    h.vehicle(false); h.frames(10); h.car("lowline"); h.frames(20);
+    const auto was = h.others();
+    auto ghosts = [&] { std::vector<uint64_t> v; for (const auto& [id, p] : h.others()) if (!was.count(id) && h.seen(id)) v.push_back(id); return v; };
+    int spawner = -1;
+    for (int id = 0; id < ui::menuCount(); ++id) for (const ui::Item& it : ui::get(id).items) if (it.label == "Vehicle Pictures" && it.type != ui::Type::Info) spawner = id;
+    ui::open(); h.frames(10);
+    if (spawner < 0) for (int id = 0; id < ui::menuCount() && spawner < 0; ++id) if (ui::get(id).title == "Vehicle Spawner" || ui::get(id).title == "Spawner") spawner = id;
+    CHK(spawner >= 0, "the Spawner's page");
+    if (spawner < 0) return true;
+    ui::push(spawner); h.frames(10);
+    CHK(h.select("Super"), "its Super category");
+    tap(0x1000); h.frames(10);
+    CHK(h.select("Emerus"), "a vehicle in it");
+    h.frames(120);
+    auto g = ghosts();
+    CHK(g.size() == 1, "one preview (%zu)", g.size());
+    float me[3], at[3];
+    auto away = [&](uint64_t id) { h.where(0, me), h.where(id, at); return std::hypot(at[0] - me[0], at[1] - me[1]); };
+    const float small = g.empty() ? 0.f : away(g[0]);
+    CHK(small > 4.f && small < 12.f, "a car's stands near you (%.1f m)", small);
+    // the picture beside the menu, if there are pictures here
+    if (havePictures()) {
+        const char* from = gamePictures() ? "mem:512x256" : "pictures";
+        bool shown = false;
+        for (int i = 0; i < 100 && !shown; ++i) {  // (read on a thread of its own)
+            h.frames(1), std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            h.shot("card");
+            std::ifstream in(h.root + "/card.txt");
+            for (std::string s; std::getline(in, s);) shown = shown || (s[0] == 'I' && s.find(from) != std::string::npos);
+        }
+        CHK(shown, "its picture beside the menu, from the %s", gamePictures() ? "game's own file" : "pictures folder");
+    }
+    const uint64_t first = g.empty() ? 0 : g[0];
+    int frames = 0;
+    h.pad(2); h.frames(2); h.pad(0);
+    for (frames = 2; frames < 200; ++frames) { h.frames(1); g = ghosts(); if (g.size() == 1 && g[0] != first) break; }
+    CHK(frames <= 24, "the next row's is there %d frames after the press", frames);
+    const float big = g.empty() ? 0.f : away(g[0]), reach = std::hypot(30.f, 36.f);
+    CHK(big > reach + 15.f && big < reach + 45.f, "a jumbo's stands well clear of you (%.1f m, %.1f from its middle to a corner)", big, reach);
+    h.pad(1); h.frames(2); h.pad(0); h.frames(60);
+    g = ghosts();
+    const uint64_t mine = g.empty() ? 0 : g[0];
+    h.where(0, me);
+    float x = me[0], y = me[1], least = 1e9f, most = 0.f;
+    int kept = 0;
+    for (int i = 0; i < 180; ++i) {
+        h.drive(x, y += 0.5f, 30.f); h.frames(1);
+        g = ghosts();
+        kept += g.size() == 1 && g[0] == mine;
+        if (!g.empty()) { const float d = away(g[0]); least = std::min(least, d), most = std::max(most, d); }
+    }
+    CHK(kept == 180, "the same one all along while you drive (%d of 180 frames)", kept);
+    CHK(least > small - 2.f && most < small + 8.f, "it keeps up with you (%.1f to %.1f m)", least, most);
+    CHK(at[1] - me[1] > 3.f && std::fabs(at[0] - me[0]) < 0.5f, "straight ahead of you, never to the side (%.1f ahead, %.1f right)", at[1] - me[1], at[0] - me[0]);
+    h.drive(x, y, 0.f); h.frames(90); away(mine);
+    CHK(std::fabs(at[0] - me[0]) < 0.5f, "straight ahead again once you stop (%.1f right)", at[0] - me[0]);
+    ui::close(); h.frames(120);
+    CHK(ghosts().empty() && h.others().size() == was.size(), "gone with the menu");
+    if (havePictures()) {
+        std::string card;
+        for (int i = 0; i < 100 && card.empty(); ++i) card = h.phoneCard(0xc5dfeb180225a12aull), h.frames(1), std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        CHK(card.find(gamePictures() ? "mem:512x256" : "vehicles") != std::string::npos, "the ScooterBros card has the vehicle's picture (%s)", card.c_str());
+        ui::settings.scooterPreview = false;
+        CHK(h.phoneCard(0xc5dfeb180225a12aull).empty(), "and none with its switch off");
+        ui::settings.scooterPreview = true;
+    }
+#undef CHK
+    return true;
+}
+
+bool featureTest(const std::string& what, featsim::Harness& h) {
+    h.frames(300);
+    if (what == "pad") return padCheck(h), true;
+    if (what == "buffs") return buffCheck(h);
+    if (what == "whole") return wholeCheck(h);
+    if (what == "people") return pedCheck(h);
+    if (what == "follow") return followCheck(h);
+    if (what == "garage") return garageCheck(h);
+    if (what.rfind("preview-", 0) == 0) return previewCheck(h, what.c_str() + 8), true;
+    printf("no such run: %s\n", what.c_str());
+    return false;
+}

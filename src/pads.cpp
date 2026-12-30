@@ -1330,7 +1330,7 @@ bool startsWithI(const char* s, const char* prefix) {
 }
 
 // The XInput and keyboard imports of one module get their stubs: how many of each there are now.
-void patchModuleImports(HMODULE mod, int* xi, int* keys) {
+void patchModuleImports(HMODULE mod, int* xi, int* keys, bool patchXInput = true) {
     auto* base = reinterpret_cast<BYTE*>(mod);
     const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
     if (dos->e_magic != IMAGE_DOS_SIGNATURE) return;
@@ -1352,7 +1352,7 @@ void patchModuleImports(HMODULE mod, int* xi, int* keys) {
         for (size_t i = 0; iat[i].u1.Function && i < 4096; ++i) {
             void** slot = reinterpret_cast<void**>(&iat[i].u1.Function);
             if (IMAGE_SNAP_BY_ORDINAL64(names[i].u1.Ordinal)) {
-                if (!xinputDll || !g_emuEnabled) continue;
+                if (!xinputDll || !patchXInput || !g_emuEnabled) continue;
                 const auto ord = IMAGE_ORDINAL64(names[i].u1.Ordinal);
                 const int kind = ord == 2 || ord == 100 ? 0 : ord == 4 ? 1 : ord == 3 ? 2 : -1;  // GetState(Ex), GetCapabilities, SetState
                 if (kind >= 0 && patchImport(slot, kind)) ++*xi;
@@ -1361,7 +1361,7 @@ void patchModuleImports(HMODULE mod, int* xi, int* keys) {
             if (names[i].u1.AddressOfData >= size) continue;
             const char* fn = reinterpret_cast<const IMAGE_IMPORT_BY_NAME*>(base + names[i].u1.AddressOfData)->Name;
             if (xinputDll) {
-                if (!g_emuEnabled) continue;
+                if (!patchXInput || !g_emuEnabled) continue;
                 int kind = -1;
                 if (!std::strcmp(fn, "XInputGetState") || !std::strcmp(fn, "XInputGetStateEx")) kind = 0;
                 else if (!std::strcmp(fn, "XInputGetCapabilities")) kind = 1;
@@ -1382,9 +1382,26 @@ void patchModuleImports(HMODULE mod, int* xi, int* keys) {
     }
 }
 
+// Native-controls mods (e.g. JF PC Native Controls, TrueKeys) poll GetAsyncKeyState directly from mods\,
+// which may sit outside exeDir when the launcher executable runs from a subfolder. They get keyboard stubs
+// only in patchLayer() (never XInput stubs, and never hidPatchLayer()).
+bool isNativeInputMod(const wchar_t* path) {
+    if (!path) return false;
+    const wchar_t* name = path;
+    for (const wchar_t* p = path; *p; ++p)
+        if (*p == L'\\' || *p == L'/') name = p + 1;
+    return _wcsicmp(name, L"native_input.dll") == 0 ||
+           _wcsicmp(name, L"truekeys.dll") == 0 ||
+           _wcsicmp(name, L"truekeys.asi") == 0 ||
+           _wcsicmp(name, L"native-truekeys.dll") == 0 ||
+           _wcsicmp(name, L"native_truekeys.dll") == 0 ||
+           _wcsicmp(name, L"tkc-controls.dll") == 0;
+}
+
 // The layer's own modules: its .exe and the DLLs in its folder, and the game image; not Windows', ViceHook's, SDL's, an
 // xinput DLL itself (larp's loader) or Kerosene's. Overlays (Steam, Discord, the GPU's) and other tools stay untouched.
 bool patchable(const wchar_t* path, HMODULE mod) {
+    if (isNativeInputMod(path)) return false;
     if (mod == GetModuleHandleW(nullptr) || mod == static_cast<HMODULE>(getGameBase())) return true;
     static wchar_t exeDir[MAX_PATH] = L"";
     if (!exeDir[0]) {
@@ -1408,8 +1425,10 @@ bool patchLayer(int* xi, int* keys) {
     if (snap == INVALID_HANDLE_VALUE) return false;
     MODULEENTRY32W me{};
     me.dwSize = sizeof(me);
-    for (BOOL ok = Module32FirstW(snap, &me); ok; ok = Module32NextW(snap, &me))
-        if (patchable(me.szExePath, me.hModule)) patchModuleImports(me.hModule, xi, keys);
+    for (BOOL ok = Module32FirstW(snap, &me); ok; ok = Module32NextW(snap, &me)) {
+        if (isNativeInputMod(me.szExePath)) patchModuleImports(me.hModule, xi, keys, false);
+        else if (patchable(me.szExePath, me.hModule)) patchModuleImports(me.hModule, xi, keys, true);
+    }
     CloseHandle(snap);
     return true;
 }

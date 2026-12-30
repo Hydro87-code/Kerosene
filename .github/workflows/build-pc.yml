@@ -1,0 +1,61 @@
+name: Build Kerosene (PC, larp-more-better)
+
+on:
+  push:
+    branches:
+      - pc-variants
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build Kerosene.asi with MSVC (build.bat)
+        shell: cmd
+        run: |
+          call build.bat < NUL
+          if not exist build\Kerosene.asi (
+            echo ERROR: build\Kerosene.asi was not produced
+            exit /b 1
+          )
+
+      - name: Validate locales and ViceHook imports
+        shell: pwsh
+        run: |
+          python tools/validate_locales.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python tools/check_vicehook_calls.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Put the update folder together
+        shell: pwsh
+        run: |
+          $stage = "dist/update"
+          New-Item -ItemType Directory -Force -Path "$stage/Kerosene" | Out-Null
+          Copy-Item "build/Kerosene.asi" "$stage/Kerosene.asi"
+          Copy-Item "release/update-larp-more-better.bat" "$stage/update-larp-more-better.bat"
+          Copy-Item -Recurse -Force "data/*" "$stage/Kerosene/"
+          @"
+          Kerosene 0.15.0 PC beta 1, for larp-more-better
+
+          1. Extract this whole zip to any folder.
+          2. Close GTA VI.
+          3. Double-click update-larp-more-better.bat
+
+          It finds your larp-more-better folder, keeps a copy of your previous Kerosene.asi in Kerosene-backup,
+          and leaves your settings, saved vehicles, outfits and themes alone.
+          "@ | Set-Content -Encoding UTF8 "$stage/HOW-TO-UPDATE.txt"
+          Get-FileHash "build/Kerosene.asi" -Algorithm SHA256
+
+      - name: Upload it
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kerosene-0.15.0-pc-beta.1
+          path: dist/update
+          retention-days: 30

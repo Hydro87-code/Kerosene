@@ -17,6 +17,8 @@
 #include "dpad_axis.h"
 #include "menu_stack.h"
 #include "row_step.h"
+#include "control_actions.h"
+#include "menu_linger.h"
 #if defined(_WIN32) && defined(_MSC_VER)
 #include <xinput.h>  // 0.14.2 (#335): the pad tap thread's XINPUT_STATE (no import: looked up by ordinal)
 #endif
@@ -1331,7 +1333,8 @@ std::vector<Frame> g_nav;
 std::vector<uint32_t> g_builtAt;  // per page: the frame its rows were last built by findRef (one build per page a frame)
 uint32_t g_frameNo = 1;
 std::vector<int> g_building;      // pages whose rebuild() is running now (never built again from inside it)
-bool g_open = false, g_blockLinger = false;
+bool g_open = false;
+menu_linger::Linger g_linger;  // after the menu closes: its buttons kept from the game a moment (menu_linger.h)
 
 // ---- A theme's sounds (0.13.5) ----------------------------------------------------------------------------------------
 // sound_nav (moving, and a value changing), sound_select, sound_back, sound_toggle, sound_open, sound_close, sound_error
@@ -1766,6 +1769,7 @@ void open() {
     if (g_nav.empty()) push(0);
     else refresh();
     g_open = true;
+    g_linger.opened();
     reloadThemes();  // pick up theme files added while the menu was closed
     g_snap = true;
     playSfx(SfxOpen);
@@ -1776,7 +1780,7 @@ std::function<void(int, int)> g_pick;  // pickRow (Key Bindings): the next Enter
 void close() {
     if (g_open) playSfx(SfxClose);
     g_open = false;
-    g_blockLinger = true;
+    g_linger.closed();
     if (g_pick) {
         g_pick = nullptr;
         util::notify("Key binding cancelled");
@@ -2821,6 +2825,9 @@ bool g_guardOn = false;
 struct LayerBit { int frames = 0; double since = 0, padAt = -1e9, replayUntil = 0; bool passed = false; };
 LayerBit g_layerOnly[16];
 WORD g_layerPrev = 0;
+// Menu-navigation buttons that went down while the menu was open stay withheld until released,
+// even after the menu closes (prevents Circle/B closing the menu from leaking to the game).
+WORD g_menuTook = 0, g_heldPrev = 0;
 constexpr int kLayerFrames = 3;
 constexpr double kLayerSecs = 0.05, kLayerQuiet = 0.1;
 void layerOnly(WORD all, WORD down, double now) {
@@ -2924,9 +2931,20 @@ void padGuard(bool reading, double now) {
     if (win <= 0 || !reading || !all) {  // no guard: the game reads the buttons as it always did
         if (g_guardOn) pads::guardPad(0, 0, 0), g_guardOn = false;
         layerOnlyReset();
+        g_heldPrev = down;
         return;
     }
     layerOnly(all, down, now);
+    const WORD heldNow = WORD(down | g_layerPrev);
+    if (isOpen()) g_menuTook |= WORD(heldNow & ~g_heldPrev & kPadNav);
+    g_heldPrev = heldNow;
+    for (int x = 0; x < 16; ++x) {
+        const WORD bit = WORD(1u << x);
+        if (!(g_menuTook & bit)) continue;
+        g_guard[x].replayUntil = 0;
+        g_layerOnly[x].replayUntil = 0;
+        if (!(heldNow & bit)) g_menuTook &= WORD(~bit);
+    }
     WORD pass = 0;
     double passFor = 0;
     for (int x = 0; x < 16; ++x) {
@@ -2937,6 +2955,7 @@ void padGuard(bool reading, double now) {
         else if (lb.replayUntil > now) pass |= WORD(1u << x), passFor = std::max(passFor, lb.replayUntil - now);
     }
     if (isOpen()) pass &= WORD(~kPadNav);  // the open menu's own buttons stay the menu's
+    pass &= WORD(~g_menuTook);             // and the button that closed it stays withheld until released
     const WORD hide = WORD(all & ~(kPadLT | kPadRT));  // the triggers are analog to the game: never kept
     g_guardOn = pads::guardPad(hide, pass, uint32_t(passFor * 1000.0 + 0.5)) || g_guardOn;
 }
@@ -3208,6 +3227,19 @@ static bool anyMenuKeyHeld() {
     for (const BtnState& s : g_btn)
         if (s.down) return true;
     return false;
+}
+// The menu's buttons after it closed: until they're let go, for a moment at most. One still read as held by then most
+// likely lost its release: said in the log, and the game has its buttons back.
+static bool menuLingers(double now) {
+    bool stuck = false;
+    const bool keep = g_linger.keep(now, anyMenuKeyHeld(), &stuck);
+    if (stuck) {
+        std::string held;
+        for (int vk : kMenuNavKeys)
+            if (g_down[vk]) held += util::fmt(" 0x%02X", vk);
+        util::log("ui: the menu closed with a button still read as held (%s ): the game has its buttons back", held.c_str());
+    }
+    return keep;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -6836,12 +6868,127 @@ bool themePlaySound(const std::wstring& path) {
     return s_last > 0;
 }
 
+// Universal in-game action guard while the menu is open (plus a 0.3 s closing tail):
+// disables phone, weapon/radio swaps, jump/sprint/crouch/exit, and frontend menu controls via
+// PAD::DISABLE_CONTROL_ACTION while leaving movement, steering, pedals, camera, aiming, and firing intact.
+// Works on every controller (including PS5 DualSense over HID/Bluetooth) and every layer even when
+// GameInput cannot be hooked, and blocks controller/keyboard actions side-channeled into GTA VI's KBM
+// sources by native-controls mods such as JF PC Native Controls (native_input.dll).
+// The names below cover what's known. What sits on the d-pad under other names (the radio wheel and the character switch
+// opened from Left and Right) comes from the game's own table of actions, looked up each time the menu opens
+// (control_actions.h, game build 1.0.2.1 only).
+// Set menu_control_actions=0 in settings.ini to turn off.
+static bool readGame(uint64_t at, void* out, size_t size) {
+#ifdef _WIN32
+    SIZE_T got = 0;  // a page that's gone fails the read instead of faulting
+    return ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(uintptr_t(at)), out, size, &got) && got == size;
+#else
+    (void)at, (void)out, (void)size;
+    return false;
+#endif
+}
+static std::vector<uint32_t> g_dpadActions;
+static void findDpadActions(const uint32_t* names, size_t count) {
+    if (getGameVersion() != KEROSENE_GAME_BUILD) return;
+    const std::unordered_set<uint32_t> known(names, names + count);
+    const auto found = control_actions::find(uint64_t(reinterpret_cast<uintptr_t>(getGameBase())), readGame, known);
+    static std::string s_said;
+    std::string said;
+    if (!found.actions) {
+        said = "the game's table of actions couldn't be read";
+    } else if (found.field < 0) {
+        said = util::fmt("no hashes recognised in the game's table of %u actions", found.actions);
+    } else {
+        said = util::fmt("%zu of the game's %u actions are on the d-pad or the arrows (hash at +0x%X):", found.hashes.size(),
+                         found.actions, unsigned(found.field));
+        for (uint32_t h : found.hashes) said += util::fmt(known.count(h) ? " %08X" : " %08X*", h);  // *: not among the names
+    }
+    if (found.field >= 0) g_dpadActions = found.hashes;  // else what an earlier look found still counts
+    if (said != s_said) util::log("ui: menu d-pad: %s", said.c_str());
+    s_said = said;
+}
+static double g_menuActionsUntil = -1e9;
+bool gameActionsOff(double now) {
+    static int s_enabled = -1;
+    if (s_enabled < 0) {
+        util::Ini ini;
+        ini.load(util::dataDir() + L"settings.ini");
+        s_enabled = ini.geti("menu_control_actions", 1) != 0 ? 1 : 0;
+        if (!s_enabled) util::log("ui: menu_control_actions=0: in-game action guard while menu is open is off");
+    }
+    if (!s_enabled || !game::nativeOk(0xF863094301664992ull)) return false;
+    static const char* const kActions[] = {
+        "INPUT_PHONE", "INPUT_PHONE_CAMERA", "INPUT_PHONE_NOTIFICATION_ACCEPT",
+        "INPUT_CELLPHONE_UP", "INPUT_CELLPHONE_DOWN", "INPUT_CELLPHONE_LEFT", "INPUT_CELLPHONE_RIGHT",
+        "INPUT_CELLPHONE_SELECT", "INPUT_CELLPHONE_CANCEL", "INPUT_CELLPHONE_OPTION", "INPUT_CELLPHONE_EXTRA_OPTION",
+        "INPUT_SPRINT", "INPUT_JUMP", "INPUT_ENTER", "INPUT_DUCK", "INPUT_COVER", "INPUT_DIVE", "INPUT_RELOAD",
+        "INPUT_TALK", "INPUT_PICKUP", "INPUT_ARREST", "INPUT_DETONATE", "INPUT_SCOPED_DETONATE",
+        "INPUT_SPECIAL_ABILITY", "INPUT_SPECIAL_ABILITY_PC", "INPUT_CHARACTER_WHEEL", "INPUT_SWITCH_CHARACTER",
+        "INPUT_MULTIPLAYER_INFO", "INPUT_PLAYER_MENU", "INPUT_HUD_SPECIAL", "INPUT_REVEAL_HUD", "INPUT_EXPAND_RADAR",
+        "INPUT_SELECT_RADAR_MODE", "INPUT_NEXT_CAMERA", "INPUT_VEH_CIN_CAM",
+        "INPUT_DYNAMIC_SCENARIO", "INPUT_OPEN_EMOTE_WHEEL", "INPUT_EMOTE_ACTION", "INPUT_EMOTE_GREET", "INPUT_EMOTE_COMM",
+        "INPUT_CONTEXT", "INPUT_CONTEXT_SECONDARY", "INPUT_CONTEXT_A", "INPUT_CONTEXT_B", "INPUT_CONTEXT_ACTION",
+        "INPUT_INTERACT_POS", "INPUT_INTERACT_NEG",
+        "INPUT_INTERACT_LOCKON", "INPUT_INTERACT_LOCKON_POS", "INPUT_INTERACT_LOCKON_NEG", "INPUT_INTERACT_LOCKON_ROB",
+        "INPUT_INTERACT_LOCKON_Y", "INPUT_INTERACT_LOCKON_A", "INPUT_INTERACT_LOCKON_TARGET_INFO",
+        "INPUT_INTERACT_LOCKON_STUDY_BINOCULARS", "INPUT_INTERACT_OPTION1", "INPUT_INTERACT_OPTION2",
+        "INPUT_LOOT", "INPUT_LOOT2", "INPUT_LOOT3", "INPUT_LOOT_AMMO", "INPUT_LOOT_ALIVE_COMPONENT", "INPUT_FEED_INTERACT",
+        "INPUT_PICKUP_CARRIABLE", "INPUT_PICKUP_CARRIABLE2", "INPUT_PLACE_CARRIABLE_ONTO_PARENT",
+        "INPUT_CARRIABLE_SUICIDE", "INPUT_CARRIABLE_BREAK_FREE", "INPUT_INTERACT_HIT_CARRIABLE",
+        "INPUT_CATCH", "INPUT_CATCH_HOLD", "INPUT_DROP", "INPUT_SURRENDER", "INPUT_SHOVE",
+        "INPUT_SHOP_BUY", "INPUT_SHOP_SELL", "INPUT_SHOP_SPECIAL", "INPUT_SHOP_INSPECT", "INPUT_SHOP_CHANGE_CURRENCY",
+        "INPUT_MINIGAME_QUIT", "INPUT_OPEN_WHEEL_MENU", "INPUT_SELECT_ITEM_WHEEL", "INPUT_SELECT_NEXT_WHEEL",
+        "INPUT_QUICK_SELECT_INSPECT", "INPUT_QUICK_SELECT_SECONDARY_NAV_NEXT", "INPUT_QUICK_SELECT_SECONDARY_NAV_PREV",
+        "INPUT_HUD_QUICK_SELECT_NEXT_ITEM", "INPUT_HUD_QUICK_SELECT_PREV_ITEM", "INPUT_HUD_QUICK_SELECT_QUICK_USE_RDOWN",
+        "INPUT_QUICK_USE_ITEM", "INPUT_QUICK_EQUIP_ITEM", "INPUT_NEXT_WEAPON", "INPUT_PREV_WEAPON",
+        "INPUT_SELECT_NEXT_WEAPON", "INPUT_SELECT_PREV_WEAPON", "INPUT_SELECT_WEAPON_UNARMED", "INPUT_SELECT_WEAPON_MELEE",
+        "INPUT_SELECT_WEAPON_HANDGUN", "INPUT_SELECT_WEAPON_SHOTGUN", "INPUT_SELECT_WEAPON_SMG",
+        "INPUT_SELECT_WEAPON_AUTO_RIFLE", "INPUT_SELECT_WEAPON_SNIPER", "INPUT_SELECT_WEAPON_HEAVY",
+        "INPUT_SELECT_WEAPON_SPECIAL", "INPUT_TOGGLE_HOLSTER", "INPUT_VEH_TOGGLE_HOLSTER", "INPUT_DROP_WEAPON",
+        "INPUT_DROP_AMMO", "INPUT_SWITCH_SHOULDER", "INPUT_SWITCH_FIRING_MODE", "INPUT_WEAPON_SPECIAL",
+        "INPUT_WEAPON_SPECIAL_TWO", "INPUT_MELEE_ATTACK", "INPUT_MELEE_ATTACK_LIGHT", "INPUT_MELEE_ATTACK_HEAVY",
+        "INPUT_MELEE_BLOCK", "INPUT_MELEE_COUNTER", "INPUT_MELEE_GRAPPLE", "INPUT_MELEE_GRAPPLE_ATTACK",
+        "INPUT_VEH_EXIT", "INPUT_VEH_DUCK", "INPUT_VEH_HORN", "INPUT_VEH_HANDBRAKE", "INPUT_VEH_RADIO_WHEEL",
+        "INPUT_VEH_HEADLIGHT", "INPUT_VEH_HEADLIGHT_NEXT", "INPUT_VEH_ROOF", "INPUT_VEH_JUMP", "INPUT_VEH_GRAPPLING_HOOK",
+        "INPUT_VEH_SHUFFLE", "INPUT_VEH_DROP_PROJECTILE", "INPUT_VEH_NEXT_RADIO", "INPUT_VEH_PREV_RADIO",
+        "INPUT_VEH_NEXT_RADIO_TRACK", "INPUT_VEH_PREV_RADIO_TRACK", "INPUT_VEH_SELECT_NEXT_WEAPON", "INPUT_VEH_SELECT_PREV_WEAPON",
+        "INPUT_VEH_FLY_SELECT_NEXT_WEAPON", "INPUT_VEH_FLY_SELECT_PREV_WEAPON",
+        "INPUT_VEH_FLY_SELECT_TARGET_LEFT", "INPUT_VEH_FLY_SELECT_TARGET_RIGHT", "INPUT_VEH_FLY_VERTICAL_FLIGHT_MODE",
+        "INPUT_PARACHUTE_DEPLOY", "INPUT_PARACHUTE_DETACH", "INPUT_PARACHUTE_SMOKE", "INPUT_PARACHUTE_PRECISION_LANDING",
+        "INPUT_SCRIPT_RDOWN", "INPUT_SCRIPT_RRIGHT", "INPUT_SCRIPT_PAD_UP", "INPUT_SCRIPT_PAD_DOWN",
+        "INPUT_SCRIPT_PAD_LEFT", "INPUT_SCRIPT_PAD_RIGHT", "INPUT_CURSOR_ACCEPT", "INPUT_CURSOR_CANCEL",
+        "INPUT_FRONTEND_UP", "INPUT_FRONTEND_DOWN", "INPUT_FRONTEND_LEFT", "INPUT_FRONTEND_RIGHT",
+        "INPUT_FRONTEND_ACCEPT", "INPUT_FRONTEND_CANCEL", "INPUT_FRONTEND_LB", "INPUT_FRONTEND_RB",
+        "INPUT_FRONTEND_NAV_UP", "INPUT_FRONTEND_NAV_DOWN", "INPUT_FRONTEND_NAV_LEFT", "INPUT_FRONTEND_NAV_RIGHT",
+        "INPUT_GAME_MENU_UP", "INPUT_GAME_MENU_DOWN", "INPUT_GAME_MENU_LEFT", "INPUT_GAME_MENU_RIGHT",
+        "INPUT_GAME_MENU_ACCEPT", "INPUT_GAME_MENU_CANCEL", "INPUT_GAME_MENU_TAB_LEFT", "INPUT_GAME_MENU_TAB_RIGHT",
+        "INPUT_GAME_MENU_TAB_LEFT_ALT", "INPUT_GAME_MENU_TAB_RIGHT_ALT",
+    };
+    constexpr size_t kCount = sizeof(kActions) / sizeof(kActions[0]);
+    static uint32_t s_hashes[kCount];
+    static bool s_hashed = false;
+    if (!s_hashed) {
+        s_hashed = true;
+        for (size_t i = 0; i < kCount; ++i) s_hashes[i] = util::joaat(kActions[i]);
+        util::log("ui: menu_control_actions=1: disabling %zu game control actions while menu is open (+0.3s tail)", kCount);
+    }
+    static double s_last = -1e9;
+    if (now - s_last > 0.5) findDpadActions(s_hashes, kCount);  // the menu just opened: bindings may have changed
+    s_last = now;
+    for (size_t i = 0; i < kCount; ++i) {
+        PAD::DISABLE_CONTROL_ACTION(0, s_hashes[i], FALSE);
+    }
+    for (uint32_t h : g_dpadActions) PAD::DISABLE_CONTROL_ACTION(0, h, FALSE);
+    return true;
+}
+
 void tick(double now, float dt) {
     ++g_frameNo;
     worldsmithNoteTick(now);
     shadderInsertTick();
     displayCaptureTick(now);
     updateInput(now);
+    const bool wasOpenOrToggling = g_open || g_btn[B_TOGGLE].pressed;
     captureTick(now);
 
     if (g_text.active && g_text.live && (!g_open || g_nav.empty() || !get(g_nav.back().menu).search))
@@ -6871,6 +7018,7 @@ void tick(double now, float dt) {
         }
         if (g_text.active) textInputFrame(now);
         pads::block(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);  // typing: every key
+        g_menuActionsUntil = std::max(g_menuActionsUntil, now + 0.30);
     } else {
         if (g_btn[B_TOGGLE].pressed) { if (g_open) close(); else open(); }
         else if (g_open) navigate();
@@ -6883,13 +7031,17 @@ void tick(double now, float dt) {
             g_keepAllUntil = std::max(g_keepAllUntil, now + 0.15);
         }
         const bool keepAll = g_capturing || now < g_keepAllUntil || g_typedLinger;
-        if (g_open || keepAll || (g_blockLinger && anyMenuKeyHeld())) {
+        const bool lingers = !g_open && menuLingers(now);
+        if (g_open || keepAll || lingers) {
             // Only the menu's own keys (WASD still walks and drives), every key while a hotkey is being set; the pad's
             // d-pad, A and B whichever way the layer reads the pad (pads.cpp).
             pads::block((keepAll ? VH_BLOCK_KEYBOARD : pads::kBlockMenuKeys) | VH_BLOCK_PAD_NAV);
-        } else {
-            g_blockLinger = false;
         }
+        // The game's actions: off while the menu is open, and a moment after it closes whatever is held.
+        if (wasOpenOrToggling || g_open) g_menuActionsUntil = now + menu_linger::kActionsMost;
+    }
+    if (g_open || g_text.active || g_capturing || now < g_menuActionsUntil) {  // never with the menu long closed
+        gameActionsOff(now);
     }
     typingGuard(g_text.active);
 

@@ -683,6 +683,7 @@ void fitArmour(const char* what, std::initializer_list<std::pair<uint32_t, uint3
 
 // ---- pages -----------------------------------------------------------------------------------------------------------
 int g_root = -1, g_groupPage = -1, g_slotPage = -1, g_moreParts = -1, g_everyPart = -1, g_wheels = -1, g_armour = -1;
+int g_garagePage = -1;  // vehgarage.cpp
 int g_group = 0;
 bool g_everything = false;  // Show Every Slot: slots this car doesn't list too, and Every Part in the Game
 bool g_bulletproof = false;
@@ -949,6 +950,7 @@ void buildRoot(ui::Menu& m) {
         .link("Vehicle Armour", g_armour, "The game's own bulletproof parts: glass, tyres and body armour (it also covers the "
               "engine), on any vehicle.")
         .markNew("0.14.5");  // D-E-N-U's #262 (#240): beside Random Look and Back to Stock, which also act on the whole car
+    m.link("Replace a Garage Vehicle", g_garagePage, "Pick a vehicle from your garages: the one you're in takes its place.").exp();
     for (int g = 0; g < kGroupCount; ++g) {
         size_t n = 0;
         for (uint32_t s : c.slots) n += groupOf(s) == g ? 1 : 0;
@@ -1107,6 +1109,7 @@ int buildMenu() {
     // 0.14.5 (#262): "Vehicle Armour", not "Armour", which other languages translate as the body armour a player wears
     g_armour = ui::create("Vehicle Armour", "vehicle_shop");
     ui::get(g_armour).rebuild = buildArmour;
+    g_garagePage = vgarage::buildMenu();
     for (int id : {g_root, g_groupPage, g_slotPage, g_moreParts, g_everyPart}) ui::get(id).remember = false;
     ui::get(g_wheels).rememberAs = "vehicle_shop";
     ui::get(g_root).rebuild = buildRoot;
@@ -1124,6 +1127,7 @@ int wheelsMenu() {
 }
 
 void tick(double now) {
+    vgarage::tick(now);
     if (g_catalogState == 1) {  // the catalog by the game's slot native, a thousand a frame
         for (int k = 0; k < 1000 && g_classifyAt < g_catalog.size(); ++k, ++g_classifyAt) {
             const uint32_t h = g_catalog[g_classifyAt].hash;
@@ -1195,6 +1199,27 @@ void tick(double now) {
         const Vehicle v = game::vehicle();
         if (game::exists(v)) VEHICLE::SET_VEHICLE_TYRES_CAN_BURST(v, FALSE);
     }
+}
+
+bool lookSlot(uint32_t slot) {
+    load();
+    const auto it = g_slotIndex.find(slot);
+    return it != g_slotIndex.end() && g_slots[it->second].group == "Paint & Wraps";
+}
+
+std::vector<ModelPart> partsForModelSlot(const Vehicle& v, uint32_t slot, bool* listKnown) {
+    std::vector<ModelPart> out;
+    *listKnown = false;
+    if (!game::exists(v) || !slot) return out;
+    load();
+    car(false);
+    std::set<uint32_t> seen;
+    for (uint32_t h : listed(slot))
+        if (h && seen.insert(h).second) out.push_back({h, true});
+    *listKnown = !out.empty();  // an empty list may also be one that couldn't be read
+    for (uint32_t h : modelParts(slot))
+        if (h && seen.insert(h).second) out.push_back({h, false});
+    return out;
 }
 
 }  // namespace vshop

@@ -562,12 +562,19 @@ void drawPhone(double now) {
     const bool up = !focus.bound() && PED::IS_PED_RUNNING_MOBILE_PHONE_TASK(game::me(), FALSE);
     const uint64_t key = focus.poll(storyArena(now), readStory, now, up);
     wake = now + ((up || focus.bound()) ? 0 : .055);
+    static uint64_t shown = 0;
     if (key != previous) {
+        shown = key;
+        if (key) {  // one replaced on the garage page
+            const scooter::Identity who = focus.identity();
+            shown = vgarage::phoneModel(key, who.serial, who.saveKey);
+            if (shown != key) util::log("ScooterBros: replaced with %s (%08X %08X)", models::vehicleName(shown).c_str(), who.serial, who.saveKey);
+        }
         const auto* m = key ? models::find(models::VEHICLES, key) : nullptr;
         util::log("ScooterBros: %s", m ? m->name.c_str() : (key ? "unknown model" : "hidden"));
         previous = key;
     }
-    drawPhoneVehicle(key);
+    drawPhoneVehicle(shown);
 #else
     (void)now;
 #endif

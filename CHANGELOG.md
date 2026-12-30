@@ -5,6 +5,20 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## 0.15.0-pc-beta.1 (2026-12-30)
+
+This fork's PC build: Kerosene 0.15.0-alpha as it is, plus what's below. Tried in the simulator only, not in the game yet.
+
+- **Variants & Presets** (Vehicle, and Vehicle Modifications): every factory variant, mod kit and livery of the vehicle you're in, with
+  Rebuild Vehicle for working turrets.
+- **Previews that move with you**: the Vehicle Spawner, Variants & Presets and the Ped Spawner show the highlighted row straight ahead of
+  you, on foot and while you drive, further out the bigger it is.
+- **Heal & Restore Vitals** gives a meal's health, stamina and Focus buffs for 24 game hours.
+- **Replace a Garage Vehicle** (Mod Shop): the vehicle you're in takes the place of one in your garages, or goes in the next free spot.
+- **The open menu has the d-pad**: the game's actions on it are switched off, also when a native controls mod hands them over.
+- **Noclip with the controller**: none of it reaches the game while you fly. L2 / R2 down and up, R1 fast, L1 slow, d-pad up / down the
+  speed, Circle held to stop.
+
 ## 0.15.0-alpha (2026-12-25)
 
 **KERO Radio with your own songs, a Handling Tuner, a better Police Siren, your own license plate, a screenshot button, police heat that

@@ -42,6 +42,7 @@
 #include <cstring>
 #include <set>
 #include <unordered_map>
+#include <unordered_set>
 #include "natives.h"  // ViceHook SDK: includes main.h, types.h, nativecaller.h
 #include "../include/kerosene_addon.h"
 
@@ -86,6 +87,8 @@ bool modelIsPed(uint64_t key);
 bool modelIsVehicle(uint64_t key);
 bool modelIsBoat(uint64_t key);
 bool modelValid(uint64_t key);
+void requestModel(uint64_t key);  // starts it streaming in, without waiting
+bool modelLoaded(uint64_t key);
 bool loadModel(uint64_t key, int timeoutMs);  // waits: worker fiber only
 void releaseModel(uint64_t key);
 bool setPlayerModel(uint64_t key);            // waits: worker fiber only (creates the ped, takes control)
@@ -122,6 +125,7 @@ bool streetEntity(const Entity& e);           // the street's own (population ty
 bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out);  // worker fiber only (waits)
 bool createPed(uint64_t key, Vector3 pos, float heading, Ped* out);          // worker fiber only (waits)
 bool createHelperPed(uint64_t key, Vector3 pos, float heading, Ped* out);    // the same, addons not told (a ped Kerosene uses and deletes)
+bool createHelperVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out);
 bool createObject(uint64_t key, Vector3 pos, Object* out, bool dynamic = false);  // worker fiber only (waits); 0.12.0, Spawn by Hash; dynamic: 0.14.1, vspawn::object
 bool groundZ(Vector3 at, float* z);
 // What the last aimedPed() probe saw. `how` is the winner: 0 none, 1 free-aim, 2 lock-on, 3 cone.
@@ -298,6 +302,13 @@ const std::vector<PaintItem>& paints();
 const PaintItem* nearestPaint(uint32_t slotHash, int r, int g, int b);  // the closest colour for that slot, or null
 // The colour the game gives an item (its paint RGB native, 0xCC9674C536710C5C): false when it has none (not a colour).
 bool itemColour(uint32_t item, uint8_t* r, uint8_t* g, uint8_t* b);
+// Live vehicle presets & mod kits read from g_VehiclePresetCatalog (0x0A922F18) and g_ModKitCatalog (0x0A922F20).
+struct PresetRef { uint32_t preset = 0, kit = 0; };
+bool modelKits(uint64_t modelKey, std::vector<uint32_t>* out);
+bool allPresetsForModel(uint64_t modelKey, std::vector<PresetRef>* out);
+// Every part on the part lists of the model's presets (what its factory versions wear), read once per model and kept.
+struct PresetParts { std::unordered_set<uint32_t> items; int read = 0, total = 0; bool all() const { return total > 0 && read == total; } };
+const PresetParts& presetPartsOf(uint64_t modelKey);
 }  // namespace vmods
 // Vehicle Mods (vehcustom.cpp, 0.10.2): live custom paint and nitrous through the game's own mod items.
 namespace vcustom {
@@ -312,9 +323,14 @@ int wheelsMenu();  // Vehicle > Wheels & Tires
 void tick(double now);
 std::string slotName(uint32_t slot);
 std::string partName(uint32_t item);
+bool lookSlot(uint32_t slot);  // Paint & Wraps: paints, liveries, stickers, signs
 struct Kit { uint32_t kit = 0; std::string name; std::vector<uint32_t> presets; };
 const std::vector<Kit>& kitsOf(const std::string& model);  // a model's mod kits (its own first) and their presets
 std::vector<uint32_t> knownSlots();                        // every slot vehicle_parts.txt names
+// The car's kit's parts for a slot, then its model's across all kits and presets. *listKnown: the game gave the kit's own
+// list (listed: on it).
+struct ModelPart { uint32_t item = 0; bool listed = false; };
+std::vector<ModelPart> partsForModelSlot(const Vehicle& v, uint32_t slot, bool* listKnown);
 int64_t readSlot(const Vehicle& v, uint32_t slot);         // the item in a slot (0 empty, -1 unknown)
 // The mod shop's fit: what's in the slot off, the item on (0: just off), checked 0.4 s later; anyPart: the game's add
 // routine first (no kit check), as a part the car's kit doesn't list needs. Fits between beginBatch and endBatch are
@@ -335,6 +351,22 @@ namespace vsaved {
 int buildMenu();
 std::string usedText();  // "3 / 10"
 }  // namespace vsaved
+// The game's own inventory requests (itemreq.cpp): an item added at a place, one taken out, an item's data
+// written. Each gives the game's number for it (0: refused); what came of it is read from the inventory.
+namespace itemreq {
+bool ready(uint64_t object);  // object: an item's data as the game gives it; false: not on this build (the log says why)
+uint32_t remove(int inventory, const uint64_t guid[2], uint32_t item);
+uint32_t add(int inventory, uint32_t item, const uint64_t parent[2], uint32_t slot);
+uint32_t setData(int inventory, const uint64_t guid[2], uint32_t item, const uint32_t data[16]);
+int state(int inventory, uint32_t request);  // 5 done, 6 failed
+bool typesWritten();  // not ready, and garage_types.bin has what's needed to find out why
+}
+// Replace a Garage Vehicle (vehgarage.cpp): the vehicles in your garages, and one of them made the vehicle you're in.
+namespace vgarage {
+int buildMenu();
+uint64_t phoneModel(uint64_t key, uint32_t serial, uint32_t saveKey);  // what a vehicle in the phone app really is
+void tick(double now);
+}  // namespace vgarage
 // Vehicle presets (vehpresets.cpp, 0.9.2): a police / taxi / news car is the plain model with one of the game's
 // police (taxi, news) presets applied, which puts it on that kit with its parts and livery.
 namespace vpresets {
@@ -347,11 +379,20 @@ struct Setup {
 };
 bool supported();
 std::vector<uint32_t> possible(const Vehicle& v);   // the presets of the car's current kit
+std::vector<uint32_t> possibleForItem(uint32_t itemHash);  // presets for a mod kit / vehicle item hash
 std::vector<uint32_t> items(const Vehicle& v);      // the parts fitted now
 bool apply(const Vehicle& v, uint32_t preset);
 bool bodyless(uint32_t preset);                     // a police preset whose part list leaves the body out (0.10.0)
 // apply(), and for a bodyless preset put back the parts it took off (the body): worker fiber (waits a few frames)
 bool applyKeepingBody(const Vehicle& v, uint32_t preset);
+// Creates a fresh vehicle directly from a preset hash via the game's vehicle-create queue (1.0.2.1 only; worker fiber).
+// Ensures turrets (APC) and secondary-kit bodies/lights initialize cleanly.
+bool canSpawnFromPreset();
+bool canPreview();  // whole, or the plain model with the preset put on
+bool readable(uint64_t p, size_t n);
+std::vector<uint32_t> hashList(uint64_t arr);  // the game's managed array of 32-bit hashes
+bool spawnFromPreset(uint32_t preset, uint64_t expectedModelKey, Vector3 pos, float headingDeg,
+                     const Vehicle& ignoreVeh, Vehicle* out);
 uint32_t kitOf(const Vehicle& v);                   // its mod kit (logs), 0 if unknown
 uint32_t matchParts(const Vehicle& v, const std::vector<uint32_t>& candidates, const std::vector<uint32_t>& parts);  // applies each in turn
 std::string encode(const Setup& s);                 // vehicles.txt's 4th column
@@ -465,6 +506,9 @@ uint32_t presetOf(const Vehicle& v);  // the preset Kerosene put on a vehicle (0
 void spawnKey(uint64_t key, const std::string& label);  // Spawn by Hash (0.12.0): as the Spawner spawns (its rules)
 float baseHeight(const Entity& v);  // its origin's height above its wheels' base (the model's own size; 1 m when unknown)
 void bodyBounds(const Vehicle& v, Vector3& lo, Vector3& hi);  // cached model-space box, typical car on failure
+// Where a preview stands this frame: ahead of you, along with you. fresh: at once, not eased there.
+Vector3 previewSpot(double now, bool fresh, float halfLen, float halfWid, float bottom);
+int previewOpacity();  // %
 }  // namespace vehicles
 // Handling Tuner (tuner.cpp, 0.15.0): how the car you drive handles, kept per model. UI fiber.
 namespace vtuner {
@@ -478,6 +522,7 @@ void save();
 // Take Screenshot (shots.cpp, 0.15.0, #305). UI fiber.
 namespace shots { void rows(ui::Menu& m); void tick(double now); void stop(); }
 namespace peds {
+Ped previewPed();     // the Ped Spawner's preview: nobody, so not in game::nearbyPeds
 int buildMenu();      // Player > Model Changer (0.11.0; the Peds page before)
 int spawnerMenu();    // Spawner > Ped Spawner (after buildMenu)
 void tick(double now);  // UI fiber: the Restore Original Character hotkey, Phone Guard and the model notice (#41)
@@ -626,6 +671,26 @@ bool mouseTurn(bool on, bool sticksKept, float gameTurned, float fov, float* yaw
 const char* mouseSource();        // for the log
 }  // namespace spooner
 // Noclip: fly you (or the vehicle you're in) through everything; really moves you (noclip.cpp).
+// The controller while Noclip flies you (flight_pad.cpp): none of it reaches the game.
+namespace flightpad {
+struct Flight {
+    float fast = 1.f;    // R1 held: four times the speed. L1: a quarter
+    int step = 0;        // d-pad up / down: the speed setting, a step
+    bool leave = false;  // Circle, held
+};
+class Flying {
+public:
+    void begin();             // the flight starts: what's held now doesn't count
+    Flight read(double now);  // once a frame while it lasts
+private:
+    unsigned short swallow_ = 0, was_ = 0;
+    int dir_ = 0;
+    bool menu_ = false;
+    double next_ = 0, leaveAt_ = 0;
+};
+void keep();            // once a frame while flying
+void tick(double now);  // after noclip::tick
+}  // namespace flightpad
 namespace noclip {
 void toggleRow(ui::Menu& m);  // Noclip, Noclip Speed, Noclip Transparency rows (Player menu)
 void tick(double now, float dt);

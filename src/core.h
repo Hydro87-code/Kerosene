@@ -57,6 +57,7 @@
 namespace util {
 std::string fmt(const char* f, ...);
 void notify(const char* f, ...);  // corner notification (skipped in clean recording mode) + one log line
+void answer(const char* f, ...);  // the answer to a button just pressed: always shown
 void toast(const char* f, ...);   // corner notification only: for when the same event already has its own log line
 bool isWarning(const char* english);  // 0.13.1: a warning or error notice, by its English wording (Couldn't, can't, ...)
 void log(const char* f, ...);     // ViceHook.log, prefixed "[Kerosene]"
@@ -563,6 +564,7 @@ std::string padComboName(int combo, bool forIni = false);
 std::string padButtonName(int bit);           // 0.12.0: one button (XInput bit, kPadLT / kPadRT) in the labels of the pad in use  // "RB + Left" in the labels of the pad in use; "RB+Left" for settings.ini
 int padComboFromName(const std::string& s);  // padComboName's inverse (settings.ini names); 0 unless it can be a hotkey (one button or two)
 bool reservedPad(int combo, std::string* who);  // a combo another mod uses (ViceMenu: RB + d-pad right)
+bool gameActionsOff(double now);  // this frame: the game's own actions on the menu's buttons do nothing. false: not possible, or switched off in settings.ini
 bool padComboHeld(int combo);                 // both buttons down now
 bool padComboPressed(int combo);              // ... and the second went down this frame (not while typing or picking a key)
 bool hotkeyPressed(Hotkey h);                 // its key or its pad combo went down this frame (not while typing or picking a key)

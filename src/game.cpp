@@ -88,6 +88,11 @@ bool modelIsVehicle(uint64_t k) { return k && bool8(vh::invoke<uint64_t>(id::IS_
 bool modelIsBoat(uint64_t k) { return k && bool8(vh::invoke<uint64_t>(id::IS_THIS_MODEL_A_BOAT, k)); }
 bool modelValid(uint64_t k) { return k && bool8(vh::invoke<uint64_t>(id::IS_MODEL_VALID, k)); }
 
+void requestModel(uint64_t k) {
+    if (k) vh::invoke<void>(id::REQUEST_MODEL, k, FALSE);
+}
+bool modelLoaded(uint64_t k) { return k && bool8(vh::invoke<uint64_t>(id::HAS_MODEL_LOADED, k)); }
+
 bool loadModel(uint64_t k, int timeoutMs) {
     if (!k) return false;
     // No IS_MODEL_VALID gate: request it anyway and let HAS_MODEL_LOADED answer.
@@ -1320,7 +1325,7 @@ bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out) {
     }
     show(*out);
     remember(*out);
-    addons::entitySpawned(KEROSENE_ENTITY_VEHICLE, key, *out);
+    if (!g_quietSpawns) addons::entitySpawned(KEROSENE_ENTITY_VEHICLE, key, *out);
     return true;
 }
 // An object (a prop, Spawn by Hash, 0.12.0; the same create as Kyuhl's Spooner, #106): Kerosene's own slot first, then
@@ -1345,6 +1350,12 @@ bool createObject(uint64_t key, Vector3 pos, Object* out, bool dynamic) {
 bool createHelperPed(uint64_t key, Vector3 pos, float heading, Ped* out) {
     QuietSpawn quiet;
     return createPed(key, pos, heading, out);
+}
+
+// The same for a vehicle only shown for a moment (the vehicle preview).
+bool createHelperVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out) {
+    QuietSpawn quiet;
+    return createVehicle(key, pos, heading, out);
 }
 
 bool createPed(uint64_t key, Vector3 pos, float heading, Ped* out) {
@@ -1548,7 +1559,7 @@ std::vector<Entity> nearby(int kind, float radius, int max, const Scan& scan, co
 std::vector<Ped> nearbyPeds(float radius, int max) {
     const Ped self = me();
     if (!self.valid()) return {};
-    const Ped base = basePed();
+    const Ped base = basePed(), shown = peds::previewPed();
     const std::vector<Entity> found = nearby(
         VH_WORLD_PEDS, radius, max,
         [&](const auto& take) { return nativeOk(id::GET_PED_NEARBY_PEDS) && scanManaged([&](Any buf) { PED::GET_PED_NEARBY_PEDS(self, buf, -1); }, take); },
@@ -1556,7 +1567,7 @@ std::vector<Ped> nearbyPeds(float radius, int max) {
             Entity e;
             return PED::GET_CLOSEST_PED(p, radius * 0.5f, TRUE, TRUE, reinterpret_cast<Any>(&e), FALSE, FALSE, FALSE, FALSE) ? e : Entity{};
         },
-        [&](const Entity& e) { return e != self && e != base && ENTITY::IS_ENTITY_A_PED(e) && !PED::IS_PED_A_PLAYER(e); });
+        [&](const Entity& e) { return e != self && e != base && e != shown && ENTITY::IS_ENTITY_A_PED(e) && !PED::IS_PED_A_PLAYER(e); });
     return {found.begin(), found.end()};
 }
 
