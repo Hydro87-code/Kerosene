@@ -74,6 +74,7 @@ Vehicle Mods: paint catalog and nitrous (MIT) - letilav0/VISE (docs/re-deep/vehi
   https://github.com/letilav0/VISE
 
 Vehicle Pictures: the picture reader (MIT OR Apache-2.0) - bcpack-rs by Ahmet Dedeler
+  src/bc1_tables.inc and the BCPack BC1 part of src/ttpf.cpp (Hemmer-Zsy, #598) are transcribed from bcpack-rs too.
   src/ttpf.cpp (0.13.0) is a C++ port of bcpack-rs's BCPack BC7 / rANS decoding, Gfx10 mip layout and detiling and
   BC7 / BC1 block decoding, which Kerosene uses to read the game's own vehicle pictures from its texture store at run
   time (no picture is included or saved). Its RDS5 / ETPF reading follows the SixNG format notes, its detiling and

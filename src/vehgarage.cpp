@@ -775,6 +775,11 @@ void buildAsk(ui::Menu& m) {
         m.action("Correct Its Name", util::fmt(i18n::tr("The phone app still calls this %s. This gives it its real name there. Make a separate save first.").c_str(),
                                                g_pick.was.c_str()), [] { rename(); });
 }
+// The model that's really in it, for its picture.
+uint64_t realModel(const Car& c) {
+    const uint64_t real = c.was.empty() || !c.record ? 0 : realOf(c.record, false);
+    return real ? real : c.model;
+}
 void build(ui::Menu& m) {
     if (util::now() - g_readAt > 5) read();
     m.action("How It Works", "Sit in the vehicle you want to keep and pick the garage vehicle it replaces. The shops aren't needed, so "
@@ -782,11 +787,13 @@ void build(ui::Menu& m) {
     for (const Car& c : g_cars)
         m.link(label(c), g_ask, util::fmt(i18n::tr("Garage %d, spot %d.").c_str(), c.garage, c.spot) +
                (c.was.empty() ? "" : " " + util::fmt(i18n::tr("The phone still calls it %s.").c_str(), c.was.c_str())),
-               [c] { g_pick = c; nameIt(g_pick, true); if (g_pick.name != c.name) g_readAt = -100; });
+               [c] { g_pick = c; nameIt(g_pick, true); if (g_pick.name != c.name) g_readAt = -100; })
+            .picture("base_vehicle", realModel(c));
     if (g_cars.empty()) m.info(g_why, "Nothing to replace here.");
     for (const Car& c : g_out)
         m.link(util::fmt(i18n::tr("%s (outside)").c_str(), label(c).c_str()), g_ask, "Out of its garage. When it's replaced, the car itself is removed too if it's near you.",
-               [c] { g_pick = c; });
+               [c] { g_pick = c; })
+            .picture("base_vehicle", realModel(c));
     m.action("Add to the Next Free Spot", "Puts a copy of the vehicle you're in into the first free spot of your garages, as if a shop "
              "registered it. Make a separate save first.", [] { startAdd(); });
     m.action("Read Again", "Looks through your garages again.", [] {

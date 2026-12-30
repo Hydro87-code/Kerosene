@@ -9,6 +9,10 @@ Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-b
 
 - **Get in Nearest Vehicle** (Vehicle, at the top): puts you in the vehicle closest to you, up to 100 m away. At the wheel, or in a free
   passenger seat when somebody else is driving. Not tried in game yet.
+- **Pictures on many more pages**, from afkarxyz's #151 (the part of pull request #598 that needs nothing but the game): Mod Shop parts, paint
+  (the colour itself), clothes and tattoos, weapon parts, saved vehicles, a vehicle's versions, wildlife items, Spawn by Hash and the Spooner's
+  browser. Your garage's list has them too. #598's reader (Hemmer-Zsy) opens one more kind of the game's pictures. Off with Settings >
+  Appearance > Picture Previews. #598's info cards, Standout Vehicles and weapon draws aren't in. Not tried in game here.
 - **Replace a Garage Vehicle** moved from Mod Shop to the Vehicle page, right below 0.15.5's Make It My Personal Vehicle: each now says what
   it's for. They never change your garage at the same time, and a car one of them put in isn't registered again by the other. Variants & Presets is on the Vehicle page only, no longer a second time in Vehicle Modifications.
 
