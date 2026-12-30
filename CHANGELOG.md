@@ -5,6 +5,12 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## 0.15.5-pc-beta.12 (2026-12-30)
+
+- **Text that was cut off with "..." can be read**: on the row you're on, a name, value or choice that doesn't fit waits a moment, slides
+  along to its end and starts over; so does a page title that is too long. A value also uses the space a short name leaves, on every row
+  (Current Weather while it changes, for one). Nothing moves on the other rows. Not tried in game yet.
+
 ## 0.15.5-pc-beta.11 (2026-12-30)
 
 - **Vehicle pictures are at the top right of the screen**, so the vehicle previewed in front of you stays in view (the top left with the

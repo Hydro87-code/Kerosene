@@ -48,7 +48,7 @@ jobs:
           Copy-Item "release/update-tequila.bat" "$stage/update-tequila.bat"
           Copy-Item -Recurse -Force "data/*" "$stage/Kerosene/"
           @"
-          Kerosene 0.15.5 PC beta 11, for larp-more-better and Tequila
+          Kerosene 0.15.5 PC beta 12, for larp-more-better and Tequila
 
           1. Extract this whole zip to any folder.
           2. Close GTA VI.
@@ -67,6 +67,6 @@ jobs:
       - name: Upload it
         uses: actions/upload-artifact@v4
         with:
-          name: Kerosene-0.15.5-pc-beta.11
+          name: Kerosene-0.15.5-pc-beta.12
           path: dist/update
           retention-days: 30

@@ -796,6 +796,73 @@ static bool followCheck(featsim::Harness& h) {
     return true;
 }
 
+// Text that doesn't fit its row: a value uses the room a short name leaves, and on the selected row the rest slides past.
+static bool slideCheck(featsim::Harness& h) {
+#define CHK(c, ...) h.check(bool(c), util::fmt(__VA_ARGS__))
+    struct T { float x, y; int align; std::string s; };
+    auto texts = [&] {
+        h.shot("slide");
+        std::vector<T> out;
+        std::ifstream in(h.root + "/slide.txt");
+        for (std::string l; std::getline(in, l);) {
+            T t; float size; unsigned col; int at = 0;
+            if (sscanf(l.c_str(), "T %f %f %f %x %d %n", &t.x, &t.y, &size, &col, &t.align, &at) >= 5) t.s = l.substr(size_t(at)), out.push_back(t);
+        }
+        return out;
+    };
+    static int choice = 0;
+    const int id = ui::create("Slide Test");
+    const std::string weather = "Heavy Clouds Autumn -> Light Rain Autumn", longer = "Heavy Clouds Autumn, then Light Rain Autumn, then Thunderstorm and Fog by the Coast until Midnight";
+    ui::get(id).info("Weather", "", [=] { return weather; }).info("Weather Later", "", [=] { return longer; })
+        .action("A row whose name is much too long for the menu however wide it is made, up to its last word", "", [] {})
+        .list("Choice", &choice, {"Short", "An option with far more words than its box has room for"}, "");
+    ui::open(); h.frames(5); ui::push(id); h.frames(20);
+    const float left = ui::settings.x, right = left + ui::settings.width;
+    auto has = [&](const std::vector<T>& v, const std::string& s) { for (const T& t : v) if (t.s == s) return true; return false; };
+    CHK(has(texts(), weather), "a value a little long for a list's box is there whole, beside a short name");
+    auto run = [&](const std::string& whole, const char* what) {
+        const std::string first = whole.substr(0, 6), last = whole.substr(whole.size() - 6);
+        bool begin = false, end = false, again = false, inside = true, cut = true;
+        size_t distinct = 0, frames = 0;
+        std::string before;
+        float px = -1;
+        for (int i = 0; i < 1500; ++i) {
+            for (const T& t : texts()) {
+                std::string s = t.s;
+                const bool dots = s.size() > 3 && s.substr(s.size() - 3) == "...";
+                if (dots) s.resize(s.size() - 3);
+                if (s.size() < 6 || whole.find(s) == std::string::npos) continue;
+                const float w = ui::textWidth(t.s, what[0] == 'v' ? ui::panelLook().textSmall : ui::panelLook().textRow);
+                const float x0 = t.align == 0 ? t.x : t.align == 1 ? t.x - w / 2 : t.x - w;
+                inside = inside && x0 > left && x0 + w < right;
+                if (s.rfind(first, 0) == 0) { if (end) again = true; begin = true; }
+                if (s.size() >= 6 && s.substr(s.size() - 6) == last) end = true;
+                cut = cut && s != whole;
+                ++frames;
+                if (t.s != before || t.x != px) ++distinct;
+                before = t.s, px = t.x;
+                break;
+            }
+        }
+        CHK(begin && end && again && cut, "%s: from its start to its end, and over again (%d %d %d %d)", what, begin, end, again, cut);
+        CHK(inside, "%s: never outside the menu", what);
+        CHK(frames == 1500 && distinct > 30 && distinct < 520, "%s: 20 steps a second at most (%zu in %zu frames)", what, distinct, frames);
+    };
+    h.frames(900);  // (the notice at the start is gone)
+    const auto still = texts();
+    h.frames(300);
+    const auto later = texts();
+    CHK(still.size() == later.size() && has(later, weather), "nothing moves on a row that fits, nor on the rows you aren't on");
+    bool same = still.size() == later.size();
+    for (size_t i = 0; same && i < still.size(); ++i) same = still[i].s == later[i].s && still[i].x == later[i].x;
+    CHK(same, "the rest of the menu stays still");
+    ui::select(1); run(longer, "value");
+    ui::select(2); run(ui::get(id).items[2].label, "name");
+    choice = 1; ui::select(3); run("An option with far more words than its box has room for", "choice");
+#undef CHK
+    return true;
+}
+
 // Main Menu > Switched On: what's on and wasn't from the start, working there.
 static bool switchedCheck(featsim::Harness& h) {
 #define CHK(c, ...) h.check(bool(c), util::fmt(__VA_ARGS__))
@@ -1053,6 +1120,7 @@ bool featureTest(const std::string& what, featsim::Harness& h) {
     if (what == "cost") return costCheck(h);
     if (what == "switched") return switchedCheck(h);
     if (what == "nearest") return nearestCheck(h);
+    if (what == "slide") return slideCheck(h);
     if (what == "shop608") return shopCheck(h);
     if (what == "place") return placeCheck(h);
     if (what == "garage") return garageCheck(h);

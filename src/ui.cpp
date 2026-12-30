@@ -4756,6 +4756,30 @@ std::string fit(const std::string& s, float maxW, float size) {
     }
     return end ? s.substr(0, end) + "..." : std::string("...");
 }
+// Text that doesn't fit, on the selected row (and the page's title): it waits, slides along to its end, waits there and starts
+// over. Letters are drawn whole: one goes as it starts to leave on the left and comes once it's all in on the right. In 20
+// steps a second, as the snow: the overlay repaints everything when the draw list changes. All of it from g_slideFrom on.
+double g_slideFrom = 0;
+constexpr double kSlideWait = 1.2, kSlideEndWait = 1.5;
+bool slides(const std::string& s, float maxW, float size) { return estW(s, size) > maxW && maxW > estW("......", size); }
+// What to draw now, left-aligned, and how far right of the left edge.
+std::string slid(const std::string& s, float maxW, float size, float* dx) {
+    *dx = 0.f;
+    const float total = estW(s, size), over = total - maxW, speed = PX(60);
+    if (over <= 0.f) return s;
+    const double t = std::fmod(std::max(0.0, util::now() - g_slideFrom), kSlideWait + double(over / speed) + kSlideEndWait) - kSlideWait;
+    if (t <= 0) return fit(s, maxW, size);
+    const float off = std::min(over, speed * float(std::floor(t * 20.0) / 20.0)), em = emWidth(s), perEm = em > 0.f ? total / em : 0.f;
+    float at = 0.f;
+    size_t from = 0, end = 0;
+    for (size_t i = 0; i < s.size();) {
+        const float next = at + advanceEm(nextCp(s, i)) * perEm;
+        if (at < off - 1e-6f) from = i, *dx = next - off;
+        if (next - off <= maxW + 1e-5f) end = i;
+        at = next;
+    }
+    return end > from ? s.substr(from, end - from) : std::string();
+}
 // Breaks at spaces, and between the characters of wide (CJK) text, which has no spaces; a run of narrow text too
 // long for a line on its own (a long word, a path) is cut by character instead of ending in "...".
 std::vector<std::string> wrap(const std::string& s, float maxW, float size, size_t maxLines) {
@@ -5507,10 +5531,23 @@ float drawSwatch(uint32_t c, float right, float cy) {
     return x - PX(8);
 }
 
-// Draws the right side of a row; returns where the label must end.
-float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
+// Draws the right side of a row; returns where the label must end. nameEnd: where the whole label would end.
+float drawValue(const Item& it, float right, float rowY, float cy, bool sel, float nameEnd) {
     const uint32_t acc = accent();
     float end = right;
+    // A value in words up to r: as wide as the name leaves it, a list's width at least; on the selected row the rest slides past.
+    auto words = [&](const std::string& v, float r, uint32_t col) {
+        const float most = std::max(th::ListBoxW + PX(20), r - nameEnd - PX(16) - (it.badge == Badge::Exp ? PX(52) : 0.f));
+        if (sel && slides(v, most, th::TextSmall)) {
+            float dx = 0.f;
+            const std::string now = slid(v, most, th::TextSmall, &dx);
+            text(now, r - most + dx, cy, th::TextSmall, col, 0);
+            return r - most - PX(8);
+        }
+        const std::string shown = fit(v, most, th::TextSmall);
+        text(shown, r, cy, th::TextSmall, col, 2);
+        return r - estW(shown, th::TextSmall) - PX(8);
+    };
     if (it.badge == Badge::NA) {
         const std::string na = !it.offWhy.empty() && it.offWhy == i18n::tr(kSoon) ? i18n::tr("COMING SOON") : i18n::tr("N/A");
         badge(na.c_str(), right, cy, th::NA);
@@ -5643,8 +5680,19 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
         uint32_t chev = arrowColour(sel, acc);
         arrow("<", bx, cy, chev, 0);
         arrow(">", right, cy, chev, 2);
-        text(fit(valueText(it), bw - PX(30), th::TextRow), bx + bw * 0.5f, cy, th::TextRow,
-             ls.has(QText) ? ls.text : sel ? th::TextSel : th::Text, 1);
+        const std::string v = valueText(it);
+        const uint32_t col = ls.has(QText) ? ls.text : sel ? th::TextSel : th::Text;
+        if (sel) {  // another choice starts from its beginning
+            static std::string s_shown;
+            if (v != s_shown) s_shown = v, g_slideFrom = util::now();
+        }
+        if (sel && slides(v, bw - PX(30), th::TextRow)) {
+            float dx = 0.f;
+            const std::string now = slid(v, bw - PX(30), th::TextRow, &dx);
+            text(now, bx + PX(15) + dx, cy, th::TextRow, col, 0);
+        } else {
+            text(fit(v, bw - PX(30), th::TextRow), bx + bw * 0.5f, cy, th::TextRow, col, 1);
+        }
         end = bx - PX(8);
         break;
     }
@@ -5655,8 +5703,7 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
         if (it.swatch) end = drawSwatch(it.swatch(), end, cy);
         std::string v = it.value ? it.value() : std::string();
         if (!v.empty()) {
-            text(v, end, cy, th::TextSmall, th::TextMuted, 2);
-            end -= estW(v, th::TextSmall) + PX(8);
+            end = words(v, end, th::TextMuted);
         }
         break;
     }
@@ -5666,9 +5713,7 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
         if (it.swatch) r = end = drawSwatch(it.swatch(), right, cy);
         std::string v = it.value ? it.value() : std::string();
         if (!v.empty()) {
-            v = fit(v, th::ListBoxW + PX(20), th::TextSmall);
-            text(v, r, cy, th::TextSmall, it.type == Type::Info ? th::TextDim : th::TextMuted, 2);
-            end = r - estW(v, th::TextSmall) - PX(8);
+            end = words(v, r, it.type == Type::Info ? th::TextDim : th::TextMuted);
         }
         break;
     }
@@ -6258,6 +6303,13 @@ void drawMenu() {
     Frame& f = g_nav.back();
     Menu& m = get(f.menu);
     const int n = int(m.items.size());
+    {   // text that slides starts over on another row or page, and when the menu opens
+        static int s_menu = -1, s_sel = -1;
+        static double s_last = 0;
+        const double now = util::now();
+        if (s_menu != f.menu || s_sel != f.sel || now - s_last > 0.5) g_slideFrom = now;
+        s_menu = f.menu, s_sel = f.sel, s_last = now;
+    }
     const bool builtinXmas = settings.accent == kChristmasAccent;
     const bool snowOn = (builtinXmas || g_look.snow) && settings.snow;
 
@@ -6500,7 +6552,14 @@ void drawMenu() {
                 if (tw > room) cap *= room / tw;
                 pd::draw(title, tax, tcy, cap, talign);
             } else {
-                label(fit(title, w * 0.68f, sTitle.textSize), tax, tcy, sTitle.textSize, sTitle.text, sTitle.textShadow, talign);
+                const float most = w * 0.68f;
+                if (slides(title, most, sTitle.textSize)) {
+                    float dx = 0.f;
+                    const std::string now = slid(title, most, sTitle.textSize, &dx);
+                    label(now, tax - (talign == 1 ? most * 0.5f : talign == 2 ? most : 0.f) + dx, tcy, sTitle.textSize, sTitle.text, sTitle.textShadow, 0);
+                } else {
+                    label(fit(title, most, sTitle.textSize), tax, tcy, sTitle.textSize, sTitle.text, sTitle.textShadow, talign);
+                }
             }
         }
         {
@@ -6658,7 +6717,6 @@ void drawMenu() {
                 rect(dx - PX(1), cy - d, PX(4), d * 2.f, acc2);
                 rect(dx, cy + d, PX(2), d, acc2);
             }
-            float end = drawValue(it, right, rowY, cy, sel);
             // The label: the selected row's own text style where select_* sets it, every other row's alternate one where
             // row_alt_* does, else row_*.
             // The label: the selected row's own text style where select_* sets it, headings' and disabled rows' where
@@ -6680,12 +6738,17 @@ void drawMenu() {
             static const std::string s_new = "NEW";
             const std::string newTxt = pill ? i18n::tr(s_new) : std::string();
             const float tagW = pill ? estW(newTxt, th::TextSmall) + PX(10) + PX(6) : dot ? PX(11) : 0.f;
-            const std::string shown = fit(cased(it.label, tcase), end - lx - tagW, size);
-            const float shownW = estW(shown, size);
+            const std::string name = cased(it.label, tcase);
+            const float end = drawValue(it, right, rowY, cy, sel, lx + estW(name, size) + tagW);
+            const float nameRoom = end - lx - tagW;
+            const bool sliding = sel && slides(name, nameRoom, size);
+            float dx = 0.f;
+            const std::string shown = sliding ? slid(name, nameRoom, size, &dx) : fit(name, nameRoom, size);
+            const float shownW = sliding ? nameRoom : estW(shown, size);
             // row_align / text_align: left (today's), centred in the room the row leaves, or right against its value
             const float left = lalign == 1 ? lx + std::max(0.f, (end - lx - tagW - shownW) * 0.5f)
                              : lalign == 2 ? std::max(lx, end - tagW - shownW) : lx;
-            label(shown, lalign == 0 ? lx : left, cy, size, col, tshadow, 0);
+            label(shown, (lalign == 0 ? lx : left) + dx, cy, size, col, tshadow, 0);
             const float after = left + shownW + PX(6);
             if (pill) badge(newTxt.c_str(), after + estW(newTxt, th::TextSmall) + PX(10), cy, newCol, sel ? th::TextSel : 0);  // white on the selection
             else if (dot) rect(after, cy - PY(2.5f), PX(5), PY(5), newCol);
