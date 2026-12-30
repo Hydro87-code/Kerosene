@@ -2827,7 +2827,8 @@ void keepFromGame() {
     if (g_filterEnabled)
         for (StubData* d : g_stubs) {
             if (!g_camKeepAt) d->keep = ~kGiNav;  // #211: the menu's buttons, not a driving mask left from before it opened
-            d->until = g_camKeepAt ? std::max<ULONGLONG>(d->until, until) : until;  // a camera mode's lasts longer
+            const ULONGLONG was = d->until;
+            d->until = g_camKeepAt ? std::max<ULONGLONG>(was, until) : until;  // a camera mode's lasts longer
         }
     if (g_hid && g_filterEnabled) g_hid->until = until;  // darner's own reader (hidTick)
     if (g_emu) g_emu->block = until;  // the emulated Xbox pad too
@@ -2944,7 +2945,10 @@ void tick() {
         const ULONGLONG until = g_camKeepAt + 400;  // the menu's buttons, a moment more
         g_camKeepAt = 0;
         g_camEmuUntil.store(0);
-        for (StubData* d : g_stubs) d->keep = ~kGiNav, d->until = std::min<ULONGLONG>(d->until, until), d->zeroUntil = 0, d->zeroRUntil = 0;
+        for (StubData* d : g_stubs) {
+            const ULONGLONG was = d->until;
+            d->keep = ~kGiNav, d->until = std::min<ULONGLONG>(was, until), d->zeroUntil = 0, d->zeroRUntil = 0;
+        }
     }
     g_camAsked = false;
     keyCheck(g_menuKeysAsked);  // with the menu open: where a held W, A, S or D gets to (a few log lines per run)
