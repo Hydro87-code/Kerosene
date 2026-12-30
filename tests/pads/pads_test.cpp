@@ -223,7 +223,14 @@ static int nativePads() {
     uint32_t got = 0;
     CHECK(pads::layerButtons(&got) && got == 0xF3FF, "the layer's own buttons are still known, before the filter");
     Sleep(1050);
-    CHECK(natFrame(All) == All, "a second after the last frame: every button again");
+    CHECK(natFrame(All) == (All & ~(Up | Down | Left | Right)), "a second after the last frame: the game's own again, but no d-pad direction still held");
+    natFrame(0);
+    CHECK(natFrame(All) == All, "let go and pressed again: every button");
+    pads::keepFromGame(), natFrame(Down);
+    Sleep(1050);
+    CHECK(natFrame(Down) == 0 && natFrame(Down) == 0, "a direction held in the menu through a freeze: still not the game's");
+    CHECK(natFrame(0) == 0 && natFrame(Down) == Down, "until it's let go; the next press is");
+    natFrame(0);
     // R1 + Triangle as a pad combo (XInput: RB 0x200, Y 0x8000)
     CHECK(pads::guardPad(0x8200, 0, 0), "a combo's buttons can be guarded");
     CHECK(natFrame(RB | Y | X | LB) == (X | LB), "RB + Y held: the game gets neither, and still gets the others");
@@ -261,6 +268,8 @@ static int nativePads() {
     pads::tick();
     Sleep(80);
     pads::tick();   // a whole frame without an ask
+    CHECK(natFrame(All) == (RB | Y), "nobody asks any more: what was pressed for the camera mode stays its own until it's let go");
+    natFrame(0);
     CHECK(natFrame(All) == (All & ~Nav) && natTriggers(0.75f, 0.5f) && natSticks(0.5f, -0.5f, 0.25f, -0.25f), "nobody asks any more: it all comes back (the menu's buttons after the 0.4 s)");
     pads::keepTriggers();
     CHECK(natFrame(All) == (All & ~Nav) && natTriggers(0, 0) && natSticks(0.5f, -0.5f, 0.25f, -0.25f), "a shop menu opened here: the triggers rest, and only they do");

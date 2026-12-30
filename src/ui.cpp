@@ -6202,7 +6202,10 @@ void drawCardFace(const Card& c, float cx, float top, float cw, float ch, float 
 
 }  // namespace
 
-void drawPictureCard(const Thing* thing, const std::string& label, float x, float w, float titleTop) {
+#ifndef _WIN32
+float g_simCard[4] = {};  // where the last card was, for the simulator's tests
+#endif
+void drawPictureCard(const Thing* thing, const std::string& label, float x, float w, float titleTop, bool corner) {
     auto fill = thing ? g_cardFill.find(thing->kind) : g_cardFill.end();
     Card c;
     if (fill == g_cardFill.end() || !fill->second(thing->id, &c)) { g_cardShown = CardShown{}; return; }
@@ -6221,14 +6224,24 @@ void drawPictureCard(const Thing* thing, const std::string& label, float x, floa
     const float cw = w * 1.04f, gap = PX(14.f + frameBorder);
     float cx = x + w + gap;
     if (cx + cw > 0.995f) cx = x - gap - cw;
-    cx = SnapX(cx);
     const float ch = cw / std::clamp(c.aspect, 0.5f, 4.f) * (g_winW / g_winH);
+    if (corner) {  // the top right, or the top left with the menu there; beside the menu when it's in the way of both
+        constexpr float edge = 31.f / 1920.f;  // the game's own inset, as the ScooterBros card's
+        const auto clear = [&](float at) { return at + cw + gap <= x || at >= x + w + gap; };
+        const float right = 1.f - edge - cw;
+        if (clear(right) || clear(edge)) cx = clear(right) ? right : edge, titleTop = edge * (g_winW / g_winH);
+    }
+    cx = SnapX(cx);
     const float top = SnapY(titleTop + PY(6.f * (1.f - ease)));
     drawCardFace(c, cx, top, cw, ch, ease);
+#ifndef _WIN32
+    g_simCard[0] = cx, g_simCard[1] = top, g_simCard[2] = cw, g_simCard[3] = ch;
+#endif
     g_alpha = menuAlpha;
 }
 
 namespace {
+bool vehiclePicture(const Thing& t) { return t.kind == "vehicle" || t.kind == "base_vehicle"; }
 void drawMenu() {
     if (g_nav.empty()) return;
     ensureTheme();
@@ -6783,9 +6796,9 @@ void drawMenu() {
             else {
                 const bool model = !std::strcmp(ref.kind, "ped") || !std::strcmp(ref.kind, "spooner");
                 const Thing target{ref.kind, util::fmt(model ? "%016llX" : "%08llX", (unsigned long long)ref.key)};
-                drawPictureCard(&target, ref.title.empty() ? cur->label : ref.title, x, w, menuTop + th::BannerH);
+                drawPictureCard(&target, ref.title.empty() ? cur->label : ref.title, x, w, menuTop + th::BannerH, vehiclePicture(target));
             }
-        } else drawPictureCard(cur->thing.get(), cur->label, x, w, menuTop + th::BannerH);
+        } else drawPictureCard(cur->thing.get(), cur->label, x, w, menuTop + th::BannerH, cur->thing && vehiclePicture(*cur->thing));
     }
 
     // 7. Text entry box over the list (a live one types into the page's search field instead)
@@ -7279,6 +7292,30 @@ bool gameActionsOff(double now) {
     return true;
 }
 
+// The game's phone or its camera coming up: a line in the log with what the menu and the d-pad were doing (40 a run at most).
+static void phoneWatch(double now) {
+    static double last = 0, longest = 0, longestAt = 0, menuAt = -1e9, dpadAt = -1e9;
+    static bool was = false;
+    static int said = 0;
+    if (said >= 40) return;
+    const double frame = last ? now - last : 0;
+    last = now;
+    if (frame > longest || now - longestAt > 3) longest = frame, longestAt = now;  // of the last few seconds
+    if (g_open || flightpad::on()) menuAt = now;
+    if (g_padNow & kPadDpad) dpadAt = now;
+    const bool camera = PAD::IS_CONTROL_PRESSED(0, util::joaat("INPUT_PHONE_CAMERA")) != FALSE;
+    const bool phone = PED::IS_PED_RUNNING_MOBILE_PHONE_TASK(game::me(), FALSE) != FALSE;
+    const bool up = camera || phone;
+    if (up && !was) {
+        ++said;
+        util::log("ui: the game's phone came up (%s): menu %s, Noclip %s, one of them on %.2f s ago, d-pad 0x%X now and held %.2f s ago, "
+                  "longest frame lately %.0f ms, pad filter %s", phone ? camera ? "phone and camera button" : "phone" : "camera button",
+                  g_open ? "open" : "closed", flightpad::on() ? "on" : "off", std::min(now - menuAt, 9999.0), unsigned(g_padNow & kPadDpad),
+                  std::min(now - dpadAt, 9999.0), longest * 1000, pads::cameraPadKept() ? "in place" : "not in place");
+    }
+    was = up;
+}
+
 void tick(double now, float dt) {
     ++g_frameNo;
     worldsmithNoteTick(now);
@@ -7353,6 +7390,7 @@ void tick(double now, float dt) {
         gameActionsOff(now);
     }
     typingGuard(g_text.active);
+    phoneWatch(now);
 
     // Animation
     ensureTheme();

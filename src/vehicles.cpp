@@ -2282,7 +2282,7 @@ int buildSpawner() {
             if (standout) m.markNew("0.15.0");
         }
         m.toggle("Vehicle Pictures", vpreview::enabled(), "Shows the selected vehicle's own picture from the game in "
-                 "a card beside the menu. Read from the game's files; nothing downloaded. Same as Settings > "
+                 "a card at the top right of the screen. Read from the game's files; nothing downloaded. Same as Settings > "
                  "Appearance > Picture Previews.", [] { settingsm::save(); })
             .noSave()
             .markNew("0.13.0");

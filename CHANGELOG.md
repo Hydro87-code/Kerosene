@@ -5,6 +5,14 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## 0.15.5-pc-beta.11 (2026-12-30)
+
+- **Vehicle pictures are at the top right of the screen**, so the vehicle previewed in front of you stays in view (the top left with the
+  menu on the right). Pictures of people, weapons and the rest stay beside the menu.
+- **The d-pad and the game's phone camera, again**: the game reads the controller before Kerosene's next frame after a freeze, so a direction
+  held through one longer than the filter lasts still reached it. On Tequila the filter itself now remembers what was down for the menu or
+  Noclip, however long the freeze. The log says what the menu and the d-pad were doing whenever the game's phone comes up. Not tried in game yet.
+
 ## 0.15.5-pc-beta.10 (2026-12-30)
 
 - **Holding the d-pad began to open the game's camera**: a direction still held when the menu closed, or when Noclip ended, was handed to

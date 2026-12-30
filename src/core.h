@@ -420,7 +420,11 @@ int selected();                   // the selected row of the current page, -1 if
 struct Card { int tex = -1; float aspect = 2.f; bool loading = false; std::string title, note; std::vector<std::string> tags; float iconAspect = 0.f; int32_t swatch = -1; bool light = false; };  // title "": the row's name
 void cardFor(const char* kind, std::function<bool(const std::string& id, Card* out)> fill);
 // Shared by the standard menu and Spooner's free-camera browser.
-void drawPictureCard(const Thing* thing, const std::string& label, float x, float w, float top);
+// corner: in the screen's top right instead of beside the menu (vehicles: the one previewed in the world stays in view).
+void drawPictureCard(const Thing* thing, const std::string& label, float x, float w, float top, bool corner = false);
+#ifndef _WIN32
+extern float g_simCard[4];
+#endif
 // 0.14.2 (Daniel210191's #257): the same card for the ScooterBros phone app, on the left, level with the minimap, while
 // the menu is closed (vpreview::drawPhone). Draws nothing while the menu shows or in clean recording mode.
 void drawPhoneCard(const Card& c);

@@ -713,6 +713,18 @@ static bool followCheck(featsim::Harness& h) {
         }
         CHK(shown, "its picture beside the menu, from the %s", gamePictures() ? "game's own file" : "pictures folder");
     }
+    // where its card is: the top right corner; the left one with the menu on the right; beside the menu when it's in both ways
+    {
+        const auto& c = ui::g_simCard;
+        const float ux = ui::settings.x, uy = ui::settings.y;
+        h.frames(30);
+        CHK(c[0] + c[2] > 0.97f && c[0] + c[2] < 1.f && c[1] > 0.f && c[1] < 0.05f && c[3] > 0.05f, "its card is in the top right corner (%.3f %.3f %.3f %.3f)", c[0], c[1], c[2], c[3]);
+        CHK(c[0] > ui::settings.x + ui::settings.width, "clear of the menu");
+        if (getenv("KEROSENE_SHOTS")) h.shot("card_corner");
+        ui::settings.x = 0.98f - ui::settings.width, h.frames(30);
+        CHK(c[0] > 0.f && c[0] < 0.03f && c[1] < 0.05f, "the menu on the right: the top left (%.3f %.3f)", c[0], c[1]);
+        ui::settings.x = ux, ui::settings.y = uy, h.frames(30);
+    }
     // where the camera looks
     {
         const float dist = small;
