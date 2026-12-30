@@ -26,6 +26,7 @@
 // Translations (0.10.0): ESP, waypoint and info panel labels in the selected language, by xuanwoa (github.com/xuanwoa,
 // pull request #15).
 #include "core.h"
+#include "units.h"
 #include "engine.h"
 
 namespace shots { void rows(ui::Menu& m); }  // shots.cpp: Take Screenshot
@@ -530,7 +531,7 @@ void edgeArrow(Vec3 p, uint32_t c, float a, const std::string& text) {
     if (!text.empty()) label(text, x, y + sy + textSize() * 0.6f, c, a);
 }
 
-std::string metres(float d) { return d >= 1000.f ? util::fmt("%.1f km", d / 1000.f) : util::fmt("%.0f m", d); }
+std::string metres(float d) { return units::show(d >= 1000.f ? util::fmt("%.1f km", d / 1000.f) : util::fmt("%.0f m", d)); }
 
 // ---- the parts ----------------------------------------------------------------------------------
 void drawPeds(Vec3 me) {
@@ -1324,8 +1325,7 @@ int buildMenu() {
         .list("Position", &S.infoPlace, names(kInfoPlaceNames, 4), "Where it sits. In the radar's corner it stacks with the radar.", sv)
         .toggle("Coordinates", &S.infoCoords, "X, Y, Z.", sv)
         .toggle("Heading", &S.infoHeading, "Degrees and compass direction.", sv)
-        .toggle("Speed", &S.infoSpeed, "Yours, or your vehicle's.", sv)
-        .list("Speed Units", &S.infoUnits, names(kUnitNames, 2), "mph or km/h.", sv)
+        .toggle("Speed", &S.infoSpeed, "Yours, or your vehicle's. mph or km/h: Settings > Units.", sv)
         .toggle("Game Time", &S.infoTime, "The in-game clock.", sv)
         .toggle("FPS", &S.infoFps, "Frames per second.", sv)
         .toggle("Wanted Level", &S.infoWanted, "Your wanted stars. EXP: may not match the HUD; compare them.", sv).exp()
@@ -1405,4 +1405,8 @@ void forPeds(std::function<void(const PedFlags&)> cb) {
 bool pedEspOn() { return S.ped; }
 int pedEspRange() { return S.pedDist; }
 
+void useImperial(bool on) {
+    S.infoUnits = on ? 0 : 1;
+    save();
+}
 }  // namespace visuals

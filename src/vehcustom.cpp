@@ -37,29 +37,7 @@ constexpr uint64_t kNitrousCapacity = 0x20040CD6E8318D64ull;
 
 constexpr uint32_t kSlotBoost = 0xCF237743u;
 constexpr uint32_t kNitrousBasic = 0x587B20F4u;
-constexpr uint32_t kSlotPrimary = 0xFDB508CBu;
-constexpr uint32_t kSlotSecondary = 0x96853611u;
-constexpr uint32_t kSlotSecondaryAlt = 0x32A87BF6u;
-constexpr uint32_t kSlotThird = 0x5A3D8325u;
-constexpr uint32_t kPaintSlots[] = {kSlotPrimary, kSlotSecondary, kSlotThird, kSlotSecondaryAlt};
-
-struct Preset { const char* name; int r, g, b; };
-constexpr Preset kPresets[] = {
-    {"Crimson Red", 200, 20, 20},   {"Blaze Orange", 245, 100, 15}, {"Race Yellow", 245, 205, 25},
-    {"Lime Green", 110, 225, 40},   {"Racing Green", 15, 95, 40},   {"Electric Cyan", 25, 205, 235},
-    {"Ultra Blue", 20, 75, 225},    {"Royal Purple", 125, 35, 200}, {"Hot Pink", 245, 55, 155},
-    {"Pure White", 240, 240, 240},  {"Metallic Silver", 165, 170, 178}, {"Graphite", 48, 52, 58},
-    {"Midnight Black", 12, 12, 14},
-};
-
-int g_rgb[6] = {200, 20, 20, 12, 12, 14};  // primary R G B, secondary R G B
-int g_preset = 0;
-bool g_live = true;
 bool g_unlimited = false;
-
-// The car's own paint, the first time Kerosene changes it (one car at a time: the last one painted).
-struct Original { Vehicle v; uint32_t items[4] = {}; bool known[4] = {}; };
-Original g_original;
 
 // A fit to check a moment later: it should show in its slot.
 struct Check { Vehicle v; uint32_t slot = 0, item = 0; double at = 0; const char* what = ""; };
@@ -116,50 +94,6 @@ Vehicle inVehicle() {
     return v;
 }
 
-void remember(const Vehicle& v) {
-    if (g_original.v == v) return;
-    g_original = Original{};
-    g_original.v = v;
-    for (size_t i = 0; i < std::size(kPaintSlots); ++i) {
-        const int64_t it = readSlot(v, kPaintSlots[i]);
-        g_original.known[i] = it >= 0;
-        g_original.items[i] = it > 0 ? uint32_t(it) : 0;
-    }
-}
-
-// The nearest paint for a slot, the secondary falling back to the other secondary slot.
-const vmods::PaintItem* paintFor(uint32_t slot, int r, int g, int b) {
-    const vmods::PaintItem* p = vmods::nearestPaint(slot, r, g, b);
-    if (!p && slot == kSlotSecondary) p = vmods::nearestPaint(kSlotSecondaryAlt, r, g, b);
-    return p;
-}
-
-bool paintSlot(const Vehicle& v, bool primary, const char* what) {
-    const int* c = g_rgb + (primary ? 0 : 3);
-    const vmods::PaintItem* p = paintFor(primary ? kSlotPrimary : kSlotSecondary, c[0], c[1], c[2]);
-    if (!p) return false;
-    remember(v);
-    put(v, p->slot, p->item, what);
-    util::log("vehicle mods: %s %d,%d,%d -> item %08X in %08X (%u,%u,%u)", what, c[0], c[1], c[2], p->item, p->slot, p->r, p->g, p->b);
-    return true;
-}
-
-void paint(bool primary, bool secondary, bool loud) {
-    const Vehicle v = inVehicle();
-    if (!v.valid()) return;
-    if (vmods::paints().empty()) return util::notify("The game's paint catalog can't be read on this build (see the log)");
-    const bool a = primary && paintSlot(v, true, "primary");
-    const bool b = secondary && paintSlot(v, false, "secondary");
-    if (!loud) return;
-    if (a && b) util::notify("Paint on");
-    else if (a || b) util::notify(primary && secondary ? "Paint on (no matching paint for the other colour)" : "Paint on");
-    else util::notify("No paint in the game's catalog for that slot");
-}
-
-void live(bool primary) {
-    if (g_live && game::exists(game::vehicle())) paint(primary, !primary, false);
-}
-
 std::string nitrousState() {
     const Vehicle v = game::vehicle();
     if (!game::exists(v)) return std::string();
@@ -214,75 +148,9 @@ void tickNitro(double now) {
 int buildMenu(const std::function<void(ui::Menu&)>& afterPaint) {
     static int s_id = -1;
     if (s_id >= 0) return s_id;
-    // 0.11.0: Vehicle > Vehicle Modifications, everything a mod shop changes: the paint on a page of its own (its rows
-    // keep their remembered values under vehicle_mods), the game's presets and the tracker (afterPaint: vehicles.cpp),
-    // nitrous and parts.
+    // 0.11.0: Vehicle > Vehicle Modifications, the game's presets and the tracker (afterPaint: vehicles.cpp),
+    // nitrous and parts. The paint is on the Mod Shop's Colors page (#608), the only one now.
     const int id = s_id = ui::create("Vehicle Modifications", "vehicle_mods");
-    const int paintM = ui::create("Paint", "vehicle_paint");
-    ui::get(paintM).rememberAs = "vehicle_mods";
-    std::vector<std::string> presets;
-    for (const Preset& p : kPresets) presets.emplace_back(p.name);
-    const auto swatch = [](int first) {
-        return [first] {
-            const auto channel = [](int i) { return uint32_t(std::clamp(g_rgb[i], 0, 255)); };
-            const uint32_t rgb = (channel(first) << 16) | (channel(first+1) << 8) | channel(first+2);
-            return ui::PictureRef{"paint_rgb", rgb, {}};
-        };
-    };
-    ui::get(paintM)
-        .list("Paint Colour", &g_preset, presets,
-              "Paints your vehicle with the game's closest paint to this color, at once. Also sets the Primary "
-              "sliders.", [] {
-            const Preset& p = kPresets[size_t(g_preset) % std::size(kPresets)];
-            g_rgb[0] = p.r, g_rgb[1] = p.g, g_rgb[2] = p.b;
-            paint(true, false, false);
-        })
-        .picture([] {
-            const auto& p = kPresets[size_t(g_preset) % std::size(kPresets)];
-            return ui::PictureRef{"paint_rgb", uint32_t((p.r << 16) | (p.g << 8) | p.b), i18n::tr(p.name)};
-        })
-        .quietRestore()  // the colours come back, but nothing is painted by itself at a start (Remember Options)
-        .toggle("Live Paint", &g_live, "On: color changes below go on the car at once. Off: pick colors, then Apply "
-                "Paint.")
-        .integer("Primary Red", &g_rgb[0], 0, 255, 5, "%d", "The primary colour's red.", [] { live(true); })
-        .picture(swatch(0)).quietRestore()
-        .integer("Primary Green", &g_rgb[1], 0, 255, 5, "%d", "The primary colour's green.", [] { live(true); })
-        .picture(swatch(0)).quietRestore()
-        .integer("Primary Blue", &g_rgb[2], 0, 255, 5, "%d", "The primary colour's blue.", [] { live(true); })
-        .picture(swatch(0)).quietRestore()
-        .integer("Secondary Red", &g_rgb[3], 0, 255, 5, "%d", "The secondary colour's red.", [] { live(false); })
-        .picture(swatch(3)).quietRestore()
-        .integer("Secondary Green", &g_rgb[4], 0, 255, 5, "%d", "The secondary colour's green.", [] { live(false); })
-        .picture(swatch(3)).quietRestore()
-        .integer("Secondary Blue", &g_rgb[5], 0, 255, 5, "%d", "The secondary colour's blue.", [] { live(false); })
-        .picture(swatch(3)).quietRestore()
-        .action("Apply Paint", "Puts both colors on your vehicle, each matched to the closest of the game's ~4,000 "
-                "paints, as the mod shop would.", [] { paint(true, true, true); })
-        .action("Secondary Same As Primary", "Copies the primary colour to the secondary, and paints it.", [] {
-            g_rgb[3] = g_rgb[0], g_rgb[4] = g_rgb[1], g_rgb[5] = g_rgb[2];
-            paint(false, true, true);
-        })
-        .action("Restore Original Paint", "Puts back the paint your last painted vehicle had before Kerosene changed "
-                "it.", [] {
-            const Vehicle v = inVehicle();
-            if (!v.valid()) return;
-            if (g_original.v != v) return util::notify("Kerosene hasn't painted this vehicle");
-            for (size_t i = 0; i < std::size(kPaintSlots); ++i) {
-                if (!g_original.known[i]) continue;
-                const int64_t cur = readSlot(v, kPaintSlots[i]);
-                if (cur == int64_t(g_original.items[i])) continue;
-                if (cur > 0) remove(v, uint32_t(cur));
-                if (g_original.items[i]) fit(v, g_original.items[i]);
-            }
-            util::notify("Original paint back on");
-        })
-        .info("Paint Catalog", "The game's own paints Kerosene can match a colour to (read once from the game, 1.0.2.1 only).",
-              [] {
-            const size_t n = vmods::paints().size();
-            return n ? util::fmt(i18n::tr("%zu paints").c_str(), n) : i18n::tr("not readable");
-        });
-    ui::get(id).link("Paint", paintM, "Custom primary and secondary paint in any color, live as you change it. 13 "
-                     "presets and Restore Original Paint.");
     if (afterPaint) afterPaint(ui::get(id));
     ui::get(id)
         .action("Nitrous", "Fits or removes basic nitrous on your vehicle. Fire it while accelerating: L3 on a pad, "

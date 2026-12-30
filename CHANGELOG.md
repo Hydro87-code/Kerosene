@@ -13,6 +13,17 @@ Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-b
   (the colour itself), clothes and tattoos, weapon parts, saved vehicles, a vehicle's versions, wildlife items, Spawn by Hash and the Spooner's
   browser. Your garage's list has them too. #598's reader (Hemmer-Zsy) opens one more kind of the game's pictures. Off with Settings >
   Appearance > Picture Previews. #598's info cards, Standout Vehicles and weapon draws aren't in. Not tried in game here.
+- **From pull request #608 (Xantoross)**, merged onto 0.15.5:
+  - **Standout Vehicles** in the Vehicle Spawner: 286 one-of-a-kind vehicles, filtered by class, and **Standout Liveries** in the livery slot.
+  - **3D Vehicle Workshop** and **3D Weapon Workshop**: a camera round the vehicle or gun, and the selected part shows on it before you press
+    Enter. An exclusive build (0.15.5) isn't shown ahead: it goes on when chosen, 0.15.5's way.
+  - **Test Room**: a lit room under the map, as big as your vehicle needs. The workshops open where you are; Workshops in the Room moves them there.
+  - **Mod Shop > Colors**: every color by group, name or code, a custom one, and the finish. **Vehicle Stats** and part descriptions.
+  - **Settings > Units**, weapon finishes that can be changed again (#465), and unique variants on a second copy of a gun.
+- **The game's lists are read whole** (#608): only the first 4 of a car's presets, its parts and your garage's records were read before.
+- **One of each**: Vehicle Modifications > Paint is gone (Colors does it, with Same Color Everywhere), and so are the tachometer's and Vehicle
+  Info's own Speed Units (Settings > Units sets them). #608's clothing pictures that #151 already has aren't in twice.
+- #151, #598 and #608 weren't tried in game here with 0.15.5.
 - **Replace a Garage Vehicle** moved from Mod Shop to the Vehicle page, right below 0.15.5's Make It My Personal Vehicle: each now says what
   it's for. They never change your garage at the same time, and a car one of them put in isn't registered again by the other. Variants & Presets is on the Vehicle page only, no longer a second time in Vehicle Modifications.
 

@@ -27,7 +27,7 @@ static int g_fail = 0, g_pass = 0;
 // Sorted, unique, every row found by lookup; with the store open, every picture decodes: a photo (2:1, animals) or
 // inventory art (transparent somewhere), or a square part/style photo.
 template <size_t N>
-void check(const char* what, const Binding (&table)[N], bool icons, bool square = false) {
+void check(const char* what, const Binding (&table)[N], bool icons, bool square = false, bool mixed = false) {
     uint64_t last = 0;
     int decoded = 0;
     for (const Binding& b : table) {
@@ -44,6 +44,7 @@ void check(const char* what, const Binding (&table)[N], bool icons, bool square 
         ++decoded;
         CHECK(std::any_of(pic.bgra.begin(), pic.bgra.end(), [](uint32_t p) { return (p >> 24) != 0; }), "%s: %016llX not empty", what,
               (unsigned long long)b.texture);
+        if (mixed) continue;  // photos and drawings
         if (square)
             CHECK(pic.width == pic.height, "%s: %016llX is square", what, (unsigned long long)b.texture);
         else if (icons)
@@ -87,6 +88,7 @@ int main(int argc, char** argv) {
         CHECK(!lookup(categoryIcons, row.row), "tattoo has a single picture");
     for (const auto& row : wildlife)
         CHECK(!lookup(items, row.row), "species picture does not replace an inventory icon");
+    check("looks", looks, true, false, true);
     // every unique variant's card shows its gun's icon (weapons::variantPictureBase): the gun must have one
     for (const auto& row : catalog::kVariants)
         CHECK(lookup(weapons, row.base) != 0, "variant %08X's gun %08X has a picture", row.mod, row.base);

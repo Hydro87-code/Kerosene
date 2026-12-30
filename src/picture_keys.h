@@ -296,6 +296,7 @@ inline constexpr Binding weapons[] = {
     {0x01B42DD9u, 0x0484A1DB4AF846DFull},
     {0x0208AC5Fu, 0x7B5D1ECCE954BB67ull},
     {0x027DF103u, 0xC7EA9BC5D7EEE228ull},
+    {0x117C38E9u, 0x728912D2CDC3E071ull},
     {0x13A8DC79u, 0x36F17A57A308011Eull},
     {0x1CDD313Eu, 0xB4FFA0A94152FA55ull},
     {0x1D1EABBBu, 0x3A99760567D08B64ull},
@@ -316,6 +317,7 @@ inline constexpr Binding weapons[] = {
     {0x300AEA9Fu, 0x3AC59655B6AE8FE2ull},
     {0x304358EDu, 0x25F7E15BB92E4F4Aull},
     {0x362C337Eu, 0x29F45D1CA0261D0Dull},
+    {0x36570765u, 0x728912D2CDC3E071ull},
     {0x3A7F4DE1u, 0x1C0632D580F7CD0Aull},
     {0x3B209582u, 0x3B4B26E757C11C38ull},
     {0x3BB4EDF6u, 0x51DAE9904314692Full},
@@ -326,7 +328,9 @@ inline constexpr Binding weapons[] = {
     {0x44B3E022u, 0x05FA1544347F2D21ull},
     {0x48281305u, 0x1F3B3EA39307FD58ull},
     {0x4969611Cu, 0x7843979D3AC0517Full},
+    {0x49D27B05u, 0x728912D2CDC3E071ull},
     {0x517AB3F0u, 0x9FD46B264FA6FA8Dull},
+    {0x51F46B13u, 0x728912D2CDC3E071ull},
     {0x535741A4u, 0x5D83D63F24BAC900ull},
     {0x5694B416u, 0x40EA16FC1E663A24ull},
     {0x573FE73Au, 0x380182E26DE9BE69ull},
@@ -352,6 +356,7 @@ inline constexpr Binding weapons[] = {
     {0x78F78BADu, 0x5A449E40013E8227ull},
     {0x796A1F2Au, 0x2E77F6F96A29ADE1ull},
     {0x7B806ACEu, 0x006DDFF2BB2B41F2ull},
+    {0x7CE5574Eu, 0x728912D2CDC3E071ull},
     {0x817F229Bu, 0x8743C86CDA6AD42Eull},
     {0x82ACE2D4u, 0xA263F3D7B0FC30FDull},
     {0x8A47693Cu, 0x1E27BEC08C5BE4ECull},
@@ -360,6 +365,7 @@ inline constexpr Binding weapons[] = {
     {0x92B24A47u, 0x89B4DEFC20766852ull},
     {0x98E79C22u, 0x5981500BE7A16AF6ull},
     {0x9A605B86u, 0xB2D6997EBA7D0625ull},
+    {0x9B1C613Cu, 0x0C1172252AB59C12ull},
     {0x9B877501u, 0x806F4AE05A557B93ull},
     {0x9BFBEA47u, 0x430623630D00D0D1ull},
     {0x9C7767FEu, 0x45BDB927943642CBull},
@@ -372,6 +378,7 @@ inline constexpr Binding weapons[] = {
     {0xA6023444u, 0x97E2F0503A9F91DEull},
     {0xA856495Au, 0x7F3120FBE6C17119ull},
     {0xA96D4140u, 0xF35F6D13097B50D3ull},
+    {0xAA9A07A0u, 0x728912D2CDC3E071ull},
     {0xACBF3E81u, 0xDE55216BE51CAC80ull},
     {0xB0942FB7u, 0x03245BAC152460E1ull},
     {0xB371B958u, 0xB3E52EB86C1CE4B4ull},
@@ -382,10 +389,12 @@ inline constexpr Binding weapons[] = {
     {0xC35C9BF1u, 0x898ED811D69DCA6Cull},
     {0xC4E9D4EDu, 0xEE33E7BD9AA5EF8Dull},
     {0xC64CC482u, 0x7CC39510DF651868ull},
+    {0xCA18897Au, 0x728912D2CDC3E071ull},
     {0xCCCA787Du, 0x457D00B6159906D2ull},
     {0xCD41EFD4u, 0x6AD5630E805DE3E2ull},
     {0xCECD88ABu, 0x875C789BC2A45658ull},
     {0xCF339C0Du, 0xC0BFD40F313BCA08ull},
+    {0xD09C7B82u, 0x728912D2CDC3E071ull},
     {0xD17E2826u, 0x5A431E2067CA6D95ull},
     {0xD1882243u, 0x405EB52EB289F993ull},
     {0xD20C3144u, 0xD2384D96D1BCCE0Dull},
@@ -393,12 +402,16 @@ inline constexpr Binding weapons[] = {
     {0xD5B28DE0u, 0x4ECF58387FAF1EA2ull},
     {0xDC972F17u, 0x109EAA8BD63BF1B6ull},
     {0xDD26FA33u, 0xEA117C62DBA42440ull},
+    {0xE55C5763u, 0x728912D2CDC3E071ull},
     {0xE685E32Fu, 0x149F71498D2A65E0ull},
+    {0xE7A06CE9u, 0x728912D2CDC3E071ull},
     {0xE9578D10u, 0xB18FED5D509CF737ull},
     {0xEBA4BBDEu, 0xC4BD3E5E103C3920ull},
     {0xEC26DA4Au, 0xFF98980774FE9C63ull},
+    {0xED1CDFF9u, 0x728912D2CDC3E071ull},
     {0xED6E6008u, 0x35033DB14F5A016Eull},
     {0xEDDA1BF8u, 0xE5994AB68C0D5C4Bull},
+    {0xF0C8AEDAu, 0x728912D2CDC3E071ull},
     {0xF238661Cu, 0xF539EDA79B4BA5CDull},
     {0xF2FB85F4u, 0x2FCEFFB2310F5BADull},
     {0xF591E1D5u, 0x3B613984B5A78FAFull},
@@ -466,6 +479,18 @@ inline constexpr Binding props[] = {
     {0xC3FD797A0FA6A16Cull, 0xB706AEAF872D14BEull},  // prop_am_ped_cigar_01a
     {0xC5A1B1AAD79B45B7ull, 0x99EA7DF277789C02ull},  // prop_am_player_parachute_ram_bag_01a
     {0xCFFB5AC427DF0E09ull, 0x0FFFD4B6D3A371D3ull},  // prop_am_pool_cue_01a
+};
+
+// wardrobe_catalog.inc item -> the picture the game's own barber, tattoo and piercing screens show for it, as
+// ITEMDATABASE::_ITEMDATABASE_FILLOUT_UI_DATA names it. Hair, beards, some tattoos, piercings, grills and a few outfits.
+// Only the ones extra_picture_keys.h (#151) doesn't have.
+// Clothes have no picture of their own: a hat, glasses or a mask only has one icon for its whole kind, left out here.
+inline constexpr Binding looks[] = {
+    {0x5A9A00A4u, 0xA3A2210D76F1CB96ull},  // Outfits & Uniforms: Workout Wear
+    {0x65750FB3u, 0xD7E0F307ADC6F2EEull},  // Outfits & Uniforms: Nightwear
+    {0x7332AB2Eu, 0x8EE881A7D6B62C40ull},  // Outfits & Uniforms: Underwear
+    {0x84E508BAu, 0x0B96FC6127BECE82ull},  // Outfits & Uniforms: Swimwear
+    {0xE3C07CEBu, 0x6E9D11381FA47AB0ull},  // Outfits & Uniforms: Bathrobe
 };
 
 }  // namespace picture_keys

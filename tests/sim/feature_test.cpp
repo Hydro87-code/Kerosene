@@ -913,6 +913,47 @@ static bool nearestCheck(featsim::Harness& h) {
     CHK(press() && !h.yours(), "140 m away is too far");
     return true;
 }
+// What came from pull request #608: there, once each, and the workshop gives everything back.
+static bool shopCheck(featsim::Harness& h) {
+    printf("== standout vehicles, colors, workshop, test room\n");
+    const auto page = [](const std::string& title) {
+        for (int id = 0; id < ui::menuCount(); ++id) if (ui::get(id).title == title) return id;
+        return -1;
+    };
+    const auto rows = [](int id, const std::string& label) {
+        int n = 0;
+        for (const ui::Item& it : ui::get(id).items) n += it.label == label;
+        return n;
+    };
+    h.car("banshee"); h.frames(5);
+    const int vehicle = page("Vehicle");
+    CHK(vehicle >= 0, "the Vehicle page");
+    ui::open(); h.frames(5); ui::push(vehicle); h.frames(5);
+    std::map<std::string, int> seen;
+    for (const ui::Item& it : ui::get(vehicle).items) if (++seen[it.label] == 2) CHK(false, "%s is there twice", it.label.c_str());
+    for (const char* r : {"Mod Shop", "3D Vehicle Workshop", "Test Room", "Variants & Presets", "Make It My Personal Vehicle", "Replace a Garage Vehicle", "Get in Nearest Vehicle"})
+        CHK(seen[r] == 1, "%s, once (%d)", r, seen[r]);
+    CHK(!rows(page("Vehicle Modifications"), "Paint"), "no second paint page");
+    int units = 0;
+    for (int id = 0; id < ui::menuCount(); ++id) units += rows(id, "Speed Units");
+    CHK(!units, "one switch for the units");
+    int standouts = 0; std::set<std::string> ids;
+    for (const models::Model& m : models::list(models::VEHICLES)) if (m.category == models::kStandout) ++standouts, ids.insert(m.setup);
+    CHK(standouts == 286 && ids.size() == 286, "286 standout vehicles, each once (%d)", standouts);
+    const int shop = page("Mod Shop");
+    ui::push(shop); h.frames(10);
+    CHK(rows(shop, "Colors") == 1, "Colors in the Mod Shop, once (%d)", rows(shop, "Colors"));
+    ui::pop(); h.frames(5);
+    const int on = h.count("FREEZE_ENTITY_POSITION", 1), off = h.count("FREEZE_ENTITY_POSITION", 0);
+    ui::push(page("3D Vehicle Workshop")); h.frames(90);
+    CHK(showroom::active(), "the workshop is on");
+    CHK(h.count("FREEZE_ENTITY_POSITION", 1) > on, "your vehicle is held still");
+    for (int i = 0; i < 12; ++i) { h.pad(2); h.frames(3); h.pad(0); h.frames(20); }
+    ui::close(); h.frames(60);
+    CHK(!showroom::active() && h.count("FREEZE_ENTITY_POSITION", 0) > off, "closed: off, and your vehicle is let go");
+    CHK(h.off().empty() && !h.blocked(), "and the game has its controls again");
+    return true;
+}
 #undef CHK
 
 bool featureTest(const std::string& what, featsim::Harness& h) {
@@ -927,6 +968,7 @@ bool featureTest(const std::string& what, featsim::Harness& h) {
     if (what == "cost") return costCheck(h);
     if (what == "switched") return switchedCheck(h);
     if (what == "nearest") return nearestCheck(h);
+    if (what == "shop608") return shopCheck(h);
     if (what == "place") return placeCheck(h);
     if (what == "garage") return garageCheck(h);
     if (what.rfind("preview-", 0) == 0) return previewCheck(h, what.c_str() + 8), true;

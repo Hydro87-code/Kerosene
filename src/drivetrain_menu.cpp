@@ -188,6 +188,11 @@ void save() {
     tuning::writeDefaults(config);
     config.saveSoon(path(), "# Kerosene - Drivetrain & Sound\n");
 }
+void useImperial(bool on) {
+    s.units = on ? 0 : 1;
+    tuning::useFahrenheit(on);
+    save();
+}
 int buildMenu() {
     rpmRows.clear();
     const int id_main = ui::create("Drivetrain & Sound", "drive_main");
@@ -371,7 +376,6 @@ int buildMenu() {
     value(sounds, "Smoke Intensity", &s.density, 0, 300, 10, "%d%%", "How much extra smoke to request.");
     display.toggle("Show Tachometer", &s.hud,
                    "Show gear, speed and RPM. The regular speedometer automatically returns when this panel is hidden.", save);
-    display.list("Speed Units", &s.units, {"MPH", "KM/H"}, "Units on the drivetrain display.", save);
     display.list("Tachometer Style", &s.hudStyle, {"Classic", "Sport", "Compact"},
                  "Keep the original dial, use a rising shift light strip or fit the essentials into a smaller panel.", save);
     display.list("Display Position", &s.layout, {"Bottom Right", "Bottom Centre", "Top Right"},

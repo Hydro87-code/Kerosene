@@ -206,11 +206,19 @@ void fitQuietly(const Vehicle& v, const std::pair<uint32_t, uint32_t>& kv) {
 }
 
 // Every slot as it was saved. Returns how many aren't; *changed gets the ones that had to change. Worker fiber.
+// The slots with the paint's finishes first: the game takes no color while gold or carbon is on (Xantoross, #608).
+std::vector<std::pair<uint32_t, uint32_t>> finishesFirst(const Saved& s) {
+    std::vector<std::pair<uint32_t, uint32_t>> out;
+    for (const bool finishes : {true, false})
+        for (const auto& kv : s.slots)
+            if (vshop::finishSlot(kv.first) == finishes) out.emplace_back(kv.first, kv.second);
+    return out;
+}
 size_t fitSlots(const Vehicle& v, const Saved& s, std::set<uint32_t>* changed, bool once) {
     std::vector<uint32_t> wrong = wrongSlots(v, s);
     changed->insert(wrong.begin(), wrong.end());
     if (once) {  // a preview: each part asked for, not waited for, so the next row's isn't held up
-        for (const auto& kv : s.slots)
+        for (const auto& kv : finishesFirst(s))
             if (!holds(v, kv)) fitQuietly(v, kv);
         return 0;
     }
@@ -226,7 +234,7 @@ size_t fitSlots(const Vehicle& v, const Saved& s, std::set<uint32_t>* changed, b
     // Where those can't be read, and for a part that didn't go on by itself (#490's way): each part gets the game's next update
     // before the next one, and there's another look until nothing is wrong (four at most, or until one changes nothing).
     for (int look = 0; look < 4 && !wrong.empty() && game::exists(v); ++look) {
-        for (const auto& kv : s.slots) {
+        for (const auto& kv : finishesFirst(s)) {
             if (!game::exists(v)) break;
             if (holds(v, kv)) continue;
             fitQuietly(v, kv);
@@ -247,6 +255,9 @@ size_t fitSlots(const Vehicle& v, const Saved& s, std::set<uint32_t>* changed, b
 void restore(const Vehicle& v, const Saved& s, bool quiet = false) {
     if (!game::exists(v)) return;
     for (int i = 0; i < 3 && game::exists(v); ++i) WAIT(0);
+    vshop::lookHold(v);
+    WAIT(0);  // what it put back and the saved finish never in one frame
+    if (!game::exists(v)) return;
     // 1. The kit: its preset, else the first preset of the saved kit, when the car isn't on that kit already.
     vmods::Info in;
     uint32_t kitNow = vmods::inspect(Entity(v), &in) ? vmods::kit(in) : 0;

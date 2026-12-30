@@ -939,7 +939,7 @@ uint64_t* nativeCall() {
     else if (g_simFeature && n == "_0xFDD11D31045E5532") {
         static uint8_t arr[0x28 + 64 * 4]; memset(arr, 0, sizeof arr);
         uint64_t q = 0; for (auto& r : g_simStored) if (!g_simShortList || !q) memcpy(arr + 0x28 + 4 * q++, &r.first, 4);
-        memcpy(arr + 0x10, &q, 8); *(uint64_t*)E(0) = (uint64_t)arr;
+        const uint32_t size = 4; memcpy(arr + 0x08, &q, 8); memcpy(arr + 0x10, &size, 4); *(uint64_t*)E(0) = (uint64_t)arr;  // the count, then an element's size (#608)
     }
     else if (g_simFeature && n == "_0x6A0BD979BF17687F") { auto f = g_simParked.find({uint32_t(E(0)), uint32_t(E(1))}); if (f != g_simParked.end() && !g_simShortList) { *(uint32_t*)E(2) = f->second; g_ret[0] = 1; } }
     else if (g_simFeature && n == "_INVENTORY_GET_FULL_INVENTORY_ITEM_DATA" && g_simShortList) {  // laid out as a console's log has it
@@ -1297,9 +1297,9 @@ uint64_t* nativeCall() {
     else if (n == "_0xBAF45734DD937C4E") { ++g_removeCalls; if (g_removeWorks && g_tracker.count(E(0)) && g_tracker[E(0)] == uint32_t(E(2))) g_tracker.erase(E(0)); }
     else if (n == "_0xC16C62D9131B10A7" || n == "_0xA94B764BC661FD57") {
         static uint64_t arr[2][16]; uint64_t* a = arr[n == "_0xC16C62D9131B10A7" ? 0 : 1];
-        memset(a, 0, sizeof(arr[0])); a[0] = 0x7FFB10294750ull; a[2] = 2; uint32_t* d = (uint32_t*)&a[5];
+        memset(a, 0, sizeof(arr[0])); a[0] = 0x7FFB10294750ull; a[1] = 2; a[2] = 4; uint32_t* d = (uint32_t*)&a[5];
         if (n == "_0xC16C62D9131B10A7") { d[0] = 0x06540D01; d[1] = 0x1A465A63; } else { d[0] = 0x964A9DD9; d[1] = g_applied.count(E(0)) ? g_applied[E(0)] : 0x8B1EA617;
-            if (g_tracker.count(E(0))) { d[2] = g_tracker[E(0)]; a[2] = 3; } }
+            if (g_tracker.count(E(0))) { d[2] = g_tracker[E(0)]; a[1] = 3; } }
         ((uint64_t*)E(2))[0] = (uint64_t)a; }
     return g_ret;
 }
@@ -3069,7 +3069,7 @@ static int weaponsRun() {
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
     g_pedOk.insert(PLAYER_KEY);
     printf("== 0.13.0 the weapon catalog (#17)\n");
-    const uint32_t refused = 0x117C38E9u;  // Unarmed Variant 1: the game says no
+    const uint32_t refused = 0x117C38E9u;  // Animal: Deer & Sheep: the game says no
     size_t total = 0;
     for (const auto& c : simcat::kCatalog) { ++total; if (c.hash != refused) g_weaponOk.insert(c.hash); }
     CHECK(total == 130 && std::size(simcat::kVariants) == 130 && std::size(simcat::kCatNames) == 17,
@@ -3124,7 +3124,7 @@ static int weaponsRun() {
     back();
     CHECK(open("Hidden & Unused"), "Give Weapons > Hidden & Unused");
     rows = labels();
-    CHECK(rows.size() == 12 && !count(rows, "Unarmed Variant 1") && count(rows, "Unarmed Variant 2") && count(rows, "Unnamed Throwable"),
+    CHECK(rows.size() == 12 && !count(rows, "Animal: Deer & Sheep") && count(rows, "Animal: Dog, Cat & Small Animals") && count(rows, "Throwable Without a Model"),
           "Hidden & Unused: what the game accepts of it (%zu)", rows.size());
     back();
     CHECK(open("Unique Variants"), "Give Weapons > Unique Variants");
