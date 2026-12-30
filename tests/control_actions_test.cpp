@@ -63,6 +63,10 @@ int main() {
         auto s = sharing(image, f, known, {0xA0000003u});
         std::sort(s.begin(), s.end());
         CHECK((s == std::vector<uint32_t>{0xA0000003u, 0xA000000Au}));
+        // 10 is on the button of 11.. too: sparing one of those spares 10, and 3 still goes.
+        const uint32_t b10[] = {0x3007, 0x3006};
+        f.put(0x30000000ull + 10 * 0x100, b10, 2);
+        CHECK((sharing(image, f, known, {0xA0000003u}, -1, {0xA000000Cu}) == std::vector<uint32_t>{0xA0000003u}));
         CHECK(sharing(image, f, known, {0xA0000004u}).empty() && sharing(0, f, known, {0xA0000003u}).empty());
     }
     // Too few names known, or none: nothing is taken from the table.

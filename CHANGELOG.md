@@ -5,6 +5,16 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## 0.15.5-pc-beta.8 (2026-12-30)
+
+- **Noclip: buttons that got through** (L1 opening the weapon wheel, d-pad down): the controller was kept from the game for 0.4 s at a time, so
+  after a longer hitch the game got it for a frame; it's a second now. And every action the game has on any controller button is switched off,
+  read from the game's own table, not only those on the fire buttons; looked up again every 5 s in flight.
+- **Noclip does less each frame**: you or your vehicle are only placed, turned and frozen again when something changed, and a new speed is saved
+  in the background. Not tried in game yet.
+- **Test Room is gone** (Vehicle, and its options in the 3D Workshops). Opening the menu also asked the game for the room's models each time.
+- **Instant Repair** is the first row of the Vehicle page, then Get in Nearest Vehicle.
+
 ## 0.15.5-pc-beta.7 (2026-12-30)
 
 - **Get in Nearest Vehicle** (Vehicle, at the top): puts you in the vehicle closest to you, up to 100 m away. At the wheel, or in a free

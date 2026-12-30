@@ -56,26 +56,40 @@ const char* const kFlight[] = {
     "INPUT_SCRIPT_RUP", "INPUT_SCRIPT_RLEFT", "INPUT_SCRIPT_RDOWN", "INPUT_SCRIPT_RRIGHT", "INPUT_SCRIPT_SELECT",
 };
 
-// Whatever else the game has on the buttons that fire (a turret, a mounted gun, under names not listed here) comes from its own
-// table of actions. The menus' uses of them stay.
-std::vector<uint32_t> g_fire;
-void findFire() {
-    g_fire.clear();
-    if (getGameVersion() != KEROSENE_GAME_BUILD) return;
-    std::unordered_set<uint32_t> known, fire, menus;
-    for (const char* n : kButtons) known.insert(util::joaat(n));
-    for (const char* n : kFlight) known.insert(util::joaat(n));
-    for (const char* n : {"INPUT_ATTACK", "INPUT_VEH_ATTACK", "INPUT_VEH_PASSENGER_ATTACK", "INPUT_VEH_FLY_ATTACK"}) fire.insert(util::joaat(n));
-    for (const char* n : {"INPUT_CURSOR_ACCEPT", "INPUT_FRONTEND_ACCEPT", "INPUT_FRONTEND_RT", "INPUT_GAME_MENU_ACCEPT"}) menus.insert(util::joaat(n));
-    for (uint32_t h : control_actions::sharing(uint64_t(reinterpret_cast<uintptr_t>(getGameBase())), ui::readGame, known, fire,
-                                                 ui::actionsOff().field))
-        if (!menus.count(h)) g_fire.push_back(h);
+// Whatever else the game has on the controller's buttons (a turret, a mounted gun, the weapon wheel, under names not listed here)
+// comes from its own table of actions. The menus' uses of them stay, and the right stick's.
+std::vector<uint32_t> g_more;
+bool findMore() {  // true: not the same as before
+    if (getGameVersion() != KEROSENE_GAME_BUILD) return false;
+    static std::unordered_set<uint32_t> known, buttons, spare, menus;
+    if (known.empty()) {
+        for (const char* n : kButtons) known.insert(util::joaat(n));
+        for (const char* n : kFlight) known.insert(util::joaat(n));
+        // One or more names for each button: L1, R1, L2, R2, L3, R3, the d-pad, Square, Triangle, Cross and Circle.
+        for (const char* n : {"INPUT_ATTACK", "INPUT_VEH_ATTACK", "INPUT_VEH_PASSENGER_ATTACK", "INPUT_VEH_FLY_ATTACK", "INPUT_AIM", "INPUT_VEH_AIM",
+                              "INPUT_VEH_ACCELERATE", "INPUT_VEH_BRAKE", "INPUT_FRONTEND_LB", "INPUT_FRONTEND_RB", "INPUT_SCRIPT_LB", "INPUT_SCRIPT_RB",
+                              "INPUT_SCRIPT_LT", "INPUT_SCRIPT_RT", "INPUT_SCRIPT_LS", "INPUT_SCRIPT_RS", "INPUT_OPEN_WHEEL_MENU", "INPUT_COVER",
+                              "INPUT_FRONTEND_UP", "INPUT_FRONTEND_DOWN", "INPUT_FRONTEND_LEFT", "INPUT_FRONTEND_RIGHT", "INPUT_SCRIPT_PAD_UP",
+                              "INPUT_SCRIPT_PAD_DOWN", "INPUT_SCRIPT_PAD_LEFT", "INPUT_SCRIPT_PAD_RIGHT", "INPUT_CELLPHONE_UP", "INPUT_CELLPHONE_DOWN",
+                              "INPUT_SCRIPT_RUP", "INPUT_SCRIPT_RDOWN", "INPUT_SCRIPT_RLEFT", "INPUT_SCRIPT_RRIGHT", "INPUT_JUMP", "INPUT_SPRINT",
+                              "INPUT_ENTER", "INPUT_RELOAD", "INPUT_VEH_HORN", "INPUT_VEH_EXIT"}) buttons.insert(util::joaat(n));
+        for (const char* n : {"INPUT_LOOK_LR", "INPUT_LOOK_UD", "INPUT_VEH_LOOK_LR", "INPUT_VEH_LOOK_UD", "INPUT_FRONTEND_PAUSE"}) spare.insert(util::joaat(n));
+        for (const char* n : {"INPUT_CURSOR_ACCEPT", "INPUT_FRONTEND_ACCEPT", "INPUT_FRONTEND_RT", "INPUT_FRONTEND_LT", "INPUT_GAME_MENU_ACCEPT"})
+            menus.insert(util::joaat(n));
+    }
+    std::vector<uint32_t> found;
+    for (uint32_t h : control_actions::sharing(uint64_t(reinterpret_cast<uintptr_t>(getGameBase())), ui::readGame, known, buttons,
+                                                 ui::actionsOff().field, spare))
+        if (!menus.count(h)) found.push_back(h);
+    if (found == g_more) return false;
+    g_more = std::move(found);
     static bool s_said = false;
-    if (s_said) return;
+    if (s_said) return true;
     s_said = true;
     std::string said;
-    for (uint32_t h : g_fire) said += util::fmt(known.count(h) ? " %08X" : " %08X*", h);  // *: not among the names
-    util::log("noclip: %zu of the game's actions are on the buttons that fire:%s", g_fire.size(), said.c_str());
+    for (uint32_t h : g_more) said += util::fmt(known.count(h) ? " %08X" : " %08X*", h);  // *: not among the names
+    util::log("noclip: %zu of the game's actions are on the controller's buttons:%s", g_more.size(), said.c_str());
+    return true;
 }
 
 // All of them, each once, without the ones the open menu's list has (that goes too) or the game has on nothing.
@@ -87,7 +101,7 @@ void listAll() {
     auto add = [&](uint32_t h) { if (menu.works(h) && have.insert(h).second) g_all.push_back(h); };
     for (const char* n : kButtons) add(util::joaat(n));
     for (const char* n : kFlight) add(util::joaat(n));
-    for (uint32_t h : g_fire) add(h);
+    for (uint32_t h : g_more) add(h);
     util::log("noclip: %zu of the game's actions go off each frame, and the menu's %zu", g_all.size(), menu.list.size());
 }
 
@@ -128,7 +142,8 @@ void tick(double now) {
     PLAYER::DISABLE_PLAYER_FIRING(static_cast<Any>(game::player()), TRUE);
     if (!ui::gameActionsOff(now)) return;  // settings.ini menu_control_actions=0
     static int s_looks = -1;
-    if (s_look) findFire();
+    static double s_next = 0;  // what's on the buttons can change in flight (into a vehicle, from keyboard to controller)
+    if (s_look || now >= s_next) s_look |= findMore(), s_next = now + 5.0;
     if (s_look || s_looks != ui::actionsOff().looks) listAll(), s_looks = ui::actionsOff().looks, s_look = false;
     perflog::Timer t("noclip actions off");
     for (uint32_t h : g_all) PAD::DISABLE_CONTROL_ACTION(0, h, FALSE);

@@ -877,7 +877,12 @@ static bool costCheck(featsim::Harness& h) {
         ui::close(); h.frames(60); ui::open(); ui::push(id); measure(t.c_str());
     }
     ui::close(); h.frames(60);
-    noclip::setActive(true); measure("Noclip");
+    noclip::setActive(true); h.frames(30);
+    std::map<std::string, int> a, b;
+    h.callCounts(a); h.frames(60); h.callCounts(b);
+    for (const char* n : {"SET_ENTITY_COORDS", "SET_ENTITY_HEADING"}) h.check(b[n] == a[n], util::fmt("hovering: no %s (%d)", n, b[n] - a[n]));
+    h.check(b["FREEZE_ENTITY_POSITION"] - a["FREEZE_ENTITY_POSITION"] <= 6, util::fmt("still held, now and then (%d)", b["FREEZE_ENTITY_POSITION"] - a["FREEZE_ENTITY_POSITION"]));
+    measure("Noclip");
     ui::open(); measure("Noclip and the menu");
     noclip::setActive(false);
     return true;
@@ -931,8 +936,11 @@ static bool shopCheck(featsim::Harness& h) {
     ui::open(); h.frames(5); ui::push(vehicle); h.frames(5);
     std::map<std::string, int> seen;
     for (const ui::Item& it : ui::get(vehicle).items) if (++seen[it.label] == 2) CHK(false, "%s is there twice", it.label.c_str());
-    for (const char* r : {"Mod Shop", "3D Vehicle Workshop", "Test Room", "Variants & Presets", "Make It My Personal Vehicle", "Replace a Garage Vehicle", "Get in Nearest Vehicle"})
+    for (const char* r : {"Mod Shop", "3D Vehicle Workshop", "Variants & Presets", "Make It My Personal Vehicle", "Replace a Garage Vehicle", "Get in Nearest Vehicle"})
         CHK(seen[r] == 1, "%s, once (%d)", r, seen[r]);
+    const auto& top = ui::get(vehicle).items;
+    CHK(top.size() > 1 && top[0].label == "Instant Repair" && top[1].label == "Get in Nearest Vehicle", "Instant Repair first, then Get in Nearest Vehicle");
+    CHK(!seen["Test Room"] && page("Test Room") < 0, "no Test Room");
     CHK(!rows(page("Vehicle Modifications"), "Paint"), "no second paint page");
     int units = 0;
     for (int id = 0; id < ui::menuCount(); ++id) units += rows(id, "Speed Units");

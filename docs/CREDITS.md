@@ -4,7 +4,7 @@ Everyone who sent Kerosene code, research, translations and reports. The third-p
 their licences, are in the [README](../README.md#credits) and `release\THIRD-PARTY.txt`. The changelog says which release
 each one is in.
 
-- Code and pull requests: [Xantoross](https://github.com/Xantoross) (#608, the 3D Workshops, Test Room, Standout Vehicles and liveries, Colors, units and
+- Code and pull requests: [Xantoross](https://github.com/Xantoross) (#608, the 3D Workshops, Standout Vehicles and liveries, Colors, units and
   changeable finishes), [Hemmer-Zsy](https://github.com/Hemmer-Zsy) (#598, the BC1 picture reader), [D-E-N-U](https://github.com/D-E-N-U) (#229 in 0.15.5, what the driver's settings do in Auto Drive; #446 in 0.15.5, the game's own shop menus where you stand: Barber, Nails, Tattoo, Clothes and Mod Shop Anywhere, the room for 30,000
   pieces of clothing and the passers-by's clothes; #159, Wardrobe: Preview and Keep In Save: the game's
   outfit calls that keep a look for the save, and the copy of everything a ped wears that Wear Their Look's clothes use;

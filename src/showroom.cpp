@@ -149,7 +149,7 @@ Kind wanted(uint32_t* gun) {
             return Kind::None;
         }
         if (g_s.kind == Kind::Car && g_s.car == v) return Kind::Car;
-        if (ENTITY::GET_ENTITY_SPEED(v) > 1.5f || (ENTITY::IS_ENTITY_IN_AIR(v) && !testroom::here())) {
+        if (ENTITY::GET_ENTITY_SPEED(v) > 1.5f || (ENTITY::IS_ENTITY_IN_AIR(v))) {
             g_why = "Stop the vehicle first";
             return Kind::None;
         }
@@ -372,7 +372,6 @@ void camera(double now, float dt) {
     const float dist = g_s.orbit.dist * g_s.wall;
     pos = place(dist);
     pos.z = std::max(pos.z, floor);
-    pos = g_s.target + (pos - g_s.target) * testroom::cameraWay(v3(g_s.target), v3(pos));  // inside the room's walls
     CAM::SET_CAM_COORD(g_s.cam, v3(pos), FALSE);
     CAM::SET_CAM_ROT(g_s.cam, game::vec(toGame(g_s.orbit.pitch), 0.f, toGame(g_s.orbit.yaw)), 2, FALSE);
     CAM::SET_CAM_FOV(g_s.cam, fov);
@@ -382,7 +381,7 @@ void camera(double now, float dt) {
         CAM::RENDER_SCRIPT_CAMS(TRUE, FALSE, 0, TRUE, FALSE, 0);
         g_s.verifyAt = now + 0.6;
     }
-    if (g_light && !testroom::here()) GRAPHICS::DRAW_LIGHT_WITH_RANGE(v3(pos + room::P3{0.f, 0.f, 0.4f}), 255, 250, 240, dist * 2.5f, g_s.kind == Kind::Car ? 150.f : 20.f);
+    if (g_light) GRAPHICS::DRAW_LIGHT_WITH_RANGE(v3(pos + room::P3{0.f, 0.f, 0.4f}), 255, 250, 240, dist * 2.5f, g_s.kind == Kind::Car ? 150.f : 20.f);
     if (!g_s.verified && g_s.frame > 1 && now >= g_s.verifyAt) {
         const float off = room::length(p3(CAM::GET_FINAL_RENDERED_CAM_COORD()) - pos);
         g_s.verified = CAM::IS_CAM_RENDERING(g_s.cam) || off < 1.5f;
@@ -397,7 +396,6 @@ void camera(double now, float dt) {
 
 void commonRows(ui::Menu& m, bool car) {
     m.info("Workshop", "Mouse or right stick: turn round it. Wheel or triggers: nearer and farther. Up / Down: the part. Enter: keep it.", [] {
-        if (testroom::busy()) return util::fmt("%s %d%%", i18n::tr("Building the room").c_str(), testroom::percent());
         if (g_s.kind == Kind::None) return i18n::tr(g_why.empty() ? "Starting..." : g_why);
         return g_s.noCam ? i18n::tr("On, without the camera") : i18n::tr("On");
     });
@@ -405,9 +403,8 @@ void commonRows(ui::Menu& m, bool car) {
         if (!g_live) vshop::lookDrop();
     }).noSave();
     m.toggle("Camera Goes to the Part", &g_follow, "The camera moves to what you're changing: wheels from the side, a spoiler from behind.").noSave();
-    m.toggle("Workshop Light", &g_light, "A soft light from the camera, for the night. The room has its own lamps.").noSave();
+    m.toggle("Workshop Light", &g_light, "A soft light from the camera, for the night.").noSave();
     if (car) m.toggle("Show Stats", &g_showStats, "The vehicle's top speed, brakes, grip and weight beside its performance and wheel parts, and what the selected part changes.").noSave();
-    testroom::rows(m);
     m.action("Whole View", "The camera back to all of it.", [] { g_s.aimed = false; });
     m.action("As It Was", car ? "The vehicle's parts as they were when the workshop first opened on it."
                               : "The gun's parts and finishes as they were when the workshop first opened on it.", [car] {
@@ -507,8 +504,7 @@ void tick(double now, float dt) {
     vshop::lookTick(now);
     wmods::lookTick();
     uint32_t gun = 0;
-    const Kind want = testroom::busy() ? Kind::None : wanted(&gun);
-    testroom::tick(now, ui::isOpen() && ui::menuCount() > 0 && (ui::onPath(g_carPage) || ui::onPath(g_gunPage)));
+    const Kind want = wanted(&gun);
     if (g_s.kind != Kind::None && (want != g_s.kind || !(g_s.me == game::me()) || (want == Kind::Car && !(g_s.car == game::vehicle())))) leave();
     if (g_s.kind == Kind::Gun) {  // another gun taken in hand (Give Weapons from Favorites): the workshop goes to that one
         const uint32_t held = inHand(g_s.me);
@@ -519,7 +515,7 @@ void tick(double now, float dt) {
     if (g_s.kind == Kind::None) {
         static std::string s_said;  // the log says once what it waits for
         if (g_why != s_said && !(s_said = g_why).empty()) util::log("workshop: not on: %s", g_why.c_str());
-        if (want == Kind::None || now < g_quietUntil || !testroom::ready()) return;  // built first, when it opens there
+        if (want == Kind::None || now < g_quietUntil) return;
         enter(want, gun, now);
     }
     // Nothing reaches the game: no driving, no walking on the spot, no shot from a click. The menu still gets its keys.

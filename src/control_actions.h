@@ -118,10 +118,11 @@ Result find(uint64_t image, Read read, const std::unordered_set<uint32_t>& known
 }
 
 // The actions on any button (not a key: those are all kept from the game in flight) that one of `like` is on, those included.
+// `spare`: these stay, and so does whatever shares a button or a stick with one of them.
 template <class Read>
 std::vector<uint32_t> sharing(uint64_t image, Read read, const std::unordered_set<uint32_t>& known, const std::unordered_set<uint32_t>& like,
-                              int field = -1) {
-    std::unordered_set<uint32_t> on, have;
+                              int field = -1, const std::unordered_set<uint32_t>& spare = {}) {
+    std::unordered_set<uint32_t> on, off, have;
     std::vector<uint32_t> hashes;
     auto key = [](uint32_t s) { return (s & ~0xFFu) == 0x1000; };
     std::vector<std::pair<uint32_t, uint32_t>> all;  // action, source
@@ -130,8 +131,10 @@ std::vector<uint32_t> sharing(uint64_t image, Read read, const std::unordered_se
             if (!s || key(s)) continue;
             all.push_back({hash, s});
             if (like.count(hash)) on.insert(s);
+            if (spare.count(hash)) off.insert(s);
         }
     }, field);
+    for (const auto& a : all) if (off.count(a.second)) have.insert(a.first);
     for (const auto& a : all)
         if (on.count(a.second) && have.insert(a.first).second) hashes.push_back(a.first);
     return hashes;

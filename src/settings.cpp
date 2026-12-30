@@ -800,9 +800,7 @@ int buildMenu() {
             if (fulltest::on()) return util::notify("%s", "The 64-piece test is running: wait for its result");  // lab builds: it still has clothes to put back
             // 0.15.5: a shop menu opened where you are is closed by Kerosene's own ticks (its camera, prices, your clothes)
             if (nativeWardrobe::menuOpen()) return util::notify("%s", "A menu is already open");
-            if (testroom::busy()) return util::notify("One moment: the room is still being built or left");
             showroom::off();
-            testroom::off();
             freecam::ghost(false);
             freecam::setActive(false);
             noclip::off();

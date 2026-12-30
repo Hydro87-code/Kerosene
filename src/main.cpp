@@ -30,7 +30,7 @@ namespace {
 namespace perf {
 bool g_on = false, g_always = false;  // always: perf_log=1, not only while the menu or Noclip is used
 struct Step { const char* name; double sum, worst; };
-Step g_steps[64];
+Step g_steps[128];
 int g_count = 0;
 double g_frameSum = 0, g_frameWorst = 0, g_since = -1;
 int g_frames = 0, g_menu = 0, g_fly = 0;
@@ -42,7 +42,7 @@ void addMs(const char* name, double ms) {
             g_steps[i].worst = std::max(g_steps[i].worst, ms);
             return;
         }
-    if (g_count < 64) g_steps[g_count++] = {name, ms, ms};
+    if (g_count < 128) g_steps[g_count++] = {name, ms, ms};
 }
 void add(const char* name, std::chrono::steady_clock::time_point t0) {
     addMs(name, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
@@ -275,7 +275,6 @@ void uiMain() {
             }
             PERF("pads::tick", pads::tick());       // the pad reader's log lines; the game's GameInput filter (pads.cpp)
             PERF("hud::draw", hud::draw(now));    // 0.13.5: addons' HUD widgets, first, so the menu is drawn over them
-            PERF("testroom::cover", testroom::cover(now));  // dark while you're moved into the Test Room or back; under the menu
             PERF("ui::tick", ui::tick(now, dt));  // input first: features below read this frame's keys
             if (ui::hotkeyPressed(ui::Hotkey::CleanMode)) {
                 ui::settings.cleanMode = !ui::settings.cleanMode;

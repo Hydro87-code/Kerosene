@@ -846,6 +846,8 @@ int main(int argc, char** argv) {
         CHECK(padNow() == 0, "and the combo guard hands no button on meanwhile");
         pads::guardPad(0, 0, 0);
         Sleep(450);
+        CHECK(padNow() == 0, "a hitch of 0.45 s: the whole pad is still kept");
+        Sleep(600);
         pads::g_camKeepAt = 0;  // as tick() does once no camera mode asks
         for (pads::StubData* d : pads::g_stubs) d->keep = ~pads::kGiNav;
         CHECK(padNow() == 0xFFFF, "camera mode over: every button");

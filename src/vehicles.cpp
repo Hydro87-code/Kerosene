@@ -535,9 +535,8 @@ bool findSpot(const Footprint& fp, bool sideFirst, Spot* out, bool road = true) 
     // just under you is believed; else your own height says where it is.
     float baseZ = rp.z - rf.bottom;
     { float gz; if (game::groundZ(rp, &gz) && gz <= rp.z + 0.5f && gz > rp.z - rf.bottom - 3.f) baseZ = gz; }
-    const bool room = testroom::holds(rp, &baseZ);  // in the Test Room: on its floor, between its walls
 
-    if (g_place == kRoad && road && !room) {
+    if (g_place == kRoad && road) {
         for (const Spot& s : roadSlots(rp, rh, fp)) {
             if (clear(Box{s.pos.x, s.pos.y, s.ground + fp.bottom, s.heading, fp.halfLen, fp.halfWid}, obs)) {
                 *out = s;
@@ -571,9 +570,8 @@ bool findSpot(const Footprint& fp, bool sideFirst, Spot* out, bool road = true) 
     int bestRank = 3;
     for (const auto& l : local) {
         const float x = rp.x + rx * l.first + fx * l.second, y = rp.y + ry * l.first + fy * l.second;
-        float gz = baseZ;
-        if (room && !testroom::standsIn(game::vec(x, y, baseZ), rh, fp.halfLen, fp.halfWid)) continue;
-        const bool found = room || game::groundZ(game::vec(x, y, 0.f), &gz);
+        float gz = 0.f;
+        const bool found = game::groundZ(game::vec(x, y, 0.f), &gz);
         if (found && gz > baseZ + 2.5f) continue;
         const int rank = !found ? 1 : gz > baseZ - 2.5f ? 0 : 2;
         if (rank >= bestRank) continue;
@@ -793,7 +791,6 @@ void spawnNow(const Request& req) {
     }
     if (!oldGone) release();
     if (seat && game::vehicle() == v && speed > 2.f) VEHICLE::SET_VEHICLE_FORWARD_SPEED(v, speed, FALSE);
-    if (float floor; testroom::holds(spot.pos, &floor)) ENTITY::SET_ENTITY_VELOCITY(v, game::vec(0.f, 0.f, -0.2f));  // it stays in the air there otherwise
     util::log("spawn \"%s\": made at (%.1f, %.1f, %.1f) heading %.2f, ground %s %.1f, %d earlier removed%s, %s", label.c_str(),
               spot.pos.x, spot.pos.y, spot.pos.z, spot.heading, spot.level ? "found at" : "assumed at", spot.ground, removed,
               inOld && !oldGone ? " (the one you were in stayed: you're still in it)" : "",
@@ -2286,7 +2283,6 @@ int buildOptions() {
     const int saved = vsaved::buildMenu();
     const int variants = buildVariantsMenu();
     const int room3d = showroom::carMenu(saved);
-    const int testRoom = testroom::menu();
     const int autoDrive = vautodrive::buildMenu();
     const int perfM = ui::create("Performance", "vehicle_performance");
     const int jumpM = ui::create("Vehicle Jump", "vehicle_jump");
@@ -2328,12 +2324,12 @@ int buildOptions() {
     });
     std::vector<std::string> powers(std::begin(kPowerNames), std::end(kPowerNames));
     ui::get(id)
-        .action("Get in Nearest Vehicle", "Puts you in the vehicle closest to you, up to 100 m away: at the wheel, or in a free passenger seat when somebody else is driving.", getInNearest)
-        .markNew("0.15.5")
         .action("Instant Repair", "Fix engine, body and fuel tank, and wash it.", [] {
             Vehicle v = needVehicle();
             if (v.valid()) { repair(v); util::notify("Vehicle repaired"); }
         })
+        .action("Get in Nearest Vehicle", "Puts you in the vehicle closest to you, up to 100 m away: at the wheel, or in a free passenger seat when somebody else is driving.", getInNearest)
+        .markNew("0.15.5")
         .action("Flip Upright", "Puts the vehicle back on its wheels.", [] {
             Vehicle v = needVehicle();
             if (!v.valid()) return;
@@ -2348,8 +2344,6 @@ int buildOptions() {
                 [] { nativeWardrobe::modShopHere(); ui::close(); }).exp().markNew("0.15.5")
         .link("3D Vehicle Workshop", room3d, "The Mod Shop with a camera round your vehicle: the part you select shows on it at once, "
               "Enter keeps it. Turn with the mouse, zoom with the wheel.")
-        .markNew("0.15.0")
-        .link("Test Room", testRoom, "A closed, lit room under the map, as big as your vehicle needs: to look at things and try them in peace.")
         .markNew("0.15.0")
         .link("Wheels & Tires", wheels, "Rims, tires, wheel size, width, camber, ride height, tire grip and more; "
               "Bulletproof Tires.")

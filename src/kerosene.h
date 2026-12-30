@@ -815,22 +815,6 @@ void drawHud();
 bool active();
 void recoverAfterReload();
 }  // namespace showroom
-// The room under the map (testroom.cpp): a closed, lit room as big as the vehicle, for the 3D Workshops and tests.
-namespace testroom {
-int menu();
-void rows(ui::Menu& m);                     // its options, on the workshops' pages too
-void tick(double now, bool pageOpen);       // UI fiber, every frame; pageOpen: a workshop's page is open
-void off();                                 // back up at once, the room gone (Unload Kerosene)
-bool here();                                // you're in it
-bool down();                                // the same, or down there while another one is made for another vehicle
-bool ready();                               // a workshop may open now: you're there, or it opens where you are
-bool busy();
-void cover(double now);                     // every frame, under the menu: the picture goes dark while you're moved
-int percent();                              // built so far
-bool holds(Vector3 at, float* floor);       // that's in it, and its floor's height: the game's ground there is the street above
-bool standsIn(Vector3 at, float heading, float halfLen, float halfWid);  // a vehicle there is clear of its walls
-float cameraWay(Vector3 from, Vector3 to);  // the share of that way inside its walls; 1 when you aren't there
-}  // namespace testroom
 // Noclip: fly you (or the vehicle you're in) through everything; really moves you (noclip.cpp).
 // The controller while Noclip flies you (flight_pad.cpp): none of it reaches the game.
 namespace flightpad {
@@ -918,8 +902,6 @@ struct Request {
     bool quiet = false;         // no "Teleported to" notification (the log line is still written)
     bool onSurface = false;     // Exact: to.z is a floor (a hotel's door, #84): the mover's own height above it is added
     bool street = false;        // Ground: a roof gives way to the street beside the building (a Locations place's pin, #84)
-    bool asItStood = false;     // Exact: a vehicle's own spot: its origin goes exactly there, turned as rot, so it doesn't drop
-    Vector3 rot{};
     bool streetBelow = false;   // street: a walkable roof (the safe spot is on it) is asked again from below; not on hills
 };
 struct Result {
@@ -932,8 +914,6 @@ struct Result {
 bool go(const Request& r);  // posts the job; false (and says why) when it can't start
 Result land(Request r);     // the job itself: worker fiber only (waits). lab tpcheck uses it directly
 bool busy();
-void stopWatching();        // that watch ends: you're being moved on purpose
-bool watching();            // busy, or the watch after a landing is still on
 void tick(double now);      // UI fiber, every frame: the watch after a landing
 }  // namespace teleport
 // Hook-side callers (game.cpp, peds.cpp) pass the hook's entity type.
@@ -1541,7 +1521,6 @@ bool vehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out, std::string
 bool ped(uint64_t key, Vector3 pos, float heading, Ped* out, std::string* why);
 // dynamic (0.14.1): the create's cell 6, GTA V's CREATE_OBJECT "dynamic": off, the game makes a fixed prop with no physics
 bool object(uint64_t key, Vector3 pos, Object* out, std::string* why, bool dynamic = false);  // 0.12.0: a prop (Spawn by Hash)
-bool objectsAtOnce(const std::vector<std::pair<uint64_t, Vector3>>& asks, std::vector<Object>* out, std::string* why, const std::function<bool()>& each);  // worker fiber only
 bool giveItem(const Ped& p, uint32_t item, int count, std::string* why);
 bool giveItemRaw(const Ped& p, uint32_t item, uint64_t c3, uint64_t c4, uint64_t c5, std::string* why);              // waits: worker fiber only
 bool giveItemRawTo(const Ped& p, const uint64_t parent[2], uint32_t item, uint64_t c3, uint64_t c4, uint64_t c5, std::string* why);  // the same, the block's GUID set

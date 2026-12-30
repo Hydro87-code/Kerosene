@@ -22,6 +22,10 @@ int g_transp = 60;            // percent
 bool g_loaded = false;
 cammotion::Rig g_rig;         // 0.15.0: even steps, soft starts and stops (camera_motion.h)
 double g_nextAlpha = 0;
+double g_nextHold = 0;       // frozen and without collision: said again now and then, not every frame
+Vector3 g_put;               // the place it was last put at, and how it was turned
+float g_putYaw = 0;
+bool g_isPut = false;
 bool g_logged = false;
 // After switching off: keep the last flown entities invincible until they land (or 8 s pass).
 Entity g_landEnt;
@@ -101,7 +105,8 @@ bool savePrefs(bool soon = false) {
 // The speed the keys set is written once it settles, or at once when the flight ends before that.
 void saveSpeed() {
     if (!g_saveAt) return;
-    g_saveAt = savePrefs() ? 0 : util::now() + 5.0;  // settings.ini can't be written now: again later
+    savePrefs(true);  // by the writer thread: writing settings.ini here held the game up
+    g_saveAt = 0;
 }
 // ViceHook's unload handler, before a reload: a speed that hasn't settled is handed to the writer thread (no waiting here).
 void unloadNow() {
@@ -113,7 +118,7 @@ void saveState(bool on) {
     util::Ini ini;
     ini.load(util::dataDir() + kStateFile);
     ini.seti("noclip_active", on ? 1 : 0);
-    ini.save(util::dataDir() + kStateFile, "# Kerosene runtime state (used to recover after a hot reload)\n");
+    ini.saveSoon(util::dataDir() + kStateFile, "# Kerosene runtime state (used to recover after a hot reload)\n");
 }
 
 float toRad(float v) { return game::rotIsDegrees() ? v * 0.01745329252f : v; }
@@ -137,6 +142,7 @@ void grab(const Entity& e, const Ped& pedInside) {
     g_ent = e;
     g_ped = pedInside;
     g_pos = g_last = game::coords(e);
+    g_isPut = false, g_nextHold = 0;
     ENTITY::SET_ENTITY_COLLISION(e, FALSE, FALSE, FALSE);
     ENTITY::FREEZE_ENTITY_POSITION(e, TRUE);
     ENTITY::SET_ENTITY_INVINCIBLE(e, TRUE);
@@ -199,7 +205,8 @@ void endLanding(double now) {
 void fly(double now, float dt) {
     // Something else moved it (a teleport, a bookmark, a script): carry on from there.
     Vector3 at = game::coords(g_ent);
-    if (game::dist(at, g_last) > 3.0f) g_pos = at;
+    const float off = game::dist(at, g_last);
+    if (off > 3.0f) g_pos = at;
 
     Vector3 gr = CAM::GET_GAMEPLAY_CAM_ROT(2);
     const float yaw = toRad(gr.z), pitch = toRad(gr.x);
@@ -234,12 +241,24 @@ void fly(double now, float dt) {
     g_pos.y += g_rig.y.step((f.y * fwd + r.y * side) * v, dt, tau);
     g_pos.z += g_rig.z.step((f.z * fwd + up) * v, dt, tau);
 
-    ENTITY::FREEZE_ENTITY_POSITION(g_ent, TRUE);
-    ENTITY::SET_ENTITY_COLLISION(g_ent, FALSE, FALSE, FALSE);
+    // Only what changes: placing a vehicle, freezing it and taking its collision make the game work out its physics again each time.
+    const bool pushed = off > 0.02f;  // something else moved it
+    if (now >= g_nextHold || pushed) {
+        g_nextHold = now + 0.25;
+        ENTITY::FREEZE_ENTITY_POSITION(g_ent, TRUE);
+        ENTITY::SET_ENTITY_COLLISION(g_ent, FALSE, FALSE, FALSE);
+    }
     // SET_ENTITY_COORDS, as the freecam's no-clip fallback (tested in game); _NO_OFFSET didn't move you.
-    game::teleport(g_ent, g_pos);
-    ENTITY::SET_ENTITY_HEADING(g_ent, yaw);
-    g_last = game::coords(g_ent);  // where the game says it is now, so a pivot offset isn't taken for a teleport
+    if (!g_isPut || pushed || game::dist(g_pos, g_put) > 0.001f) {
+        game::teleport(g_ent, g_pos);
+        g_put = g_pos;
+        g_last = game::coords(g_ent);  // where the game says it is now, so a pivot offset isn't taken for a teleport
+    }
+    if (!g_isPut || pushed || std::fabs(yaw - g_putYaw) > 0.0005f) {
+        ENTITY::SET_ENTITY_HEADING(g_ent, yaw);
+        g_putYaw = yaw;
+    }
+    g_isPut = true;
     if (!g_logged && (fwd != 0 || side != 0 || up != 0)) {  // once per session: does moving work?
         g_logged = true;
         util::log("noclip: moving: wanted %.1f %.1f %.1f, now at %.1f %.1f %.1f (was %.1f %.1f %.1f)", g_pos.x, g_pos.y,

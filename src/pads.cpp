@@ -648,6 +648,10 @@ ULONGLONG g_lastKeep = 0;        // the last frame keepFromGame was asked for (t
 // walk on the spot. The emulated Xbox pad is written on the reader thread, hence the atomics.
 ULONGLONG g_camKeepAt = 0;                      // the last frame keepCameraPad was asked for (script thread); 0: given back
 bool g_camAsked = false;                        // ... since the last tick
+// How long that holds past the last ask. The game reads its pad before Kerosene's turn in a frame: after a hitch longer than this
+// one frame of the pad gets through, and a held L1 opened the weapon wheel in Noclip (it was 0.4 s). With frames going it's given
+// back by the tick; only when they stop (the pause menu) does it take this long.
+constexpr ULONGLONG kCamKeepMs = 1000;
 std::atomic<ULONGLONG> g_camEmuUntil{0};        // the emulated pad's buttons, triggers and left stick read 0 until then
 std::atomic<bool> g_camEmuRight{false};         // ... and its right stick
 
@@ -1421,8 +1425,8 @@ bool nativeInstall() {
         n->d.until = g_lastKeep + 400;  // the menu closed just now: keepFromGame's, as if this had been there
         if (g_camKeepAt) {  // and keepCameraPad's
             n->d.keep = 0;
-            n->d.until = n->d.zeroUntil = g_camKeepAt + 400;
-            if (g_camEmuRight.load()) n->d.zeroRUntil = g_camKeepAt + 400;
+            n->d.until = n->d.zeroUntil = g_camKeepAt + kCamKeepMs;
+            if (g_camEmuRight.load()) n->d.zeroRUntil = g_camKeepAt + kCamKeepMs;
         }
         n->d.gkeep = ~0u;
         n->d.magic = kMagic;
@@ -2823,7 +2827,7 @@ void keepFromGame() {
     if (g_filterEnabled)
         for (StubData* d : g_stubs) {
             if (!g_camKeepAt) d->keep = ~kGiNav;  // #211: the menu's buttons, not a driving mask left from before it opened
-            d->until = until;
+            d->until = g_camKeepAt ? std::max<ULONGLONG>(d->until, until) : until;  // a camera mode's lasts longer
         }
     if (g_hid && g_filterEnabled) g_hid->until = until;  // darner's own reader (hidTick)
     if (g_emu) g_emu->block = until;  // the emulated Xbox pad too
@@ -2831,7 +2835,7 @@ void keepFromGame() {
 
 void keepCameraPad(bool rightStick) {
     if (!enabled()) return;  // settings.ini pad_input=0: the pad is the game's
-    const ULONGLONG now = GetTickCount64(), until = now + 400;
+    const ULONGLONG now = GetTickCount64(), until = now + kCamKeepMs;
     g_camKeepAt = now;
     g_camAsked = true;
     if (!g_filterEnabled) return;  // settings.ini pad_game_filter=0: the game's pad is left alone
@@ -2935,11 +2939,12 @@ void tick() {
     readSettings();
     // 0.12.0: no camera mode asked for the pad since the last tick: the game's buttons are its own again but the menu's, and
     // its triggers and sticks with them. By the frame, not only by the clock: a slow frame doesn't let a button through
-    // before the camera mode or the addon asks again (when frames stop altogether, all of it lapses 0.4 s after the last ask).
+    // before the camera mode or the addon asks again (when frames stop altogether, all of it lapses kCamKeepMs after the last ask).
     if (g_camKeepAt && !g_camAsked && GetTickCount64() - g_camKeepAt > 60) {
+        const ULONGLONG until = g_camKeepAt + 400;  // the menu's buttons, a moment more
         g_camKeepAt = 0;
         g_camEmuUntil.store(0);
-        for (StubData* d : g_stubs) d->keep = ~kGiNav, d->zeroUntil = 0, d->zeroRUntil = 0;
+        for (StubData* d : g_stubs) d->keep = ~kGiNav, d->until = std::min<ULONGLONG>(d->until, until), d->zeroUntil = 0, d->zeroRUntil = 0;
     }
     g_camAsked = false;
     keyCheck(g_menuKeysAsked);  // with the menu open: where a held W, A, S or D gets to (a few log lines per run)
