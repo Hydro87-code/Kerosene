@@ -8041,7 +8041,8 @@ int main() {
     CHECK(W[first].frozen, "the car you sat in was held still until you were in the new one, then removed");
 
     // Issue #8: one Kerosene vehicle at a time, however fast you click; none ever overlaps another vehicle.
-    auto ourCars = [&]() { std::vector<uint64_t> v; for (auto& [id, e] : W) if (e.kind == 1 && !e.deleted && id >= 0x3008) v.push_back(id); return v; };
+    // (The see-through preview of the highlighted row isn't one of them: nothing collides with it.)
+    auto ourCars = [&]() { std::vector<uint64_t> v; for (auto& [id, e] : W) if (e.kind == 1 && !e.deleted && e.collision && id >= 0x3008) v.push_back(id); return v; };
     auto boxesOverlap = [](const Ent& a, const Ent& b) {  // 5.2 x 2.3 m cars (the defaults), 1 m clear between them
         if (std::fabs(a.z - b.z) > 3.5f) return false;
         const float hl = 2.6f, hw = 1.15f, gap = 1.0f, dx = b.x - a.x, dy = b.y - a.y;
@@ -8049,7 +8050,7 @@ int main() {
         auto rad = [&](const Ent& o, const float* u) { float fx = -std::sin(o.h), fy = std::cos(o.h); return hl * std::fabs(fx * u[0] + fy * u[1]) + hw * std::fabs(fy * u[0] - fx * u[1]); };
         for (auto& u : ax) if (std::fabs(dx * u[0] + dy * u[1]) > rad(a, u) + rad(b, u) + gap) return false;
         return true; };
-    auto anyOverlap = [&]() { std::vector<uint64_t> all; for (auto& [id, e] : W) if (e.kind == 1 && !e.deleted) all.push_back(id);
+    auto anyOverlap = [&]() { std::vector<uint64_t> all; for (auto& [id, e] : W) if (e.kind == 1 && !e.deleted && e.collision) all.push_back(id);
         for (size_t i = 0; i < all.size(); ++i) for (size_t j = i + 1; j < all.size(); ++j) if (boxesOverlap(W[all[i]], W[all[j]])) return true; return false; };
     { size_t notesBefore = g_notes.size(); int spawnsBefore = countCalls("<spawnVehicle>");
       tap(VK_RETURN); tap(VK_RETURN); frames(20);  // two quick clicks
