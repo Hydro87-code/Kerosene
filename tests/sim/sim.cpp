@@ -91,6 +91,7 @@ static std::set<uint64_t> g_lazyPeds, g_requested;  // peds the game knows only 
 static uint64_t newEnt(int kind, uint64_t model, float x, float y, float z, float h) { uint64_t id = g_nextId++; Ent e; e.kind = kind; e.model = model; e.x = x; e.y = y; e.z = z; e.h = h; W[id] = e; return id; }
 static bool alive(uint64_t a) { auto it = W.find(a); return it != W.end() && !it->second.deleted; }
 static uint64_t g_playerVeh = 0;
+static std::map<uint64_t, int> g_simFreeSeats;  // h.stands: passenger seats free
 static std::map<uint64_t, uint64_t> g_simDrivers;  // an ambient vehicle's driver (0.11.1: Density None spares people in cars)
 static bool g_simRefuseOccupied = false;  // the game won't delete a vehicle you still sit in (0.11.1, #112)
 static int g_simLateExit = 0, g_simExitIn = 0;  // CLEAR_PED_TASKS_IMMEDIATELY gets you out this many frames later (#112)
@@ -1194,6 +1195,7 @@ uint64_t* nativeCall() {
     else if (n == "GET_PED_IN_VEHICLE_SEAT" && (g_simSeat || g_simDrivers.count(E(0))))
         retEnt(g_simSeat && E(0) == g_playerVeh && alive(g_playerVeh) && int(c[2]) == g_simRiderSeat ? g_playerPed
                : int(c[2]) == -1 && g_simDrivers.count(E(0)) && alive(g_simDrivers[E(0)]) ? g_simDrivers[E(0)] : 0);
+    else if (g_simFeature && n == "IS_VEHICLE_SEAT_FREE") g_ret[0] = g_simFreeSeats.count(E(0)) && int(c[2]) >= 0 && int(c[2]) < g_simFreeSeats[E(0)];
     else if (n == "SET_TIME_SCALE") { g_timeScale = fcell(E(0)); ++g_timeScaleCalls; }
     else if (n == "SET_WEATHER_TYPE") {
         if (uint32_t(c[1]) && uint32_t(c[2])) g_wPrev = g_wNext = uint32_t(c[0]);
@@ -7307,6 +7309,15 @@ static int featureRun(const std::string& what) {
         if (!s_car) s_car = newEnt(1, mkey("banshee"), x, y, W[PLAYER].z, 0.f);
         W[s_car].x = x, W[s_car].y = y;
     };
+    h.stands = [](const std::string& model, float x, float y, bool driven, int free) {
+        g_vehKeys.insert(mkey(model));
+        const uint64_t id = newEnt(1, mkey(model), x, y, W[PLAYER].z, 0.f);
+        if (driven) g_simDrivers[id] = newEnt(0, PLAYER_KEY, x, y, W[PLAYER].z, 0.f);
+        g_simFreeSeats[id] = free;
+        return id;
+    };
+    h.cleared = [] { g_playerVeh = 0; for (auto& [id, e] : W) if (e.kind == 1) e.deleted = true; };
+    h.yours = [] { return g_playerVeh; };
     h.look = [](float yaw, float pitch) { g_camYaw = yaw, g_camPitch = pitch; };
     h.drive = [](float x, float y, float speed) {
         g_simCarSpeed = speed;

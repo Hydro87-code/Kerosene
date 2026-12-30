@@ -5,6 +5,11 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## 0.15.5-pc-beta.7 (2026-12-30)
+
+- **Get in Nearest Vehicle** (Vehicle, at the top): puts you in the vehicle closest to you, up to 100 m away. At the wheel, or in a free
+  passenger seat when somebody else is driving. Not tried in game yet.
+
 ## 0.15.5-pc-beta.6 (2026-12-30)
 
 Everything in Kerosene 0.15.5-alpha (below) is in, with this fork's own additions on top. Not tried in game yet.

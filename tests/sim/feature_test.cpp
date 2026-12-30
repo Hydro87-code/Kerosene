@@ -871,6 +871,38 @@ static bool costCheck(featsim::Harness& h) {
     return true;
 }
 
+#define CHK(c, ...) h.check(bool(c), util::fmt(__VA_ARGS__))
+static bool nearestCheck(featsim::Harness& h) {
+    printf("== get in the nearest vehicle\n");
+    auto noted = [&](const char* w) { return std::any_of(h.notes->begin(), h.notes->end(), [&](const std::string& s) { return s.find(w) != std::string::npos; }); };
+    int page = -1;
+    for (int id = 0; id < ui::menuCount(); ++id)
+        for (const ui::Item& it : ui::get(id).items) if (it.label == "Get in Nearest Vehicle") page = id;
+    CHK(page >= 0, "the row is there");
+    auto press = [&] {
+        h.notes->clear();
+        ui::open(); h.frames(5); ui::push(page); h.frames(5);
+        const bool there = h.select("Get in Nearest Vehicle");
+        h.pad(0x1000); h.frames(2); h.pad(0); h.frames(60);
+        ui::close(); h.frames(30);
+        return there;
+    };
+    float me[3] = {}; h.car("banshee"); h.where(0, me); h.cleared();
+    CHK(press() && !h.yours() && noted("No vehicle near you"), "nothing around: it says so");
+    const uint64_t far = h.stands("rhino", me[0] + 30.f, me[1], false, 0), near = h.stands("banshee", me[0] + 6.f, me[1], false, 0);
+    CHK(press() && h.yours() == near && noted("You're in: Banshee"), "the closest one, at the wheel");
+    CHK(press() && h.yours() == far, "again, in it: the next closest");
+    h.cleared();
+    h.stands("banshee", me[0] + 6.f, me[1], true, 0);
+    const uint64_t taxi = h.stands("rhino", me[0] + 12.f, me[1], true, 1);
+    CHK(press() && h.yours() == taxi && noted("You're a passenger in"), "a full one is passed over; with a driver you're a passenger");
+    h.cleared();
+    h.stands("banshee", me[0] + 140.f, me[1], false, 0);
+    CHK(press() && !h.yours(), "140 m away is too far");
+    return true;
+}
+#undef CHK
+
 bool featureTest(const std::string& what, featsim::Harness& h) {
     h.frames(300);
     if (what == "pad") return padCheck(h), true;
@@ -882,6 +914,7 @@ bool featureTest(const std::string& what, featsim::Harness& h) {
     if (what == "found") return foundCheck(h);
     if (what == "cost") return costCheck(h);
     if (what == "switched") return switchedCheck(h);
+    if (what == "nearest") return nearestCheck(h);
     if (what == "place") return placeCheck(h);
     if (what == "garage") return garageCheck(h);
     if (what.rfind("preview-", 0) == 0) return previewCheck(h, what.c_str() + 8), true;

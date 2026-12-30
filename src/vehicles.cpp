@@ -960,6 +960,31 @@ void searchPrompt(int menuId) {
 }
 
 // ---- options helpers ----
+// Get in Nearest Vehicle: the closest one with a seat for you, wrecks and the preview left out. The wheel if nobody has it, else a
+// passenger seat (the driver stays). One the game doesn't let you sit in (a trailer) is passed over.
+void getInNearest() {
+    if (noclip::active()) return util::notify("Switch Noclip off first");
+    if (!game::exists(game::me()) || ENTITY::IS_ENTITY_DEAD(game::me())) return;
+    jobs::post(i18n::tr("Get in Nearest Vehicle").c_str(), [] {
+        int tried = 0;
+        for (const Vehicle& v : game::nearbyVehicles(100.f, 64)) {
+            if (v == g_ghost || !game::exists(v) || ENTITY::IS_ENTITY_DEAD(v)) continue;
+            int seat = -1;
+            if (Entity(VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, -1)).valid())
+                for (seat = 0; seat < 16 && !VEHICLE::IS_VEHICLE_SEAT_FREE(v, seat);) ++seat;
+            if (seat == 16) continue;  // full
+            PED::SET_PED_INTO_VEHICLE(game::me(), v, seat);
+            for (int i = 0; i < 20 && game::vehicle() != v; ++i) WAIT(0);
+            const models::Model* m = models::find(models::VEHICLES, game::modelOf(v));
+            const std::string name = m ? models::vehicleName(*m) : i18n::tr("the vehicle");
+            util::log("nearest vehicle: %s, seat %d: %s", name.c_str(), seat, game::vehicle() == v ? "you're in it" : "you didn't get in");
+            if (game::vehicle() == v) return util::notify(i18n::tr(seat < 0 ? "You're in: %s" : "You're a passenger in: %s").c_str(), name.c_str());
+            if (++tried == 4) break;
+        }
+        util::notify("No vehicle near you has a seat free");
+    });
+}
+
 void repair(Vehicle v) {
     VEHICLE::SET_VEHICLE_FIXED(v);
     VEHICLE::SET_VEHICLE_ENGINE_HEALTH(v, 1000.f);
@@ -2272,6 +2297,8 @@ int buildOptions() {
     });
     std::vector<std::string> powers(std::begin(kPowerNames), std::end(kPowerNames));
     ui::get(id)
+        .action("Get in Nearest Vehicle", "Puts you in the vehicle closest to you, up to 100 m away: at the wheel, or in a free passenger seat when somebody else is driving.", getInNearest)
+        .markNew("0.15.5")
         .action("Instant Repair", "Fix engine, body and fuel tank, and wash it.", [] {
             Vehicle v = needVehicle();
             if (v.valid()) { repair(v); util::notify("Vehicle repaired"); }
