@@ -9,6 +9,7 @@
 #include "kerosene.h"
 
 #include <algorithm>
+#include <map>
 #include <set>
 
 #include "models_default.inc"
@@ -148,6 +149,22 @@ static void addUnlisted() {
     for (const Model& m : g_list[VEHICLES])
         if (m.state < 0 && no.size() < 600 && no.find(" " + m.name + " ") == std::string::npos) no += (no.empty() ? " " : "") + m.name + " ";
     util::log("vehicles: the game has %zu, %d of them not in the list; listed but not in the game:%s", all.size(), added, no.empty() ? " none" : no.c_str());
+}
+
+// 0.15.5 (#494): from the copy of the list in Kerosene itself, whatever a player has in their peds.txt.
+const BuiltInPed* builtInPed(uint64_t key) {
+    static const std::map<uint64_t, BuiltInPed> all = [] {
+        std::map<uint64_t, BuiltInPed> m;
+        for (const char* l : kDefaultPeds) {
+            const std::vector<std::string> parts = util::split(l, '|');
+            if (parts.size() < 2) continue;
+            const std::string name = util::trim(parts[1]);
+            m[util::modelKey(name)] = {name, parts[0].rfind("Animals", 0) == 0};
+        }
+        return m;
+    }();
+    const auto it = all.find(key);
+    return it == all.end() ? nullptr : &it->second;
 }
 
 void validateSome(int budget) {
