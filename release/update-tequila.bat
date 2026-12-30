@@ -8,7 +8,7 @@ set "TARGET="
 
 echo ========================================================================
 echo   Kerosene Fork One-Click Updater for Tequila
-echo   Kerosene 0.15.0 PC beta 3
+echo   Kerosene 0.15.0 PC beta 4
 echo ========================================================================
 echo.
 if exist "%SRC%\Kerosene.asi" if exist "%SRC%\Kerosene\vehicles.txt" goto files_ok
@@ -113,7 +113,7 @@ if errorlevel 8 goto copy_failed
 if not exist "%LOCALAPPDATA%\Kerosene\" mkdir "%LOCALAPPDATA%\Kerosene"
 >"%MEMO%" echo "%TARGET%"
 echo.
-echo [OK] Kerosene 0.15.0 PC beta 3 is in Tequila.
+echo [OK] Kerosene 0.15.0 PC beta 4 is in Tequila.
 
 set "MISSING="
 if not exist "%TARGET%\xinput1_4.dll" set "MISSING=1"

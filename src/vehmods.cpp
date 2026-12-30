@@ -529,8 +529,10 @@ struct RawKitModel {
     uint32_t kit = 0;
     uint64_t model = 0;
 };
+int g_kitsSkipped = 0;  // kit entries the last read left out: their state byte isn't 1
 
 int guardedModKits(RawKitModel* out, int cap) {
+    g_kitsSkipped = 0;
     __try {
         const uint64_t cat = *reinterpret_cast<const uint64_t*>(g_base + kModKitCatalogRva);
         const uint64_t db = *reinterpret_cast<const uint64_t*>(g_base + kItemDatabaseBaseRva);
@@ -544,7 +546,10 @@ int guardedModKits(RawKitModel* out, int cap) {
             const uint32_t off = offsets[i];
             if (!off) continue;
             const auto* e = reinterpret_cast<const uint8_t*>(db + off);
-            if (e[0x19] != 1) continue;
+            if (e[0x19] != 1) {
+                ++g_kitsSkipped;
+                continue;
+            }
             const uint32_t kitHash = *reinterpret_cast<const uint32_t*>(e + 0x20);
             if (!kitHash) continue;
             const uint64_t meta = *reinterpret_cast<const uint64_t*>(e + 0x10);
@@ -584,16 +589,19 @@ int guardedPresetHashes(uint32_t* out, int cap) {
 struct LivePresetIndex {
     bool built = false;
     bool ok = false;
+    int kits = 0, presets = 0, mapped = 0;
     std::unordered_map<uint64_t, std::vector<uint32_t>> kitsByModel;
     std::unordered_map<uint64_t, std::vector<PresetRef>> presetsByModel;
 };
 
 LivePresetIndex g_livePresets;
+int g_scan = 0;  // how many times it was read: what's kept from it is read again after a new one
 
 void buildLivePresetIndex() {
     if (g_livePresets.built) return;
     g_livePresets.built = true;
     if (!check()) return;
+    ++g_scan;
 
     std::unordered_map<uint32_t, uint64_t> modelByKit;
     constexpr int kMaxKits = 8192;
@@ -644,10 +652,34 @@ void buildLivePresetIndex() {
     }
 
     g_livePresets.ok = (nKits > 0 || resolved > 0);
-    util::log("vmods: live preset catalog: %d kits, %d presets scanned (%d mapped to models)",
-              nKits > 0 ? nKits : 0, nPresets > 0 ? nPresets : 0, resolved);
+    g_livePresets.kits = nKits, g_livePresets.presets = nPresets, g_livePresets.mapped = resolved;
+    util::log("vmods: %s", scanText().c_str());
 }
 }  // namespace
+
+std::string scanText() {
+    return util::fmt("live preset catalog: %d kits (%d left out), %d presets scanned (%d mapped to models), read %d time(s)", g_livePresets.kits,
+                     g_kitsSkipped, g_livePresets.presets, g_livePresets.mapped, g_scan);
+}
+bool scanned() { return g_livePresets.ok; }
+
+void rescan() {
+    g_livePresets = LivePresetIndex{};
+    buildLivePresetIndex();
+}
+
+// The index is read once, and the game may load a vehicle's data after that. A car on a kit the index doesn't have for its
+// model: read again, once per such kit.
+void meetKit(uint64_t modelKey, uint32_t kit) {
+    static std::unordered_set<uint64_t> s_asked;
+    if (!modelKey || !kit) return;
+    buildLivePresetIndex();
+    const auto it = g_livePresets.kitsByModel.find(modelKey);
+    if (it != g_livePresets.kitsByModel.end() && std::find(it->second.begin(), it->second.end(), kit) != it->second.end()) return;
+    if (!s_asked.insert(modelKey ^ (uint64_t(kit) << 16)).second) return;
+    util::log("vmods: kit %08X isn't in the game's list as read before: reading it again", kit);
+    rescan();
+}
 
 bool modelKits(uint64_t modelKey, std::vector<uint32_t>* out) {
     out->clear();
@@ -756,12 +788,17 @@ int guardedPresetParts(const PresetRef* want, int8_t* state, int* from, int* len
 }  // namespace
 
 const PresetParts& presetPartsOf(uint64_t modelKey) {
-    static std::unordered_map<uint64_t, PresetParts> s_byModel;
-    const auto known = s_byModel.find(modelKey);
-    if (known != s_byModel.end()) return known->second;
-    PresetParts& pp = s_byModel[modelKey];
+    static std::unordered_map<uint64_t, std::pair<size_t, PresetParts>> s_byModel;  // first: how many presets it was read for
     std::vector<PresetRef> refs;
-    if (!check() || !allPresetsForModel(modelKey, &refs) || refs.empty()) return pp;
+    if (check()) allPresetsForModel(modelKey, &refs);
+    for (const PresetRef& r : vfound::of(modelKey))  // and the ones met in the world
+        if (std::none_of(refs.begin(), refs.end(), [&](const PresetRef& o) { return o.preset == r.preset; })) refs.push_back(r);
+    const auto known = s_byModel.find(modelKey);
+    if (known != s_byModel.end() && known->second.first == refs.size()) return known->second.second;
+    PresetParts& pp = s_byModel[modelKey].second;  // read into the same one: a reference to it stays good
+    pp = PresetParts{};
+    s_byModel[modelKey].first = refs.size();
+    if (!check() || refs.empty()) return pp;
     const models::Model* m = models::find(models::VEHICLES, modelKey);
     const std::string name = m ? m->name : std::string("?");
     pp.total = int(refs.size());
@@ -845,7 +882,8 @@ bool slot(const Info&, uint32_t, uint32_t* out) {  // the slot reader: the simul
     return false;
 }
 uint32_t kit(const Info&) { return sim().on ? sim().kit : 0; }
-uint32_t preset(const Info&) { return 0; }
+extern uint32_t g_simMade;
+uint32_t preset(const Info&) { return g_simMade; }
 bool parts(const Info& info, std::vector<Part>* out) {
     out->clear();
     if (!sim().on || !sim().fitted) return false;
@@ -894,10 +932,17 @@ bool allModels(std::vector<uint64_t>* out) {
     *out = g_simModels;
     return !out->empty();
 }
-bool allPresetsForModel(uint64_t, std::vector<PresetRef>* out) {
+std::map<uint64_t, std::vector<PresetRef>> g_simLive;  // a test's stand-in for the game's preset catalog
+uint32_t g_simMade = 0;                                // the preset the car was made from
+bool allPresetsForModel(uint64_t key, std::vector<PresetRef>* out) {
     out->clear();
-    return false;
+    if (const auto it = g_simLive.find(key); it != g_simLive.end()) *out = it->second;
+    return !g_simLive.empty();
 }
+std::string scanText() { return "simulator"; }
+bool scanned() { return !g_simLive.empty(); }
+void rescan() {}
+void meetKit(uint64_t, uint32_t) {}
 const PresetParts& presetPartsOf(uint64_t) {
     static const PresetParts s_none;
     return s_none;

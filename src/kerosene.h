@@ -307,6 +307,10 @@ struct PresetRef { uint32_t preset = 0, kit = 0; };
 bool modelKits(uint64_t modelKey, std::vector<uint32_t>* out);
 bool allModels(std::vector<uint64_t>* out);  // every vehicle in the running game's own catalog (each has a mod kit)
 bool allPresetsForModel(uint64_t modelKey, std::vector<PresetRef>* out);
+void meetKit(uint64_t modelKey, uint32_t kit);  // a car on this kit was met: the lists are read again if they lack it
+void rescan();                                  // read them again now
+bool scanned();                                 // they could be read
+std::string scanText();                         // what the last read gave, for the log
 // Every part on the part lists of the model's presets (what its factory versions wear), read once per model and kept.
 // byPreset: the same lists, one per preset that was read.
 struct PresetParts {
@@ -317,6 +321,13 @@ struct PresetParts {
 };
 const PresetParts& presetPartsOf(uint64_t modelKey);
 }  // namespace vmods
+// Variants the running game has and the shipped lists don't (vehfound.cpp). Those met on a vehicle in the world are kept in
+// Kerosene\variants_found.ini.
+namespace vfound {
+std::vector<vmods::PresetRef> of(uint64_t modelKey);
+int learn(const Vehicle& v);  // keeps what this one shows (its preset, its kit's presets); how many were new
+void checkAll();              // every vehicle, by a job: Kerosene\variants_report.txt
+}  // namespace vfound
 // Vehicle Mods (vehcustom.cpp, 0.10.2): live custom paint and nitrous through the game's own mod items.
 namespace vcustom {
 int buildMenu(const std::function<void(ui::Menu&)>& afterPaint = {});  // Vehicle Modifications; afterPaint adds rows after Paint

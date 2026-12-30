@@ -1107,9 +1107,11 @@ uint32_t currentVariantOf(const Vehicle& v, const vvariants::Catalog& cat) {
 // A version's looks in words, for its row; worked out once per model.
 const std::unordered_map<uint32_t, std::string>& variantLooks(uint64_t modelKey) {
     static std::unordered_map<uint64_t, std::unordered_map<uint32_t, std::string>> s_byModel;
-    const auto known = s_byModel.find(modelKey);
-    if (known != s_byModel.end()) return known->second;
+    static std::unordered_map<uint64_t, size_t> s_from;  // of how many versions: more may be found later
     const vmods::PresetParts& lists = vmods::presetPartsOf(modelKey);
+    const auto known = s_byModel.find(modelKey);
+    if (known != s_byModel.end() && s_from[modelKey] == lists.byPreset.size()) return known->second;
+    s_from[modelKey] = lists.byPreset.size();
     vvariants::PartLookup look;
     look.slot = [](uint32_t item) { return vshop::slotOf(item); };
     look.colour = [](uint32_t item) {
@@ -1162,12 +1164,14 @@ vvariants::Catalog variantsFor(const Vehicle& v, std::string* outTitle = nullptr
     // (catches offset-0 presets and NOOSE/SWAT/special kits not present in static vehicle_parts.txt).
     std::vector<vvariants::LivePreset> catalogPresets;
     std::vector<vmods::PresetRef> liveRefs;
+    vfound::learn(v);  // first: it may have the game's lists read again
     if (vmods::allPresetsForModel(key, &liveRefs)) {
         catalogPresets.reserve(liveRefs.size());
         for (const vmods::PresetRef& r : liveRefs) {
             catalogPresets.push_back({r.preset, r.kit});
         }
     }
+    for (const vmods::PresetRef& r : vfound::of(key)) catalogPresets.push_back({r.preset, r.kit});  // collect() drops doubles
 
     const std::vector<uint32_t> live = vpresets::supported() ? vpresets::possible(v) : std::vector<uint32_t>{};
     return vvariants::collect(title, kits, extras, live, catalogPresets);
@@ -1867,7 +1871,11 @@ int buildVariantsMenu() {
             .saveAs("Variant Preview Opacity")
             .toggle("Preview Follows Camera", &g_ghostCamera, "The preview goes where you look: left, right, up and down. Off: it stays "
                     "straight ahead of you.")
-            .saveAs("Preview Follows Camera");
+            .saveAs("Preview Follows Camera")
+            .action("Find Missing Variants",
+                    "Goes through the running game's own lists for every vehicle, and the vehicles near you, for variants Kerosene's "
+                    "lists don't have. What it finds is listed here for that vehicle, and in Kerosene\\variants_report.txt.",
+                    [] { vfound::checkAll(); });
         const Vehicle v = game::vehicle();
         if (!game::exists(v)) {
             m.title = i18n::tr("Variants & Presets");

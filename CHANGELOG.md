@@ -5,6 +5,14 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## 0.15.0-pc-beta.4 (2026-12-30)
+
+- **Variants & Presets** lists versions its shipped lists lack, such as the NOOSE Rhino on kit 205A1DAC: the preset the vehicle you're in
+  was made from and the presets the game gives for its mod kit are read from the game, listed there, and kept in `variants_found.ini` for
+  every vehicle of that model. The game's own lists are read again when a vehicle is on a kit they didn't have. Not tried in the game yet.
+- **Find Missing Variants** (Variants & Presets): goes through the game's lists for every vehicle, and the vehicles near you, and writes
+  what the shipped lists lack to `variants_report.txt`, mod kits with no preset too.
+
 ## 0.15.0-pc-beta.3 (2026-12-30)
 
 - **Placement > At the Preview** (Vehicle Spawner): the vehicle comes where its preview is, turned the same way, on the ground under it. With

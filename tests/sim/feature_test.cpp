@@ -124,7 +124,7 @@ static void padCheck(featsim::Harness& h) {
 #undef CHK
 }
 
-namespace vmods { void simReset(bool on, uint32_t kit); }
+namespace vmods { void simReset(bool on, uint32_t kit); extern std::map<uint64_t, std::vector<PresetRef>> g_simLive; extern uint32_t g_simMade; }
 // Variants & Presets in one model: KEROSENE_SIM_FEATURE=preview-<model>.
 static void previewCheck(featsim::Harness& h, const char* model) {
 #define CHK(c, ...) h.check(bool(c), util::fmt(__VA_ARGS__))
@@ -303,6 +303,44 @@ static bool ownCheck(featsim::Harness& h) {
     for (const auto& [id, p] : h.others()) ghosts += h.seen(id);
     CHK(!ghosts, "no preview left behind");
     vmods::simReset(false, 0);
+#undef CHK
+    return true;
+}
+
+// Variants the game has and the shipped lists don't: met on the vehicle you're in, kept, and found for every vehicle.
+static bool foundCheck(featsim::Harness& h) {
+#define CHK(c, ...) h.check(bool(c), util::fmt(__VA_ARGS__))
+    auto tap = [&](int b) { h.pad(b); h.frames(2); h.pad(0); h.frames(2); };
+    int variants = -1;
+    for (int id = 0; id < ui::menuCount(); ++id) if (ui::get(id).title.rfind("Variants & Presets", 0) == 0) variants = id;
+    auto page = [&] { ui::close(); h.frames(10); ui::open(); h.frames(10); ui::push(variants); h.frames(10); };
+    auto value = [&](const std::string& name) { for (const ui::Item& it : ui::get(variants).items) if (it.label.rfind(name, 0) == 0 && it.value) return it.value(); return std::string("-"); };
+    auto noted = [&](const char* t) { for (const std::string& n : *h.notes) if (n.find(t) != std::string::npos) return true; return false; };
+    auto sit = [&](const char* model, uint32_t kit, uint32_t made) { ui::close(); h.vehicle(false); h.frames(10); h.car(model); vmods::simReset(true, kit); vmods::g_simMade = made; h.frames(20); };
+    sit("rhino", 0x44A336BFu, 0x74D01722u); page();
+    CHK(value("NOOSE Rhino Tank") == "-" && value("Rhino Tank 1") == "Active", "a plain Rhino: nothing new (%s)", value("Rhino Tank 1").c_str());
+    CHK(vfound::of(game::modelOf(game::vehicle())).empty(), "and nothing kept: it's a listed one");
+    sit("rhino", 0x205A1DACu, 0xABCD0001u); page();
+    CHK(value("NOOSE Rhino Tank") == "Active", "in the NOOSE one it's listed by name (%s)", value("NOOSE Rhino Tank").c_str());
+    { util::Ini ini; ini.load(util::dataDir() + L"variants_found.ini"); CHK(ini.kv.size() == 1 && ini.kv.begin()->second == "205A1DAC:ABCD0001", "kept in its file, once"); }
+    sit("rhino", 0x44A336BFu, 0x74D01722u); page();
+    CHK(value("NOOSE Rhino Tank") == "Kit 205A1DAC", "and there in a plain Rhino (%s)", value("NOOSE Rhino Tank").c_str());
+    sit("apc", 0xCF29880Cu, 0x823F16EEu); page();
+    CHK(value("NOOSE Rhino Tank") == "-", "not in another vehicle");
+    const uint64_t apc = game::modelOf(game::vehicle());
+    vmods::g_simMade = 0;  // the stand-in is one value for every car
+    vmods::g_simLive[apc] = {{0x823F16EEu, 0xCF29880Cu}, {0xABCD0002u, 0x33330001u}};
+    h.notes->clear();
+    CHK(h.select("Find Missing Variants"), "the check"); tap(0x1000); h.frames(400);
+    CHK(noted("2 variants on 2 vehicles"), "both are counted (%s)", h.notes->empty() ? "nothing said" : h.notes->front().c_str());
+    std::string text;
+    for (const std::string& l : util::readLines(util::dataDir() + L"variants_report.txt")) text += l + "\n";
+    CHK(text.find("205A1DAC | ABCD0001 | a vehicle in the world") != std::string::npos && text.find("33330001 | ABCD0002 | the game's list") != std::string::npos, "and in the report");
+    CHK(text.find("823F16EE") == std::string::npos, "a listed one isn't");
+    page();
+    CHK(value("APC (Variant 2)") != "-", "the APC's is in the menu");
+    vmods::g_simLive.clear(), vmods::g_simMade = 0, vmods::simReset(false, 0);
+    ui::close(); h.frames(150);
 #undef CHK
     return true;
 }
@@ -781,6 +819,7 @@ bool featureTest(const std::string& what, featsim::Harness& h) {
     if (what == "people") return pedCheck(h);
     if (what == "follow") return followCheck(h);
     if (what == "own") return ownCheck(h);
+    if (what == "found") return foundCheck(h);
     if (what == "switched") return switchedCheck(h);
     if (what == "place") return placeCheck(h);
     if (what == "garage") return garageCheck(h);
