@@ -2260,10 +2260,8 @@ int buildOptions() {
     const int protM = ui::create("Protection & Repair", "vehicle_protection");
     const int fuelM = ui::create("Fuel & Keys", "vehicle_fuel");
     for (int sub : {perfM, jumpM, protM, fuelM}) ui::get(sub).rememberAs = "vehicle_options";
-    const int mods = vcustom::buildMenu([variants](ui::Menu& m) {
+    const int mods = vcustom::buildMenu([](ui::Menu& m) {
         m
-        .link("Variants & Presets", variants,
-              "Switch the vehicle you're in between all of its factory variants, mod kits, and department liveries (e.g. Rhino military/news, APC turret/no-turret/police, police counties, taxi).")
         .action(i18n::tr("Next Preset"), i18n::tr("Puts the game's next preset on your car: paint and trim, or "
                 "department and livery on police cars. Add Current Vehicle to List keeps the one you like."), [] { cycleVersion(+1); })
         .val([] { return g_versionText; })
@@ -2324,11 +2322,15 @@ int buildOptions() {
               "spawn it again any time. 10 slots, up to 200.")
         .val([] { return vsaved::usedText(); })
         .markNew("0.11.1")
-        .action("Make It My Personal Vehicle", "The car, truck or motorcycle you're driving becomes Jason's or Lucia's own, whoever you play, "
-                "registered by the game itself. In free roam only. Save the game first (experimental).",
-                personalVehicle::replace)
+        .action("Make It My Personal Vehicle", "The car, truck or motorcycle you're driving becomes Jason's or Lucia's one personal vehicle, whoever you play, registered by the game itself. In free roam only. Save the game first (experimental). For a certain garage spot, use Replace a Garage Vehicle.",
+                [] {
+                    if (const char* why = vgarage::clash(game::vehicle())) return util::answer(why);
+                    personalVehicle::replace();
+                })
         .exp()
         .markNew("0.15.5")
+        .link("Replace a Garage Vehicle", vgarage::buildMenu(), "For any vehicle, also ones a shop won't take: the one you're in goes in your garage, in place of one you pick there or in a free spot.")
+        .exp()
         .link("Auto Drive", autoDrive, "Your vehicle drives itself to the waypoint, a saved spot or a named place, "
               "or cruises around.")
         .val([] { return vautodrive::active() ? i18n::tr("Driving") : std::string(); })

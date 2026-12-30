@@ -11,6 +11,7 @@
 #include <set>
 #include <string>
 #include <thread>
+namespace personalVehicle { extern bool g_simRunning; }
 
 namespace featsim {
 Tally g_tally;
@@ -362,7 +363,7 @@ static bool garageCheck(featsim::Harness& h) {
 #define CHK(c, ...) h.check(bool(c), util::fmt(__VA_ARGS__))
     auto tap = [&](int b) { h.pad(b); h.frames(2); h.pad(0); h.frames(2); };
     int shop = -1;
-    for (int id = 0; id < ui::menuCount(); ++id) if (ui::get(id).title == "Mod Shop" && shop < 0) shop = id;
+    for (int id = 0; id < ui::menuCount(); ++id) if (ui::get(id).title == "Vehicle" && shop < 0) shop = id;
     bool console = false;
     auto garage = [&](const char* mine) {
         ui::close(); h.frames(10);
@@ -527,6 +528,17 @@ static bool garageCheck(featsim::Harness& h) {
     garage(boat.c_str());
     pick(nameOf("tempesta"));
     CHK(h.stored(0xAAAA0001u, "tempesta", true), "a boat isn't put in a garage");
+    // Beside Make It My Personal Vehicle: never both at once, nor the same car registered by both
+    garage("patriot3");
+    auto mine = [&] { ui::close(); h.frames(10); ui::open(); h.frames(10); ui::push(shop); h.frames(60); h.notes->clear(); const bool there = h.select("Make It My Personal Vehicle"); tap(0x1000); h.frames(20); return there && !h.notes->empty() ? h.notes->back() : std::string(); };
+    CHK(mine().find("unsupported game build") != std::string::npos, "personal vehicle: asked of the game for a car of nobody's");
+    personalVehicle::g_simRunning = true;
+    garage("patriot3"); h.notes->clear(); pick(nameOf("tempesta"));
+    CHK(h.stored(0xAAAA0001u, "tempesta", true), "nothing is replaced while a personal vehicle is being registered");
+    personalVehicle::g_simRunning = false;
+    garage("patriot3"); pick(nameOf("tempesta"));
+    CHK(h.stored(0xAAAA0001u, "patriot3", true), "then it is");
+    CHK(mine().find("in your garage already") != std::string::npos, "and isn't registered a second time as the personal vehicle");
     // An empty garage: said so, with what to do; and the log button changes nothing
     ui::close(); h.frames(10); h.garage({}, true); h.car("patriot3"); h.frames(400);
     ui::open(); h.frames(10); ui::push(shop); h.frames(60);

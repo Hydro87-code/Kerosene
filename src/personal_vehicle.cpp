@@ -206,6 +206,7 @@ std::string registerVehicle(Session s, Vehicle v, bool confirmed) {
 }
 }  // namespace
 
+bool running() { return g_running; }
 void replace() {
     if (g_running) return;
     if (vmUncertain) return util::notify("Personal Vehicle: restart the game before retrying");
@@ -233,6 +234,8 @@ void replace() {
 }  // namespace personalVehicle
 #else
 namespace personalVehicle {
+bool g_simRunning = false;
+bool running() { return g_simRunning; }
 void replace() { util::notify("Personal Vehicle: unsupported game build"); }  // the simulator
 }  // namespace personalVehicle
 #endif

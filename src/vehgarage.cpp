@@ -397,6 +397,15 @@ struct Job {
     bool kept = false;  // it couldn't be
 };
 Job g_job;
+// Put in a garage from here: the car itself has no mark of the game's until it's brought out, so Make It My Personal Vehicle would
+// have the game register it a second time.
+std::vector<Vehicle> g_putIn;
+void wentIn(const Vehicle& v) {
+    if (!v.valid()) return;
+    if (g_putIn.size() >= 16) g_putIn.erase(g_putIn.begin());
+    g_putIn.push_back(v);
+}
+bool atWork() { return g_pending.on || g_job.step != Job::Off || personalVehicle::running(); }  // the garage is being changed
 constexpr double kPatience = 5.0;
 
 int myInventory() { const Ped p = game::me(); return p.valid() ? vh::invoke<int>(kInventoryOf, p) : -1; }
@@ -457,6 +466,7 @@ void over(bool done, bool lost) {
             if (j.now.d[8] && game::nativeOk(kForget)) vh::invoke<void>(kForget, int(j.now.d[8]));
             return util::answer("The game didn't take it: nothing was added. Please send ViceHook.log");
         }
+        wentIn(j.v);
         if (!j.goes.item) return util::answer("%s is in garage %d, spot %d. Save to a new slot and load it before you bring it out", in, j.c.garage, j.c.spot);
         if (j.kept) return util::answer("%s is in garage %d, spot %d, but %s couldn't be taken out: you have both. Please send ViceHook.log", in, j.c.garage, j.c.spot, out);
         removeNear(j.goes);
@@ -576,12 +586,14 @@ bool begin(Job::What what, const Car& c, uint32_t item, uint64_t model, const Ve
 }
 
 bool mayGoIn(const Vehicle& v) {
-    if (g_pending.on || g_job.step != Job::Off) return util::answer("Wait: the last one isn't done yet"), false;
+    if (atWork()) return util::answer("Wait: the last one isn't done yet"), false;
     if (!game::exists(v)) return util::answer("Get in a vehicle first"), false;
     if (flies(game::modelOf(v))) return util::answer("Only cars, trucks and bikes go in a garage"), false;
     if (game::nativeOk(0xCB9B2320262E3240ull) && DECORATOR::DECOR_EXIST_ON(v, kRegisteredDecor))
         return util::answer("This vehicle is registered already"), false;
-    if (const uint32_t serial = serialOf(v); serial && std::any_of(g_out.begin(), g_out.end(), [&](const Car& c) { return c.serial == serial; }))
+    const uint32_t serial = serialOf(v);
+    if (serial) read();  // it may have become your personal vehicle a moment ago
+    if (serial && std::any_of(g_out.begin(), g_out.end(), [&](const Car& c) { return c.serial == serial; }))
         return util::answer("This vehicle is yours already"), false;
     return true;
 }
@@ -698,6 +710,7 @@ void finish() {
     const bool done = vh::invoke<BOOL>(kUpdate, v, int(c.record), keeps) != FALSE;
     util::log("garage: %s over %s (record %08X, item %08X): %d", mine.c_str(), c.name.c_str(), c.record, c.item, done);
     if (!done) return util::answer("The game refused it: nothing changed. Its record of that vehicle isn't there");
+    wentIn(v);
     const uint64_t model = game::modelOf(v);
     const uint32_t item = itemFor(v);
     g_readAt = -100;
@@ -712,7 +725,7 @@ void finish() {
 }
 // One replaced before (beta 9 and older): its entry made one of what's really in it.
 void rename() {
-    if (g_pending.on || g_job.step != Job::Off) return util::answer("Wait: the last one isn't done yet");
+    if (atWork()) return util::answer("Wait: the last one isn't done yet");
     Car* c = again(g_pick);
     if (!c) return;
     const uint64_t real = realOf(c->record, false);
@@ -786,6 +799,13 @@ void build(ui::Menu& m) {
                 "it shows how your garage is stored.", [] { details(); });
 }
 }  // namespace
+
+const char* clash(const Vehicle& v) {
+    if (atWork()) return "Wait: the last one isn't done yet";
+    if (v.valid() && std::find(g_putIn.begin(), g_putIn.end(), v) != g_putIn.end())
+        return "This one is in your garage already. Save, load that save and bring it out, then make it your personal vehicle";
+    return nullptr;
+}
 
 int buildMenu() {
     if (g_page >= 0) return g_page;

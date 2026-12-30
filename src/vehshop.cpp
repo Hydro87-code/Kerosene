@@ -1262,7 +1262,6 @@ std::vector<uint32_t> gameParts(const Vehicle& v, uint32_t slot, size_t* other) 
 
 // ---- pages -----------------------------------------------------------------------------------------------------------
 int g_root = -1, g_groupPage = -1, g_slotPage = -1, g_moreParts = -1, g_everyPart = -1, g_wheels = -1, g_armour = -1;
-int g_garagePage = -1;  // vehgarage.cpp
 int g_group = 0;
 bool g_everything = false;  // Show Every Slot: slots this car doesn't list too, and Every Part in the Game
 bool g_bulletproof = false;
@@ -1542,7 +1541,6 @@ void buildRoot(ui::Menu& m) {
         .link("Vehicle Armour", g_armour, "The game's own bulletproof parts: glass, tyres and body armour (it also covers the "
               "engine), on any vehicle.")
         .markNew("0.14.5");  // D-E-N-U's #262 (#240): beside Random Look and Back to Stock, which also act on the whole car
-    m.link("Replace a Garage Vehicle", g_garagePage, "Pick a vehicle from your garages: the one you're in takes its place.").exp();
     for (int g = 0; g < kGroupCount; ++g) {
         size_t n = 0;
         bool any = false;
@@ -1765,7 +1763,6 @@ int buildMenu() {
     // 0.14.5 (#262): "Vehicle Armour", not "Armour", which other languages translate as the body armour a player wears
     g_armour = ui::create("Vehicle Armour", "vehicle_shop");
     ui::get(g_armour).rebuild = buildArmour;
-    g_garagePage = vgarage::buildMenu();
     for (int id : {g_root, g_groupPage, g_slotPage, g_moreParts, g_everyPart}) ui::get(id).remember = false;
     ui::get(g_wheels).rememberAs = "vehicle_shop";
     ui::get(g_root).rebuild = buildRoot;

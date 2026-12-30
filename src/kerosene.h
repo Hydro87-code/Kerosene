@@ -447,8 +447,10 @@ int state(int inventory, uint32_t request);  // 5 done, 6 failed
 bool typesWritten();  // not ready, and garage_types.bin has what's needed to find out why
 }
 // Replace a Garage Vehicle (vehgarage.cpp): the vehicles in your garages, and one of them made the vehicle you're in.
+namespace personalVehicle { bool running(); }  // Make It My Personal Vehicle (personal_vehicle.cpp) is at work in the garage
 namespace vgarage {
 int buildMenu();
+const char* clash(const Vehicle& v);  // why Make It My Personal Vehicle has to leave this one alone; null: it doesn't
 uint64_t phoneModel(uint64_t key, uint32_t serial, uint32_t saveKey);  // what a vehicle in the phone app really is
 void tick(double now);
 }  // namespace vgarage
