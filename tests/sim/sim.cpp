@@ -574,6 +574,7 @@ static BYTE g_simPadRT = 0, g_simPadLT = 0;
 // Mod Shop, Saved Vehicles, Brake Power (KEROSENE_SIM_SHOP, 0.11.1): each car's part in each slot, the game's slot of each
 // part, the car's ground speed, its health.
 static bool g_simShop = false, g_simCarMove = false;
+static bool g_simFeature = false;  // a feature run (KEROSENE_SIM_FEATURE): only there do the garage's natives answer
 static std::set<uint64_t> g_simStolen;  // Take Into Paint Shop
 static bool g_simRegistered = false;
 static std::map<uint64_t, uint32_t> g_simSerial;  // your cars that are out: their number
@@ -729,32 +730,32 @@ uint64_t* nativeCall() {
     else if (n == "GET_PED_CONFIG_FLAG") g_ret[0] = g_pflags.count({E(0), int(E(2))}) ? g_pflags[{E(0), int(E(2))}] : (E(2) == 25 && E(0) != PLAYER);
     else if (n == "SET_PED_CONFIG_FLAG") g_pflags[{E(0), int(E(2))}] = E(3) != 0;
     else if (n == "GET_INTERIOR_FROM_ENTITY") g_ret[0] = E(0) == g_playerPed ? g_simInterior : 0;  // 0.14.0: Sprint Indoors (#296)
-    else if (n == "SET_VEHICLE_IS_STOLEN") { if (E(2)) g_simStolen.insert(E(0)); else g_simStolen.erase(E(0)); }
-    else if (n == "IS_VEHICLE_STOLEN") g_ret[0] = g_simStolen.count(E(0));
-    else if (n == "_0xFDD11D31045E5532") {
+    else if (g_simFeature && n == "SET_VEHICLE_IS_STOLEN") { if (E(2)) g_simStolen.insert(E(0)); else g_simStolen.erase(E(0)); }
+    else if (g_simFeature && n == "IS_VEHICLE_STOLEN") g_ret[0] = g_simStolen.count(E(0));
+    else if (g_simFeature && n == "_0xFDD11D31045E5532") {
         static uint8_t arr[0x28 + 64 * 4]; memset(arr, 0, sizeof arr);
         uint64_t q = 0; for (auto& r : g_simStored) if (!g_simShortList || !q) memcpy(arr + 0x28 + 4 * q++, &r.first, 4);
         memcpy(arr + 0x10, &q, 8); *(uint64_t*)E(0) = (uint64_t)arr;
     }
-    else if (n == "_0x6A0BD979BF17687F") { auto f = g_simParked.find({uint32_t(E(0)), uint32_t(E(1))}); if (f != g_simParked.end() && !g_simShortList) { *(uint32_t*)E(2) = f->second; g_ret[0] = 1; } }
-    else if (n == "_INVENTORY_GET_FULL_INVENTORY_ITEM_DATA" && g_simShortList) {  // laid out as a console's log has it
+    else if (g_simFeature && n == "_0x6A0BD979BF17687F") { auto f = g_simParked.find({uint32_t(E(0)), uint32_t(E(1))}); if (f != g_simParked.end() && !g_simShortList) { *(uint32_t*)E(2) = f->second; g_ret[0] = 1; } }
+    else if (g_simFeature && n == "_INVENTORY_GET_FULL_INVENTORY_ITEM_DATA" && g_simShortList) {  // laid out as a console's log has it
         simTxRun();
         static uint32_t d[64]; memset(d, 0, sizeof d);
         auto f = g_simItemData.find(((uint64_t*)E(1))[0]);
         if (f != g_simItemData.end() && g_inv.count(f->first)) { memcpy(d, f->second.data(), 64); const uint64_t h = simType(77) | 0x0400000000000000ull; memcpy(d, &h, 8); g_ret[0] = (uint64_t)d; }
     }
-    else if (n == "GET_CLOSEST_OBJECT_OF_TYPE") { float r = fcell(c[2]); retEnt(g_simVault >= 0 && c[3] == 0x88F8E77793317CE0ull && r == 10.f ? g_simVaultId : 0); }
-    else if (n == "_0x00D31BCE46639701") g_ret[0] = g_simVaultId && E(0) == g_simVaultId ? 0xD0012345u : 0;
-    else if (n == "_0x568293CB26F4DBBC") memcpy(&g_ret[0], &g_simVaultRatio, 4);
-    else if (n == "_0x395269F19E3F424E") g_simVaultFlags = E(0) == 0xD0012345u ? int(E(2)) : 0;
-    else if (n == "_0xD86113579EC79365") { if (E(0) == 0xD0012345u && (g_simVaultFlags & 0x01000001) == 0x01000001 && fcell(c[1]) == 1.f && g_simVault == (E(3) ? 2 : 1)) g_simVaultRatio = -1.f; }
-    else if (n == "_0x33A0BCDC3D828DE9") {  // an item added at a place
+    else if (g_simFeature && n == "GET_CLOSEST_OBJECT_OF_TYPE") { float r = fcell(c[2]); retEnt(g_simVault >= 0 && c[3] == 0x88F8E77793317CE0ull && r == 10.f ? g_simVaultId : 0); }
+    else if (g_simFeature && n == "_0x00D31BCE46639701") g_ret[0] = g_simVaultId && E(0) == g_simVaultId ? 0xD0012345u : 0;
+    else if (g_simFeature && n == "_0x568293CB26F4DBBC") memcpy(&g_ret[0], &g_simVaultRatio, 4);
+    else if (g_simFeature && n == "_0x395269F19E3F424E") g_simVaultFlags = E(0) == 0xD0012345u ? int(E(2)) : 0;
+    else if (g_simFeature && n == "_0xD86113579EC79365") { if (E(0) == 0xD0012345u && (g_simVaultFlags & 0x01000001) == 0x01000001 && fcell(c[1]) == 1.f && g_simVault == (E(3) ? 2 : 1)) g_simVaultRatio = -1.f; }
+    else if (g_simFeature && n == "_0x33A0BCDC3D828DE9") {  // an item added at a place
         const uint8_t* o = (const uint8_t*)E(1); uint64_t h, parent; uint32_t item, slot; int count;
         memcpy(&h, o, 8); memcpy(&item, o + 0x14, 4); memcpy(&parent, o + 0x18, 8); memcpy(&slot, o + 0x28, 4); memcpy(&count, o + 0x2C, 4);
         if (h == simType(1470) && *(uint32_t*)(o + 8) == 0xE4DF46D5u && count == 1 && g_inv.count(parent)) g_ret[0] = simTxNew(0, [=] {
             static uint64_t next = 9000; invAdd(++next, parent, item, false); g_inv[next].slot = slot; });
     }
-    else if (n == "_0x57630A15EAAA0AC4") {
+    else if (g_simFeature && n == "_0x57630A15EAAA0AC4") {
         const uint8_t* o = (const uint8_t*)E(1); uint64_t h, id; uint32_t item; int64_t count;
         memcpy(&h, o, 8); memcpy(&item, o + 0x14, 4); memcpy(&id, o + 0x18, 8); memcpy(&count, o + 0x28, 8);
         if (h == simType(1466) && count == 1 && g_inv.count(id) && g_inv[id].item == item) g_ret[0] = simTxNew(1, [=] {
@@ -762,7 +763,7 @@ uint64_t* nativeCall() {
             if (g_simDropRecord) g_simStored.erase(g_simItemData[id][8]);
             g_simItemData.erase(id); });
     }
-    else if (n == "_0x14CF9C31606769B5") {
+    else if (g_simFeature && n == "_0x14CF9C31606769B5") {
         const uint8_t* o = (const uint8_t*)E(1); uint64_t h, id, at, dh; uint32_t item;
         memcpy(&h, o, 8); memcpy(&id, o + 0x14, 8); memcpy(&item, o + 0x24, 4); memcpy(&at, o + 0x28, 8); memcpy(&dh, (void*)at, 8);
         if (h == simType(1501) && dh == simType(77) && g_inv.count(id) && g_inv[id].item == item) {
@@ -770,31 +771,31 @@ uint64_t* nativeCall() {
             g_ret[0] = simTxNew(2, [=] { g_simItemData[id] = d; });
         }
     }
-    else if (n == "_0x370F26D5ED02CF31") { simTxRun(); auto f = g_simTx.find(uint32_t(E(1))); g_ret[0] = f == g_simTx.end() ? 0 : uint64_t(f->second.state); }
-    else if (n == "_0xB06B500DCD937238") { if (alive(E(0))) { g_ret[0] = ++g_simNextRecord; g_simStored[g_simNextRecord] = {W[E(0)].model, false}; } }
-    else if (g_nid == 0xBCFFB9AACDAD9EAEull) g_simStored.erase(uint32_t(E(0)));
-    else if (n == "_0xDE8970004F3DF5DE") g_ret[0] = alive(E(0)) ? uint32_t(W[E(0)].model) | 1u : 0u;
-    else if (n == "_0x3B68CCEB6494CEB8") g_ret[0] = 0;  // no version of its own: the plain one is asked for
-    else if (n == "_0x383462BD52AD0E50") g_ret[0] = 0xA9A65866u;
-    else if (n == "_ITEMDATABASE_IS_KEY_VALID") g_ret[0] = !g_simNoItem.count(uint32_t(E(0)));
-    else if (n == "ITEMDATABASE_FILLOUT_ITEM_INFO") { uint32_t* o = (uint32_t*)E(1); memset(o, 0, 40); o[1] = 0x6A7A6E04u; o[2] = joaat("Vehicle"); g_ret[0] = 1;
+    else if (g_simFeature && n == "_0x370F26D5ED02CF31") { simTxRun(); auto f = g_simTx.find(uint32_t(E(1))); g_ret[0] = f == g_simTx.end() ? 0 : uint64_t(f->second.state); }
+    else if (g_simFeature && n == "_0xB06B500DCD937238") { if (alive(E(0))) { g_ret[0] = ++g_simNextRecord; g_simStored[g_simNextRecord] = {W[E(0)].model, false}; } }
+    else if (g_simFeature && g_nid == 0xBCFFB9AACDAD9EAEull) g_simStored.erase(uint32_t(E(0)));
+    else if (g_simFeature && n == "_0xDE8970004F3DF5DE") g_ret[0] = alive(E(0)) ? uint32_t(W[E(0)].model) | 1u : 0u;
+    else if (g_simFeature && n == "_0x3B68CCEB6494CEB8") g_ret[0] = 0;  // no version of its own: the plain one is asked for
+    else if (g_simFeature && n == "_0x383462BD52AD0E50") g_ret[0] = 0xA9A65866u;
+    else if (g_simFeature && n == "_ITEMDATABASE_IS_KEY_VALID") g_ret[0] = !g_simNoItem.count(uint32_t(E(0)));
+    else if (g_simFeature && n == "ITEMDATABASE_FILLOUT_ITEM_INFO") { uint32_t* o = (uint32_t*)E(1); memset(o, 0, 40); o[1] = 0x6A7A6E04u; o[2] = joaat("Vehicle"); g_ret[0] = 1;
         for (uint32_t no : {0xAB0DE001u, 0xAB0DE002u, 0xAB0DE005u, 0xAB0DE00Au, 0x48C58E62u, 0x4F31C2D3u, 0x350BCC77u}) if (uint32_t(E(0)) == no) o[2] = 0; }
-    else if (n == "_ITEMDATABASE_GET_HAS_SLOT_COUNT") g_ret[0] = uint32_t(E(0)) == 0x6A7A6E04u ? g_simSpots + 1 : 0;
-    else if (n == "_ITEMDATABASE_GET_HAS_SLOT_INFO") { uint32_t* o = (uint32_t*)E(2); o[0] = E(1) ? joaat(("slotid_vehicle_" + std::to_string(int(E(1)))).c_str()) : 0x1234567u; g_ret[0] = 1; }
-    else if (n == "INVENTORY_GET_CHILDREN_IN_SLOT_COUNT") { simTxRun(); int q = 0; for (auto& r : g_inv) q += r.second.parent == ((uint64_t*)E(1))[0] && r.second.slot == uint32_t(E(2)); g_ret[0] = q; }
-    else if (n == "_0xD5388D88F2465FEB") g_ret[0] = g_simStored.count(uint32_t(E(0))) && g_simStored[uint32_t(E(0))].second;
-    else if (n == "_0x2D38D84FA78DE555") { auto f = g_simStored.find(uint32_t(E(2))); if (f != g_simStored.end() && alive(E(0))) { f->second = {W[E(0)].model, E(3) != 0}; g_ret[0] = 1; } }
-    else if (n == "_0x07F708582FFBA237") { if (g_simStored.count(uint32_t(E(0)))) { ++g_simSetups; g_simSetupOf = g_simStored[uint32_t(E(0))].first; g_ret[0] = 0x5E700001u; } }
-    else if (n == "_0x68495DFA15517D68") g_ret[0] = uint32_t(E(1)) == 0x5E700001u && uint64_t(E(0)) == g_simSetupOf;
-    else if (n == "_0x0BD67FB8D7739376") { if (uint32_t(E(3)) == 0x5E700001u) --g_simSetups; g_ret[0] = alive(E(0)); }
-    else if (n == "DECOR_GET_INT") g_ret[0] = uint32_t(E(2)) == 0x45EEBD7Du && g_simSerial.count(E(0)) ? g_simSerial[E(0)] : 0;
-    else if (n == "DECOR_EXIST_ON" && uint32_t(E(2)) == 0x45EEBD7Du) g_ret[0] = g_simSerial.count(E(0));
-    else if (n == "DECOR_EXIST_ON") g_ret[0] = g_simRegistered && uint32_t(E(2)) == 0x05C88851u && E(0) == g_playerVeh;
+    else if (g_simFeature && n == "_ITEMDATABASE_GET_HAS_SLOT_COUNT") g_ret[0] = uint32_t(E(0)) == 0x6A7A6E04u ? g_simSpots + 1 : 0;
+    else if (g_simFeature && n == "_ITEMDATABASE_GET_HAS_SLOT_INFO") { uint32_t* o = (uint32_t*)E(2); o[0] = E(1) ? joaat(("slotid_vehicle_" + std::to_string(int(E(1)))).c_str()) : 0x1234567u; g_ret[0] = 1; }
+    else if (g_simFeature && n == "INVENTORY_GET_CHILDREN_IN_SLOT_COUNT") { simTxRun(); int q = 0; for (auto& r : g_inv) q += r.second.parent == ((uint64_t*)E(1))[0] && r.second.slot == uint32_t(E(2)); g_ret[0] = q; }
+    else if (g_simFeature && n == "_0xD5388D88F2465FEB") g_ret[0] = g_simStored.count(uint32_t(E(0))) && g_simStored[uint32_t(E(0))].second;
+    else if (g_simFeature && n == "_0x2D38D84FA78DE555") { auto f = g_simStored.find(uint32_t(E(2))); if (f != g_simStored.end() && alive(E(0))) { f->second = {W[E(0)].model, E(3) != 0}; g_ret[0] = 1; } }
+    else if (g_simFeature && n == "_0x07F708582FFBA237") { if (g_simStored.count(uint32_t(E(0)))) { ++g_simSetups; g_simSetupOf = g_simStored[uint32_t(E(0))].first; g_ret[0] = 0x5E700001u; } }
+    else if (g_simFeature && n == "_0x68495DFA15517D68") g_ret[0] = uint32_t(E(1)) == 0x5E700001u && uint64_t(E(0)) == g_simSetupOf;
+    else if (g_simFeature && n == "_0x0BD67FB8D7739376") { if (uint32_t(E(3)) == 0x5E700001u) --g_simSetups; g_ret[0] = alive(E(0)); }
+    else if (g_simFeature && n == "DECOR_GET_INT") g_ret[0] = uint32_t(E(2)) == 0x45EEBD7Du && g_simSerial.count(E(0)) ? g_simSerial[E(0)] : 0;
+    else if (g_simFeature && n == "DECOR_EXIST_ON" && uint32_t(E(2)) == 0x45EEBD7Du) g_ret[0] = g_simSerial.count(E(0));
+    else if (g_simFeature && n == "DECOR_EXIST_ON") g_ret[0] = g_simRegistered && uint32_t(E(2)) == 0x05C88851u && E(0) == g_playerVeh;
     else if (n == "GET_ENTITY_COORDS") { Ent* e = ent(0); if (simYou(E(0)) && alive(g_playerVeh)) e = &W[g_playerVeh]; if (e) retVec(e->x, e->y, e->z); }
     else if (n == "GET_ENTITY_HEADING") { Ent* e = ent(0); if (e) { float h = e->h; memcpy(&g_ret[0], &h, 4); } }
     else if (n == "GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS") { Ent* e = ent(0); if (e) { float ox = fcell(c[2]), oy = fcell(c[2], 1), oz = fcell(c[3]);
         float s = std::sin(e->h), co = std::cos(e->h); retVec(e->x + ox * co - oy * s, e->y + ox * s + oy * co, e->z + oz); } }
-    else if (n == "SET_ENTITY_COORDS_NO_OFFSET") { Ent* e = ent(0); if (e) { e->x = fcell(c[2]); e->y = fcell(c[2], 1); e->z = fcell(c[3]); } }
+    else if (g_simFeature && n == "SET_ENTITY_COORDS_NO_OFFSET") { Ent* e = ent(0); if (e) { e->x = fcell(c[2]); e->y = fcell(c[2], 1); e->z = fcell(c[3]); } }
     else if (n == "SET_ENTITY_COORDS") { Ent* e = ent(0); if (e) { e->x = fcell(c[2]); e->y = fcell(c[2], 1); e->z = fcell(c[3]); } }
     else if (n == "SET_ENTITY_HEADING") { Ent* e = ent(0); if (e) e->h = fcell(c[2]); }
     else if (n == "SET_ENTITY_ROTATION") { Ent* e = ent(0); if (e) { e->rx = fcell(c[2]); e->ry = fcell(c[2], 1); e->h = fcell(c[3]); } }  // 0.12.0
@@ -875,7 +876,7 @@ uint64_t* nativeCall() {
     else if (g_simShop && (n == "GET_VEHICLE_ENGINE_HEALTH" || n == "GET_VEHICLE_BODY_HEALTH" || n == "GET_VEHICLE_PETROL_TANK_HEALTH")) memcpy(&g_ret[0], &g_simCarHealth, 4);
     else if (g_simShop && n == "_0x5F92584040AFFA8B") { auto& f = g_simFitted[E(0)]; const uint32_t s = uint32_t(E(2));
         g_ret[0] = f.count(s) ? f[s] : 0; }
-    else if (g_simShop && !g_simTakes.empty() && n == "_0xF8D9720AB9633C40") { const uint32_t it = uint32_t(E(2)); if (g_simTakes.count(it)) g_simFitted[E(0)][g_simItemSlot[it]] = it; }
+    else if (g_simFeature && g_simShop && !g_simTakes.empty() && n == "_0xF8D9720AB9633C40") { const uint32_t it = uint32_t(E(2)); if (g_simTakes.count(it)) g_simFitted[E(0)][g_simItemSlot[it]] = it; }
     else if (g_simShop && n == "_0xF8D9720AB9633C40") { const uint32_t it = uint32_t(E(2));  // the fit: only a part the car's kit lists
         if (vmods::simListed(it) && g_simItemSlot.count(it)) g_simFitted[E(0)][g_simItemSlot[it]] = it; }
     else if (g_simShop && n == "_0xBAF45734DD937C4E") { for (auto& [s, it] : g_simFitted[E(0)]) if (it == uint32_t(E(2))) it = 0; }
@@ -5750,6 +5751,7 @@ static void fillHarness(WsHarness& h) {
 #include "feature_harness.h"
 // Variants, previews, buffs, garages and Noclip with the controller (KEROSENE_SIM_FEATURE, feature_test.cpp).
 static int featureRun(const std::string& what) {
+    g_simFeature = true;
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; W[PLAYER] = pl;
     g_pedOk.insert(PLAYER_KEY);
     simGetPadState() = reinterpret_cast<FARPROC>(&simGetPadStateFn);
