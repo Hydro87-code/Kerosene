@@ -53,3 +53,4 @@ Run @("$here\user", '', '')
 Check ($code -eq 1 -and $out -match 'no tequila.exe there' -and $out -match 'Nothing was changed') 'a wrong folder is refused, and Enter stops'
 if ($bad) { $out; exit 1 }
 'all good'
+exit 0  # not the last run's code: that one was meant to stop
