@@ -46,6 +46,12 @@ actions_test=$(mktemp)
 trap 'rm -f -- "$actions_test"' 0
 g++ -std=c++17 -O2 -Wall -Wextra -Werror ../control_actions_test.cpp -o "$actions_test" && "$actions_test"
 )
+# A vehicle made from a preset, found among those around you.
+(
+find_test=$(mktemp)
+trap 'rm -f -- "$find_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../preset_find_test.cpp -o "$find_test" && "$find_test"
+)
 # Vehicle Variants & Presets: cross-kit factory variant collector, deduplication, and cycling.
 (
 variants_test=$(mktemp)

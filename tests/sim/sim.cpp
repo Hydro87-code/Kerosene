@@ -8126,7 +8126,7 @@ int main() {
                 { FILE* f = fopen(rpPath.c_str(), "a"); if (f) { fputs("# marker\n", f); fclose(f); } }  // a rewrite would drop this line
                 const double t1 = g_simTime;
                 frames(60 * 30);
-                CHECK(loggedSince("failsafe:", t1) == 0 && slurp(rpPath).find("# marker") != std::string::npos,
+                CHECK(loggedSince("failsafe: ", t1) == 0 && slurp(rpPath).find("# marker") != std::string::npos,
                       "failsafe: 30 s later, nothing read into the file again, nothing logged (no rewrite while it's unchanged)");
                 CHECK(slurp(rpPath).size() < 4096, "failsafe: restore_point.ini stays small (%zu bytes)", slurp(rpPath).size());
                 // Before the first change of the session: the look changed since (the game put a scarf on him): kept again,
@@ -8143,7 +8143,7 @@ int main() {
                 wardrobe::testWear(tee);
                 for (int i = 0; i < 1500 && (jobs::busy() || i < 5); ++i) frame();
                 frames(60 * 6);
-                CHECK(loggedSince("failsafe:", t3) == 0, "failsafe: a second change keeps nothing more");
+                CHECK(loggedSince("failsafe: ", t3) == 0, "failsafe: a second change keeps nothing more");
                 // A session that starts headless (a damaged save, #149): no point from it, said once in the log; the first
                 // good point is still in the file.
                 const std::string golden1 = rpKey("jason_golden");

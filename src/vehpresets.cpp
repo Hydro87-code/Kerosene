@@ -23,6 +23,8 @@
 // picks one of these for a plain car (trackers.cpp).
 #include "kerosene.h"
 
+#include "preset_find.h"
+
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
@@ -263,6 +265,67 @@ bool canSpawnFromPreset() {
 // A preview also has the other way: the plain model with the preset put on.
 bool canPreview() { return canSpawnFromPreset() || supported(); }
 
+#if defined(_WIN32) && defined(_MSC_VER)
+namespace {
+// One that was asked for and hadn't turned up when the wait ended. It may still come, and then nobody has it: a real vehicle,
+// overhead (in game, previews in a helicopter or plane).
+struct Asked {
+    uint32_t preset = 0;
+    uint64_t model = 0;
+    preset_find::At at{};
+    bool overhead = false;
+    double since = 0;
+    std::vector<Vehicle> before;  // there already
+};
+std::vector<Asked> g_late;
+
+Vehicle findAsked(const Asked& a, bool late, float* howFar) {
+    const Vector3 me = game::coords(game::mover());
+    const double since = util::now() - a.since;
+    Vehicle best;
+    *howFar = 1e9f;
+    for (const Vehicle& c : game::nearbyVehicles(preset_find::reach({me.x, me.y, me.z}, a.at, since), 256)) {
+        if (!game::exists(c) || std::find(a.before.begin(), a.before.end(), c) != a.before.end()) continue;
+        if (a.model && game::modelOf(c) != a.model) continue;
+        vmods::Info in;
+        const Vector3 p = game::coords(c);
+        const preset_find::Seen seen{{p.x, p.y, p.z}, vmods::inspect(c, &in) ? vmods::preset(in) : 0,
+                                     !Entity(VEHICLE::GET_PED_IN_VEHICLE_SEAT(c, -1)).valid()};
+        if (late && !preset_find::lateOne(seen, a.preset, a.at, a.overhead, since)) continue;
+        const float d = preset_find::distance(seen, a.preset, a.at, a.overhead, since);
+        if (d >= 0.f && d < *howFar) *howFar = d, best = c;
+    }
+    return best;
+}
+}  // namespace
+#endif
+
+// One that came too late, once: whoever asked has given up on it.
+bool cameLate(Vehicle* out, const std::function<bool(const Vehicle&)>& ours) {
+#if defined(_WIN32) && defined(_MSC_VER)
+    for (size_t i = 0; i < g_late.size(); ++i) {
+        if (util::now() - g_late[i].since > 12.0) {
+            g_late.erase(g_late.begin() + long(i--));
+            continue;
+        }
+        float d = 0.f;
+        const Vehicle v = findAsked(g_late[i], true, &d);
+        if (!v.valid()) continue;
+        if (ours(v)) {  // made for a later request
+            g_late[i].before.push_back(v);
+            continue;
+        }
+        util::log("presets: 0x%08X came late, %.1f s after it was asked for: taken away", g_late[i].preset, util::now() - g_late[i].since);
+        g_late.erase(g_late.begin() + long(i));
+        *out = v;
+        return true;
+    }
+#else
+    (void)out, (void)ours;
+#endif
+    return false;
+}
+
 bool spawnFromPreset(uint32_t preset, uint64_t expectedModelKey, Vector3 pos, float headingRad,
                      const Vehicle& ignoreVeh, Vehicle* out) {
     if (out) *out = Vehicle{};
@@ -273,14 +336,11 @@ bool spawnFromPreset(uint32_t preset, uint64_t expectedModelKey, Vector3 pos, fl
         vh::invoke<void>(kPreloadModItem, uint64_t(preset));
     }
 
-    const std::vector<Vehicle> before = game::nearbyVehicles(45.f, 64);
-    auto wasBefore = [&](const Vehicle& cand) {
-        if (cand == ignoreVeh) return true;
-        for (const Vehicle& b : before) {
-            if (b == cand) return true;
-        }
-        return false;
-    };
+    Asked asked;
+    asked.preset = preset, asked.model = expectedModelKey, asked.at = {pos.x, pos.y, pos.z};
+    asked.overhead = pos.z - game::coords(game::me()).z > 10.f;
+    asked.before = game::nearbyVehicles(110.f, 256);
+    asked.before.push_back(ignoreVeh);
 
     PresetCreateRequest req{};
     req.modelOrPreset = uint64_t(preset);
@@ -316,21 +376,14 @@ bool spawnFromPreset(uint32_t preset, uint64_t expectedModelKey, Vector3 pos, fl
         return false;
     }
 
-    // Poll for the freshly created vehicle near pos for up to ~2.5 seconds.
-    const double deadline = util::now() + 2.5;
+    // Poll for the freshly created vehicle near pos for up to ~2.5 seconds. Near there, not near you: in a plane that's behind
+    // you by the next frame.
+    asked.since = util::now();
+    const double deadline = asked.since + 2.5;
     for (int f = 0; f < 150 || util::now() < deadline; ++f) {
         WAIT(0);
-        Vehicle best;
-        float bestDist = pos.z - game::coords(game::me()).z > 10.f ? 12.0f : 25.0f;  // made overhead: never the traffic below
-        for (const Vehicle& cand : game::nearbyVehicles(35.f, 64)) {
-            if (!game::exists(cand) || wasBefore(cand)) continue;
-            if (expectedModelKey && game::modelOf(cand) != expectedModelKey) continue;
-            const float d = game::dist(game::coords(cand), pos);
-            if (d < bestDist) {
-                bestDist = d;
-                best = cand;
-            }
-        }
+        float bestDist = 0.f;
+        const Vehicle best = findAsked(asked, false, &bestDist);
         if (best.valid()) {
             ENTITY::SET_ENTITY_AS_MISSION_ENTITY(best, TRUE, TRUE);
             ENTITY::SET_ENTITY_VISIBLE(best, TRUE);
@@ -342,6 +395,7 @@ bool spawnFromPreset(uint32_t preset, uint64_t expectedModelKey, Vector3 pos, fl
         }
     }
     util::log("presets: preset-create 0x%08X timed out waiting for entity", preset);
+    if (asked.overhead && g_late.size() < 16) g_late.push_back(std::move(asked));
     return false;
 #else
     (void)ignoreVeh;

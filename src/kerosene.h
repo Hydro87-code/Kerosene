@@ -416,6 +416,7 @@ bool canSpawnFromPreset();
 bool canPreview();  // whole, or the plain model with the preset put on
 bool readable(uint64_t p, size_t n);
 std::vector<uint32_t> hashList(uint64_t arr);  // the game's managed array of 32-bit hashes
+bool cameLate(Vehicle* out, const std::function<bool(const Vehicle&)>& ours);  // one made too late for whoever asked: to be taken away. ours: kept
 bool spawnFromPreset(uint32_t preset, uint64_t expectedModelKey, Vector3 pos, float headingDeg,
                      const Vehicle& ignoreVeh, Vehicle* out);
 uint32_t kitOf(const Vehicle& v);                   // its mod kit (logs), 0 if unknown

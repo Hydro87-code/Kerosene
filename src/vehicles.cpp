@@ -2422,6 +2422,19 @@ void tick(double now) {
     vcustom::tick(now);
     vshop::tick(now);
     ghostTick(now);
+    static double s_nextLate = 0;
+    if (now >= s_nextLate && !jobs::busy()) {
+        s_nextLate = now + 0.25;
+        Vehicle late;
+        const auto ours = [](const Vehicle& v) {
+            return v == g_ghost || v == game::vehicle() || game::spawnedByKerosene(v) || std::find(g_spawned.begin(), g_spawned.end(), v) != g_spawned.end();
+        };
+        if (vpresets::cameLate(&late, ours)) {
+            ENTITY::SET_ENTITY_COLLISION(late, FALSE, FALSE, FALSE);
+            ENTITY::SET_ENTITY_VISIBLE(late, FALSE);
+            jobs::post("Vehicle preview", [late] { cleanupReplacedVehicle(late); });
+        }
+    }
     // A vehicle that sinks through the ground in its first second is put back where it was made, once.
     for (size_t i = 0; i < g_watch.size();) {
         Watch& w = g_watch[i];

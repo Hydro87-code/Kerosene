@@ -11,6 +11,8 @@ Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-b
   330 a second time, and more with the menu open), and not at all when nothing is bound to it. What's blocked stays the same.
 - Opening the menu and starting Noclip read the game's table of actions without a system call for each one, and only once each.
 - Variants & Presets asks the game for a vehicle's presets once, not several times on every redraw.
+- **Previews in a helicopter or plane**: the vehicle the game makes for a preview was looked for around you, not where it was asked for, so in
+  flight it was lost: the preview stuck, and real vehicles came down on you. It's found now, and one that comes late is taken away.
 - **Rebuild Vehicle works with your saved variants too**: they're built whole each time. Before, one saved without a known preset (a NOOSE
   Rhino), or picked in a vehicle that came from the same preset, only got its parts put on. When it can't be rebuilt, it says so.
 - **Timings in the log**: while the menu or Noclip is used, every 10 s ViceHook.log says how long Kerosene took a frame and on what (`perf:`). `perf_log=0` in settings.ini
