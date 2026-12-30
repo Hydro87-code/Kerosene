@@ -1007,6 +1007,7 @@ uint64_t* nativeCall() {
     else if (n == "GET_ENTITY_MODEL") { Ent* e = ent(0); g_ret[0] = e ? e->model : 0; }
     else if (n == "IS_MODEL_A_VEHICLE") g_ret[0] = g_vehKeys.count(E(0)) || (g_simAllVehicles && E(0) != mkey("notavehicle"));
     else if (n == "IS_MODEL_A_PED") g_ret[0] = g_pedOk.count(E(0)) || (g_lazyPeds.count(E(0)) && g_requested.count(E(0)));
+    else if (n == "IS_THIS_MODEL_A_TRAIN") g_ret[0] = E(0) == mkey("freight");
     else if (n == "IS_THIS_MODEL_A_BOAT") g_ret[0] = g_boats.count(E(0));
     else if (n == "IS_MODEL_VALID") g_ret[0] = g_vehKeys.count(E(0)) || g_pedOk.count(E(0)) || g_objKeys.count(E(0)) ||
                                               (g_lazyPeds.count(E(0)) && g_requested.count(E(0)));

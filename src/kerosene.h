@@ -87,6 +87,7 @@ uint64_t modelOf(const Entity& e);            // full 64-bit key (the SDK wrappe
 bool modelIsPed(uint64_t key);
 bool modelIsVehicle(uint64_t key);
 bool modelIsBoat(uint64_t key);
+bool modelIsTrain(uint64_t key);
 bool modelValid(uint64_t key);
 void requestModel(uint64_t key);  // starts it streaming in, without waiting
 bool modelLoaded(uint64_t key);
@@ -1531,6 +1532,7 @@ std::string status();  // Diagnostics (0.13.1): vehicles yes / lent / NO, peds .
 // 0.13.1: the last vehicle / ped / object create was given up on while the game still had it (it may land later:
 // don't ask again), how many such are waiting, and the per-frame watch that removes what they make when they land.
 bool lastTimedOut();
+bool lastRefused();  // the game itself said no
 size_t pendingLate();
 void tickLate(double now);
 }

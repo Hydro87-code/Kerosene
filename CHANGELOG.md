@@ -7,6 +7,9 @@ Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-b
 
 ## 0.15.5-pc-beta.8 (2026-12-30)
 
+- **A crash in the Vehicle Spawner**: on Freight Train the menu asked the game for one to preview, the game refused, and it was asked again at
+  once: the game crashed right there. Trains have no preview now, a vehicle the game refuses isn't asked for a second time straight away, and
+  previews wait until the model is loaded.
 - **Noclip: buttons that got through** (L1 opening the weapon wheel, d-pad down): the controller was kept from the game for 0.4 s at a time, so
   after a longer hitch the game got it for a frame; it's a second now. And every action the game has on any controller button is switched off,
   read from the game's own table, not only those on the fire buttons; looked up again every 5 s in flight.

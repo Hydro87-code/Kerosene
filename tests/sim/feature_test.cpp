@@ -731,6 +731,20 @@ static bool followCheck(featsim::Harness& h) {
     CHK(at[1] - me[1] > 3.f && std::fabs(at[0] - me[0]) < 0.5f, "straight ahead of you, never to the side (%.1f ahead, %.1f right)", at[1] - me[1], at[0] - me[0]);
     h.drive(x, y, 0.f); h.frames(90); away(mine);
     CHK(std::fabs(at[0] - me[0]) < 0.5f, "straight ahead again once you stop (%.1f right)", at[0] - me[0]);
+    // a train: the game refuses one off its rails, and crashed when it was asked again at once (PC beta 7)
+    {
+        h.size("quadtrailer", 1.f, 2.4f);
+        tap(0x2000); h.frames(10);
+        CHK(h.select("Trailers & Trains"), "the trains' category");
+        tap(0x1000); h.frames(10);
+        CHK(h.select("Freight Train"), "a freight train's row");
+        const size_t before = h.others().size();
+        h.frames(200);
+        CHK(ghosts().empty() && h.others().size() <= before, "a train is never made for a preview");
+        CHK(h.select("Quad Trailer"), "a trailer's row");
+        h.frames(120);
+        CHK(ghosts().size() == 1, "a trailer has its preview (%zu)", ghosts().size());
+    }
     ui::close(); h.frames(120);
     CHK(ghosts().empty() && h.others().size() == was.size(), "gone with the menu");
     if (havePictures()) {

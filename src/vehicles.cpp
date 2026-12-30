@@ -745,7 +745,7 @@ void spawnNow(const Request& req) {
     }
     Vehicle v;
     bool ok = game::createVehicle(key, spot.pos, spot.heading, &v);
-    if (!ok && !vspawn::lastTimedOut()) {  // 0.13.1: never again while the game is still making the first
+    if (!ok && !vspawn::lastTimedOut() && !game::modelIsTrain(key)) {  // 0.13.1: never again while the game is still making the first; a train is asked for once
         util::log("spawn \"%s\": first attempt failed, retrying once", label.c_str());
         WAIT(250);
         game::loadModel(key, 2000);
@@ -1567,6 +1567,10 @@ GhostAsk ghostWanted(int off = 0) {  // off: the row that many further down
     const size_t bar = id.find('|');
     if (bar == std::string::npos) return {};
     a.key = strtoull(id.substr(0, bar).c_str(), nullptr, 16);
+    static uint64_t s_key = 0;
+    static bool s_train = false;
+    if (a.key != s_key) s_key = a.key, s_train = game::modelIsTrain(a.key);
+    if (s_train) return {};  // no preview: the game refuses them off their rails, and crashed when asked again
     a.setup = id.substr(bar + 1);
     a.row = uint64_t(std::hash<std::string>{}(id)) | (1ull << 63);  // never a preset's 32 bits
     return a;
@@ -1592,7 +1596,14 @@ bool ghostBuild(const GhostAsk& a, Vehicle* out) {  // worker fiber
     if (!ok && (!a.preset || a.own) && (game::modelValid(a.key) || game::modelIsVehicle(a.key))) {
         game::requestModel(a.key);  // looked at every frame, and only while it's still the row you're on (ghostTick asked already)
         for (const double until = util::now() + 3.0; !game::modelLoaded(a.key) && util::now() < until && ghostWanted().row == a.row;) WAIT(0);
-        if (ghostWanted().row == a.row) ok = game::createHelperVehicle(a.key, up, game::heading(ref), out);
+        for (int go = 0; go < 2 && !ok && ghostWanted().row == a.row && game::modelLoaded(a.key); ++go) {
+            if (go) {  // refused: once more, a moment later
+                if (!vspawn::lastRefused()) break;
+                WAIT(250);
+                if (ghostWanted().row != a.row || !game::modelLoaded(a.key)) break;
+            }
+            ok = game::createHelperVehicle(a.key, up, game::heading(ref), out);
+        }
         game::releaseModel(a.key);
     }
     if (!ok || !game::exists(*out)) return false;

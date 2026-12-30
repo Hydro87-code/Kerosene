@@ -21,6 +21,7 @@ constexpr uint64_t GET_ENTITY_MODEL             = 0x6DEF2C9A2589560Cull;
 constexpr uint64_t IS_MODEL_A_PED               = 0x292E82253C0F6216ull;
 constexpr uint64_t IS_MODEL_A_VEHICLE           = 0xD21824F5CAB09D98ull;
 constexpr uint64_t IS_MODEL_VALID               = 0xF848F103C6D37271ull;
+constexpr uint64_t IS_THIS_MODEL_A_TRAIN        = 0x3E120E8B03F73707ull;
 constexpr uint64_t IS_THIS_MODEL_A_BOAT         = 0xA48BC4EA86630383ull;
 constexpr uint64_t REQUEST_MODEL                = 0x9DB903CF05D701C5ull;
 constexpr uint64_t HAS_MODEL_LOADED             = 0x622A2E49ED7C4747ull;
@@ -85,6 +86,7 @@ float dist(Vector3 a, Vector3 b) {
 uint64_t modelOf(const Entity& e) { return e.valid() ? vh::invoke<uint64_t>(id::GET_ENTITY_MODEL, e) : 0; }
 bool modelIsPed(uint64_t k) { return k && bool8(vh::invoke<uint64_t>(id::IS_MODEL_A_PED, k)); }
 bool modelIsVehicle(uint64_t k) { return k && bool8(vh::invoke<uint64_t>(id::IS_MODEL_A_VEHICLE, k)); }
+bool modelIsTrain(uint64_t k) { return k && bool8(vh::invoke<uint64_t>(id::IS_THIS_MODEL_A_TRAIN, k)); }
 bool modelIsBoat(uint64_t k) { return k && bool8(vh::invoke<uint64_t>(id::IS_THIS_MODEL_A_BOAT, k)); }
 bool modelValid(uint64_t k) { return k && bool8(vh::invoke<uint64_t>(id::IS_MODEL_VALID, k)); }
 
@@ -1318,6 +1320,11 @@ bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out) {
         // 0.13.1: one the game is still making isn't asked for again (it would land too: a second one later).
         if (vspawn::lastTimedOut()) {
             util::log("create vehicle 0x%016llX: %s; not asked for again", (unsigned long long)key, why.c_str());
+            return false;
+        }
+        // ViceHook's makes the very same call: the game crashed on it right after refusing a freight train (PC beta 7).
+        if (vspawn::lastRefused()) {
+            util::log("create vehicle 0x%016llX: %s", (unsigned long long)key, why.c_str());
             return false;
         }
         util::log("create vehicle 0x%016llX: %s; trying ViceHook's spawnVehicle", (unsigned long long)key, why.c_str());
