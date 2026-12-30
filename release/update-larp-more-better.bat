@@ -7,7 +7,7 @@ if "%SRC:~-1%"=="\" set "SRC=%SRC:~0,-1%"
 
 echo ========================================================================
 echo   Kerosene Fork One-Click Updater for larp-more-better
-echo   Kerosene 0.15.5 PC beta 9
+echo   Kerosene 0.15.5 PC beta 10
 echo ========================================================================
 echo.
 

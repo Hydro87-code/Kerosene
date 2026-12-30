@@ -5,6 +5,12 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## 0.15.5-pc-beta.10 (2026-12-30)
+
+- **Holding the d-pad began to open the game's camera**: a direction still held when the menu closed, or when Noclip ended, was handed to
+  the game after a second or two, and it took it for a press of its own. It stays kept now until you let go. With the menu open, the d-pad
+  was kept for 0.4 s at a time, so a longer hitch let it through too: a second now. Not tried in game yet.
+
 ## 0.15.5-pc-beta.9 (2026-12-30)
 
 - **Standout Vehicles has the game's own categories** (Ultra-Luxe, Street Racer, Stock Car, Mudder and the other 21 of Stats > Progress >

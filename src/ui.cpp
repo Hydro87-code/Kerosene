@@ -2176,6 +2176,7 @@ WORD g_padNow = 0, g_padPrev = 0, g_padSwallow = 0;
 WORD g_capFirst = 0;        // capturing: the first pad button held (a combo is it and the next one pressed)
 bool g_capLone = false;     // capturing: a single button was pressed and let go (the row says to hold it)
 constexpr WORD kMenuPadAuto = 0x0200 | 0x0004;  // RB + d-pad left
+constexpr WORD kPadDpad = 0x0001 | 0x0002 | 0x0004 | 0x0008;
 constexpr WORD kPadNav = 0x0001 | 0x0002 | 0x0004 | 0x0008 | 0x1000 | 0x2000;  // what the open menu moves with
 }  // namespace
 
@@ -7339,6 +7340,15 @@ void tick(double now, float dt) {
         // The game's actions: off while the menu is open, and a moment after it closes whatever is held.
         if (wasOpenOrToggling || g_open) g_menuActionsUntil = now + menu_linger::kActionsMost;
     }
+    // A d-pad direction held in the menu or in Noclip stays theirs until it's let go, however long: handed over while still
+    // down, the game took it for a press of its own and began to open the phone's camera. (A controller that's gone holds nothing;
+    // kDpadMost is only for a release that never arrives.)
+    static WORD s_dpad = 0;
+    static double s_dpadFrom = 0;
+    constexpr double kDpadMost = 15.0;
+    if (g_open || flightpad::on()) s_dpad = WORD(g_padNow & kPadDpad), s_dpadFrom = now;
+    else s_dpad = now - s_dpadFrom < kDpadMost ? WORD(s_dpad & g_padNow) : WORD(0);
+    if (s_dpad && !g_open) pads::block(VH_BLOCK_PAD_NAV), g_menuActionsUntil = std::max(g_menuActionsUntil, now + 0.1);
     if (g_open || g_text.active || g_capturing || now < g_menuActionsUntil) {  // never with the menu long closed
         gameActionsOff(now);
     }

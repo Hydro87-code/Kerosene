@@ -652,6 +652,11 @@ bool g_camAsked = false;                        // ... since the last tick
 // one frame of the pad gets through, and a held L1 opened the weapon wheel in Noclip (it was 0.4 s). With frames going it's given
 // back by the tick; only when they stop (the pause menu) does it take this long.
 constexpr ULONGLONG kCamKeepMs = 1000;
+// And the menu's: as long, so a hitch (a vehicle loading) doesn't hand the game a held d-pad. tick() cuts it to 400 ms past the
+// menu's last frame.
+constexpr ULONGLONG kMenuKeepMs = 1000;
+bool g_menuAsked = false;        // keepFromGame was called since the last tick
+bool g_menuCut = true;           // and its time has been cut since the menu closed
 std::atomic<ULONGLONG> g_camEmuUntil{0};        // the emulated pad's buttons, triggers and left stick read 0 until then
 std::atomic<bool> g_camEmuRight{false};         // ... and its right stick
 
@@ -2822,8 +2827,9 @@ bool drivingMask(unsigned int hide) {
 
 void keepFromGame() {
     if (!enabled()) return;  // settings.ini pad_input=0: the pad is the game's
-    const ULONGLONG now = GetTickCount64(), until = now + 400;
+    const ULONGLONG now = GetTickCount64(), until = now + kMenuKeepMs;
     g_lastKeep = now;
+    g_menuAsked = true, g_menuCut = false;
     if (g_filterEnabled)
         for (StubData* d : g_stubs) {
             if (!g_camKeepAt) d->keep = ~kGiNav;  // #211: the menu's buttons, not a driving mask left from before it opened
@@ -2951,6 +2957,18 @@ void tick() {
         }
     }
     g_camAsked = false;
+    // The same for the menu: it closed, so what it kept is the game's 400 ms after its last frame.
+    if (!g_menuAsked && !g_menuCut && !g_camKeepAt && GetTickCount64() - g_lastKeep > 60) {
+        g_menuCut = true;
+        const ULONGLONG until = g_lastKeep + 400;
+        for (StubData* d : g_stubs) {
+            const ULONGLONG was = d->until;
+            d->until = std::min<ULONGLONG>(was, until);
+        }
+        if (g_hid && g_hid->until > until) g_hid->until = until;
+        if (g_emu && g_emu->block > until) g_emu->block = until;
+    }
+    g_menuAsked = false;
     keyCheck(g_menuKeysAsked);  // with the menu open: where a held W, A, S or D gets to (a few log lines per run)
     g_menuKeysAsked = false;
     publishKeys();  // last frame's keyboard requests (pads::block)

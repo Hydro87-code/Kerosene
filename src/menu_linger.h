@@ -5,7 +5,7 @@
 
 namespace menu_linger {
 
-constexpr double kMost = 0.8;           // seconds the menu's own buttons are kept after it closes
+constexpr double kMost = 0.8;           // seconds the menu's own buttons are kept after it closes (a held d-pad: ui.cpp, until it's let go)
 constexpr double kActionsMost = 0.3;    // ... and the game's actions on them switched off
 
 class Linger {

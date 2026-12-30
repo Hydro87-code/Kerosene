@@ -67,6 +67,31 @@ static void padCheck(featsim::Harness& h) {
     ui::close(); h.frames(60);
     CHK(h.off().empty(), "closed: all of it is the game's again");
 
+    printf("== the d-pad still held when the menu closes\n");
+    for (int b : {kUp, kDown, kLeft, kRight}) {
+        h.toggleMenu(); h.frames(20);
+        h.pad(b); h.frames(20);
+        ui::close(); h.frames(5);
+        bool kept = true;
+        for (int i = 0; i < 300; ++i) { const auto m = h.off(); kept = kept && is(m, "INPUT_PHONE") && is(m, "INPUT_PHONE_CAMERA") && (h.blocked() & VH_BLOCK_PAD_NAV); }
+        CHK(kept, "five seconds on, %d is still kept from the game", b);
+        h.pad(0); h.frames(30);
+        CHK(h.off().empty() && !(h.blocked() & VH_BLOCK_PAD_NAV), "let go: the game's again");
+        h.pad(b); h.frames(30);
+        CHK(h.off().empty() && !(h.blocked() & VH_BLOCK_PAD_NAV), "and the next press is the game's");
+        h.pad(0); h.frames(10);
+    }
+    noclip::setActive(true); h.frames(10);
+    h.pad(kLeft); h.frames(20);
+    noclip::setActive(false); h.frames(5);
+    {
+        bool kept = true;
+        for (int i = 0; i < 300; ++i) { const auto m = h.off(); kept = kept && is(m, "INPUT_PHONE_CAMERA") && (h.blocked() & VH_BLOCK_PAD_NAV); }
+        CHK(kept, "held when Noclip ends: kept too");
+    }
+    h.pad(0); h.frames(60);
+    CHK(h.off().empty(), "and given back");
+
     printf("== Noclip has the whole controller\n");
     auto s = h.off();
     CHK(s.empty(), "not flying, menu closed: nothing of the game's is off (%zu)", s.size());
