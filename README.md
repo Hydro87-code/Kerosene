@@ -1,4 +1,4 @@
-# Kerosene, Hydro87's fork (PC): 0.15.5 PC beta 12
+# Kerosene, Hydro87's fork (PC): 0.15.6 PC beta 13
 
 <p align="center">
   <img src="https://github.com/user-attachments/assets/eb4a60bf-39e7-4843-a749-6da4acd803c0" alt="Kerosene.gg" width="55%">
@@ -8,11 +8,23 @@
   <img src="https://github.com/user-attachments/assets/aadce566-5bf6-4934-87b0-90f92bcfca14" alt="Kerosene menu: Main Menu, Search All, Favorites, Give Weapons and Item Spawner" width="100%">
 </p>
 
-<p align="center">Everything in <b>Kerosene 0.15.5-alpha</b>, the free, open-source story-mode menu for <b>GTA VI</b>, plus the features below.</p>
+<p align="center">Everything in <b>Kerosene 0.15.6-alpha</b>, the free, open-source story-mode menu for <b>GTA VI</b>, plus the features below.</p>
 
 > **This is an unofficial fork.** The original is [ACDevkit/Kerosene](https://github.com/ACDevkit/Kerosene) ([kerosene.gg](https://kerosene.gg)).
 > Please don't report this fork's bugs there. It's a beta: most of what's below was checked in a simulator, and not every
 > part has been confirmed in the game. **Make a separate save before you use anything that changes your garage.**
+
+## New in beta 13
+
+Everything the original Kerosene 0.15.6 brought:
+
+- **Mod Shop Anywhere opens on Tequila 1.0**, and the Anywhere menus load without the big FPS drop
+- **The weather you pick stays**, also on launchers with a weather fix of their own
+- **Make It My Personal Vehicle** no longer makes the car disappear
+- **Training locks** no longer wear out your health and stamina, and **KERO Radio with VISE** should no longer crash the game
+- **Searches** find every Turkish i and accented capitals
+
+Who made and reported each: the [changelog](CHANGELOG.md).
 
 ## What this fork adds
 
@@ -73,10 +85,9 @@ What changed in each beta: the [changelog](CHANGELOG.md).
 
 This fork's build is made for **Tequila** and **larp-more-better**, on GTA VI 1.0.2.1 (the Xbox Series build).
 
-1. Kerosene has to be installed already: follow the [original's install guide](https://kerosene.gg/docs/#install) once.
-2. Sign in to GitHub, open the newest green run of
-   [this fork's builds](https://github.com/Hydro87-code/Kerosene/actions/workflows/build-pc.yml?query=branch%3Apc-variants+is%3Asuccess) and download the zip under
-   **Artifacts**. GitHub keeps each one for 30 days; after that, [build it yourself](#building-from-source).
+1. Install the original Kerosene 0.15.6 once with its own `install.bat` ([install guide](https://kerosene.gg/docs/#install)). It brings ViceHook 0.38.1,
+   which this fork's zip doesn't have. Coming from an older Kerosene or an older beta of this fork? Do this once too.
+2. Download the newest zip from [this fork's releases](https://github.com/Hydro87-code/Kerosene/releases/latest).
 3. Extract the whole zip and close the game.
 4. Double-click **`update-tequila.bat`** on Tequila, or **`update-larp-more-better.bat`** on larp-more-better. It keeps a copy of your
    previous `Kerosene.asi` in `Kerosene-backup`, and leaves your settings, saved vehicles, outfits and themes alone.
@@ -85,7 +96,8 @@ This fork's build is made for **Tequila** and **larp-more-better**, on GTA VI 1.
 **To update,** do the same with a newer zip. Don't use `update.bat` or the Kerosene Installer: they install the original
 Kerosene over this fork. That's also how you go back to it.
 
-The 0.15.0 file under *Releases* is an older build of this fork, without most of the above.
+Builds newer than the last release are under **Artifacts** in
+[this fork's builds](https://github.com/Hydro87-code/Kerosene/actions/workflows/build-pc.yml?query=branch%3Apc-variants+is%3Asuccess) (sign in to GitHub first; each is kept for 30 days).
 
 ## Branches
 
@@ -132,7 +144,7 @@ This comes from the original Kerosene:
 - **Menu:** Search All (type to find anything in the menu), Favorites, Remember Options, Key Bindings, hotkeys on
   keyboard or pad, 11 languages, themes, addons, the Workshop, Export Diagnostic Log, and Reset Kerosene
 
-What was new in 0.15.5 and 0.15.0 is in the [changelog](CHANGELOG.md). The original's features and their status: [docs/FEATURES.md](docs/FEATURES.md) and [kerosene.gg](https://kerosene.gg/#status).
+What was new in 0.15.6, 0.15.5 and 0.15.0 is in the [changelog](CHANGELOG.md). The original's features and their status: [docs/FEATURES.md](docs/FEATURES.md) and [kerosene.gg](https://kerosene.gg/#status).
 No badge means checked in game; **EXP** means built on game functions not yet confirmed in game (Settings >
 Experimental Options can lock them); **N/A** means the game has no function for it yet in 1.0.2.1. *Settings > Advanced
 > Diagnostics* checks them live.

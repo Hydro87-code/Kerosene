@@ -23,6 +23,7 @@
 // docs/KNOWN-LIMITS.md has the details.
 #include "kerosene.h"
 #include "ghost_pick.h"
+#include "search_text.h"
 
 #include <algorithm>
 
@@ -584,13 +585,13 @@ std::string label(const models::Model& m) {
 }
 void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::string& filter) {
     auto& all = models::list(models::PEDS);
-    std::string f = util::lower(filter);
+    std::string f = searchtext::fold(filter);
     std::vector<uint64_t> seen;
     for (int i : idx) {
         const models::Model& m = all[size_t(i)];
         if (!shown(m)) continue;
-        if (!f.empty() && util::lower(m.name).find(f) == std::string::npos && util::lower(label(m)).find(f) == std::string::npos &&
-            util::lower(i18n::name("ped", m.name, label(m))).find(f) == std::string::npos)
+        if (!f.empty() && searchtext::fold(m.name).find(f) == std::string::npos && searchtext::fold(label(m)).find(f) == std::string::npos &&
+            searchtext::fold(i18n::name("ped", m.name, label(m))).find(f) == std::string::npos)
             continue;
         if (std::find(seen.begin(), seen.end(), m.key) != seen.end()) continue;
         seen.push_back(m.key);

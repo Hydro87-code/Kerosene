@@ -8,7 +8,7 @@ set "TARGET="
 
 echo ========================================================================
 echo   Kerosene Fork One-Click Updater for Tequila
-echo   Kerosene 0.15.5 PC beta 12
+echo   Kerosene 0.15.6 PC beta 13
 echo ========================================================================
 echo.
 if exist "%SRC%\Kerosene.asi" if exist "%SRC%\Kerosene\vehicles.txt" goto files_ok
@@ -113,7 +113,7 @@ if errorlevel 8 goto copy_failed
 if not exist "%LOCALAPPDATA%\Kerosene\" mkdir "%LOCALAPPDATA%\Kerosene"
 >"%MEMO%" echo "%TARGET%"
 echo.
-echo [OK] Kerosene 0.15.5 PC beta 12 is in Tequila.
+echo [OK] Kerosene 0.15.6 PC beta 13 is in Tequila.
 
 set "MISSING="
 if not exist "%TARGET%\xinput1_4.dll" set "MISSING=1"
@@ -124,7 +124,7 @@ echo ************************************************************************
 echo   ONE MORE STEP: Kerosene can't start in Tequila yet.
 if not exist "%TARGET%\xinput1_4.dll" echo   Missing: xinput1_4.dll beside tequila.exe
 if not exist "%MODS%\ViceHook.dll" echo   Missing: ViceHook.dll in mods
-echo   Run install.bat from the official Kerosene 0.15.5-alpha larp zip and
+echo   Run install.bat from the official Kerosene 0.15.6-alpha larp zip and
 echo   pick Tequila. Then run this updater again.
 echo ************************************************************************
 :done

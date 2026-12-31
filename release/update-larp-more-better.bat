@@ -7,7 +7,7 @@ if "%SRC:~-1%"=="\" set "SRC=%SRC:~0,-1%"
 
 echo ========================================================================
 echo   Kerosene Fork One-Click Updater for larp-more-better
-echo   Kerosene 0.15.5 PC beta 12
+echo   Kerosene 0.15.6 PC beta 13
 echo ========================================================================
 echo.
 
@@ -139,8 +139,8 @@ if not exist "%LOCALAPPDATA%\Kerosene" mkdir "%LOCALAPPDATA%\Kerosene"
 echo.
 if not exist "%MODS%\ViceHook.dll" (
     echo [NOTE] ViceHook.dll was not found in %MODS%.
-    echo        If you haven't installed Kerosene 0.15.5-alpha before, also copy
-    echo        ViceHook.dll ^(0.38.0^) from ACDevkit/Kerosene v0.15.5-alpha into %MODS%.
+    echo        If you haven't installed Kerosene 0.15.6-alpha before, also copy
+    echo        ViceHook.dll ^(0.38.1^) from ACDevkit/Kerosene v0.15.6-alpha into %MODS%.
     echo.
 )
 
