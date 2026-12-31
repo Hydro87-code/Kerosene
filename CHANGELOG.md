@@ -5,6 +5,13 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## 0.15.6-pc-beta.15 (2026-12-31)
+
+- **Flying Car** (Vehicle > Flying Car): Noclip's flight and controls for the vehicle you drive, but solid. It points where the camera looks,
+  up and down too, hits what's in the way, and takes no damage while it flies or when it touches down. Switched off, it keeps the speed it
+  has. **Flying Car Speed** (3x to start with), **Nose Follows Camera** and a hotkey of its own (none until you pick one). The idea is from
+  the GTA V menu Impulse; the code is new.
+
 ## 0.15.6-pc-beta.14 (2026-12-31)
 
 - **ViceHook comes with it**: the zip has the newest official ViceHook, and the updaters put it in, so the official Kerosene no longer has to be

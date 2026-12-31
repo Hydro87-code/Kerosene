@@ -1638,7 +1638,9 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
 void tick(double now) {
     clearWantedTick(now);  // a Clear Wanted Level press (0.14.2: here, not a job)
     Ped p = game::me();
-    if (S.noVehicleEjection && ejectionSupported()) protectRider(p.valid() && ridingBike(p) ? p : Ped{});
+    const bool held = S.noVehicleEjection || noclip::solid();  // Flying Car: a bump mustn't throw you off either
+    if (!held && g_protectedRider.valid()) protectRider(Ped{});
+    if (held && ejectionSupported()) protectRider(p.valid() && ridingBike(p) ? p : Ped{});
     if (S.indoorSprint || indoorSprint::held.valid() || indoorSprint::speed::owner.valid()) indoorSprint::tick(p, now);
     if (!p.valid()) return;
     wantedLockTick(p, now);

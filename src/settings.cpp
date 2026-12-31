@@ -923,6 +923,7 @@ int buildMenu() {
             {H::Noclip, "Noclip on and off."},
             {H::NoclipFaster, "While flying in Noclip: faster. Num + works too."},
             {H::NoclipSlower, "While flying in Noclip: slower. Num - works too."},
+            {H::FlyingCar, "Flying Car on and off: the vehicle you drive flies, solid and without damage, and keeps its speed when you switch it off."},
             {H::FirstPerson, "First Person on and off."},
             {H::Spooner, "Spooner Mode on and off."},
             {H::Ghost, "Ghost Observer on and off."},

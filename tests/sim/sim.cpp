@@ -684,6 +684,7 @@ static BYTE g_simPadRT = 0, g_simPadLT = 0;
 // Mod Shop, Saved Vehicles, Brake Power (KEROSENE_SIM_SHOP, 0.11.1): each car's part in each slot, the game's slot of each
 // part, the car's ground speed, its health.
 static bool g_simShop = false, g_simCarMove = false;
+static float g_simCarVel[3] = {};  // your vehicle's, as last set
 static bool g_simFeature = false;  // a feature run (KEROSENE_SIM_FEATURE): only there do the garage's natives answer
 static std::set<uint64_t> g_simStolen;  // Take Into Paint Shop
 static bool g_simRegistered = false;
@@ -1089,7 +1090,7 @@ uint64_t* nativeCall() {
     else if (n == "IS_PED_WALKING") g_ret[0] = E(0) == g_playerPed && g_simGait == 1;
     else if (n == "GET_ENTITY_SPEED_VECTOR") { if (E(0) == g_playerPed) retVec(g_simVx, g_simVy, g_simVz); else if (g_simCarPhys && E(0) == g_playerVeh) retVec(0, 0, g_simCarVz);
         else if (g_simCarMove && E(0) == g_playerVeh) retVec(g_simCarVx, g_simCarVy, 0.f); }
-    else if (n == "SET_ENTITY_VELOCITY" && g_simCarMove && E(0) == g_playerVeh) { g_simCarVx = fcell(c[2]); g_simCarVy = fcell(c[2], 1); }
+    else if (n == "SET_ENTITY_VELOCITY" && g_playerVeh && E(0) == g_playerVeh) { g_simCarVel[0] = fcell(c[2]), g_simCarVel[1] = fcell(c[2], 1), g_simCarVel[2] = fcell(c[3]); if (g_simCarMove) g_simCarVx = fcell(c[2]); g_simCarVy = fcell(c[2], 1); }
     else if (g_simBare.count(E(0)) && (n == "_0xF8D9720AB9633C40" || n == "_0xBAF45734DD937C4E" || n == "_0x6641A3E95C5A9BCF")) ++g_simFrozen;
     else if (g_simBare.count(E(0)) && n == "_0xA94B764BC661FD57") {}  // no mod component: the cell stays as it was, no list
     else if (g_simShop && (n == "GET_VEHICLE_ENGINE_HEALTH" || n == "GET_VEHICLE_BODY_HEALTH" || n == "GET_VEHICLE_PETROL_TANK_HEALTH")) memcpy(&g_ret[0], &g_simCarHealth, 4);
@@ -7321,6 +7322,11 @@ static int featureRun(const std::string& what) {
     };
     h.cleared = [] { g_playerVeh = 0; for (auto& [id, e] : W) if (e.kind == 1) e.deleted = true; };
     h.yours = [] { return g_playerVeh; };
+    h.speed = [] { return std::vector<float>{g_simCarVel[0], g_simCarVel[1], g_simCarVel[2]}; };
+    h.put = [](float x, float y, float z) { for (uint64_t id : {uint64_t(g_playerVeh), uint64_t(g_playerPed)}) if (W.count(id)) W[id].x = x, W[id].y = y, W[id].z = z; };
+    h.turned = [] { const Ent& e = W[g_playerVeh]; return std::vector<float>{e.rx, e.ry, e.h}; };
+    h.airborne = [](bool on) { g_simCarAir = on; };
+    h.last = [](const std::string& name) { for (size_t i = g_calls.size(); i-- > 0;) if (g_calls[i].name == name && g_calls[i].cells.size() > 2 && g_calls[i].cells[0] == g_playerVeh) return int(g_calls[i].cells[2] & 0xFF); return -1; };
     h.look = [](float yaw, float pitch) { g_camYaw = yaw, g_camPitch = pitch; };
     h.drive = [](float x, float y, float speed) {
         g_simCarSpeed = speed;

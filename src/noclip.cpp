@@ -17,7 +17,14 @@ bool g_on = false;            // the effect is applied to g_ent
 Entity g_ent;                 // what we fly: the vehicle you're using, or you
 Ped g_ped;                    // you, when g_ent is a vehicle (made see-through too)
 Vector3 g_pos, g_last;        // where we want it / where we last put it
-float g_speed = 1.0f;         // times 10 m/s
+// Flying Car: Noclip's flight and controls with the vehicle left solid. The game's physics move it (we only set its speed and
+// turn it), so it bumps into things, has no gravity, takes no damage, and keeps its speed when you switch it off.
+bool g_wantSolid = false;     // its toggle / hotkey (never on together with g_want)
+bool g_solid = false;         // this flight (or the last one) is Flying Car's
+bool g_tilt = true;           // its nose follows the camera up and down too
+Vector3 g_real;               // how fast it really goes: against a wall it's less than asked for
+float g_speeds[2] = {1.0f, 3.0f};  // Noclip's and Flying Car's, times 10 m/s
+float& speed() { return g_speeds[g_solid ? 1 : 0]; }
 int g_transp = 60;            // percent
 bool g_loaded = false;
 cammotion::Rig g_rig;         // 0.15.0: even steps, soft starts and stops (camera_motion.h)
@@ -31,6 +38,7 @@ bool g_logged = false;
 Entity g_landEnt;
 Ped g_landPed;
 double g_landUntil = 0;
+bool g_landSolid = false;     // it was Flying Car's: vehicles::shield
 double g_saveAt = 0;          // a key changed the speed: saved once it settles
 const wchar_t* kStateFile = L"state.ini";
 
@@ -50,11 +58,12 @@ struct SpeedKey { int vk, dir; };
 SpeedKey g_owns[4] = {};    // the speed keys that are Noclip's this frame (beginFrame)
 
 void stepSpeed(int dir, double now) {
-    const float was = g_speed;
-    if (dir > 0) g_speed += g_speed < 0.999f ? 0.1f : 0.5f;
-    else g_speed -= g_speed > 1.001f ? 0.5f : 0.1f;
-    g_speed = std::max(0.1f, std::min(10.f, std::round(g_speed * 20.f) / 20.f));
-    if (g_speed != was) g_saveAt = now + 1.0;  // held at a limit it isn't a change: the save doesn't wait for the key
+    float& v = speed();
+    const float was = v;
+    if (dir > 0) v += v < 0.999f ? 0.1f : 0.5f;
+    else v -= v > 1.001f ? 0.5f : 0.1f;
+    v = std::max(0.1f, std::min(10.f, std::round(v * 20.f) / 20.f));
+    if (v != was) g_saveAt = now + 1.0;  // held at a limit it isn't a change: the save doesn't wait for the key
 }
 
 void speedKeys(double now) {
@@ -90,13 +99,17 @@ void loadPrefs() {
     g_loaded = true;
     util::Ini ini;
     ini.load(util::dataDir() + L"settings.ini");
-    g_speed = std::max(0.1f, std::min(10.f, ini.getf("noclip_speed", g_speed)));
+    g_speeds[0] = std::max(0.1f, std::min(10.f, ini.getf("noclip_speed", g_speeds[0])));
+    g_speeds[1] = std::max(0.1f, std::min(10.f, ini.getf("flying_car_speed", g_speeds[1])));
+    g_tilt = ini.geti("flying_car_tilt", 1) != 0;
     g_transp = std::max(0, std::min(100, ini.geti("noclip_transparency", g_transp)));
 }
 bool savePrefs(bool soon = false) {
     util::Ini ini;
     ini.load(util::dataDir() + L"settings.ini");
-    ini.setf("noclip_speed", g_speed);
+    ini.setf("noclip_speed", g_speeds[0]);
+    ini.setf("flying_car_speed", g_speeds[1]);
+    ini.seti("flying_car_tilt", g_tilt ? 1 : 0);
     ini.seti("noclip_transparency", g_transp);
     if (!soon) return ini.save(util::dataDir() + L"settings.ini", nullptr);
     ini.saveSoon(util::dataDir() + L"settings.ini", nullptr);
@@ -138,11 +151,27 @@ void release(const Entity& e, bool ped) {
     ENTITY::SET_ENTITY_VELOCITY(e, game::vec(0, 0, 0));
 }
 
+// Flying Car's hold on the vehicle, said again now and then: a script or a hit can take it back.
+void holdSolid() {
+    ENTITY::FREEZE_ENTITY_POSITION(g_ent, FALSE);
+    ENTITY::SET_ENTITY_DYNAMIC(g_ent, TRUE);
+    ENTITY::SET_ENTITY_HAS_GRAVITY(g_ent, FALSE);
+}
+
 void grab(const Entity& e, const Ped& pedInside) {
     g_ent = e;
     g_ped = pedInside;
     g_pos = g_last = game::coords(e);
     g_isPut = false, g_nextHold = 0;
+    if (g_solid) {
+        g_real = game::vec(0, 0, 0);
+        holdSolid();
+        PHYSICS::ACTIVATE_PHYSICS(e);  // a parked car's are asleep
+        vehicles::shield(e, true);
+        ENTITY::SET_ENTITY_INVINCIBLE(pedInside, TRUE);
+        g_nextAlpha = util::now() + 0.5;
+        return;
+    }
     ENTITY::SET_ENTITY_COLLISION(e, FALSE, FALSE, FALSE);
     ENTITY::FREEZE_ENTITY_POSITION(e, TRUE);
     ENTITY::SET_ENTITY_INVINCIBLE(e, TRUE);
@@ -157,8 +186,19 @@ void grab(const Entity& e, const Ped& pedInside) {
 // Let go of the current entity; it keeps invincibility until it lands.
 void letGo() {
     bool vehicle = g_ped.valid();
-    release(g_ent, !vehicle);
-    if (vehicle) ENTITY::RESET_ENTITY_ALPHA(g_ped);
+    if (!g_solid) {
+        release(g_ent, !vehicle);
+        if (vehicle) ENTITY::RESET_ENTITY_ALPHA(g_ped);
+    } else if (game::exists(g_ent)) {  // it goes on at the speed it has; pressed against something, at the one it really has
+        const Vector3 want = game::vec(g_rig.x.speed(), g_rig.y.speed(), g_rig.z.speed());
+        const float asked = want.x * want.x + want.y * want.y + want.z * want.z;
+        const float got = want.x * g_real.x + want.y * g_real.y + want.z * g_real.z;
+        const Vector3 out = got < asked * 0.6f ? g_real : want;
+        ENTITY::SET_ENTITY_HAS_GRAVITY(g_ent, TRUE);
+        ENTITY::SET_ENTITY_VELOCITY(g_ent, out);
+        util::log("flying car: let go at %.0f km/h", std::sqrt(out.x * out.x + out.y * out.y + out.z * out.z) * 3.6f);
+    }
+    g_landSolid = g_solid;
     g_landEnt = g_ent;
     g_landPed = g_ped;
     g_landUntil = util::now() + 8.0;
@@ -166,14 +206,42 @@ void letGo() {
     g_ped = Ped{};
 }
 
+// Back to normal damage. God Mode / Indestructible put theirs back on their next half-second tick.
+void landed() {
+    if (g_landSolid) vehicles::shield(g_landEnt, false);
+    else if (game::exists(g_landEnt) && !(g_landEnt == game::me() && player::state().god)) ENTITY::SET_ENTITY_INVINCIBLE(g_landEnt, FALSE);
+    if (game::exists(g_landPed) && !player::state().god) ENTITY::SET_ENTITY_INVINCIBLE(g_landPed, FALSE);
+    g_landEnt = Entity{};
+    g_landPed = Ped{};
+    g_landUntil = 0;
+}
+void endLanding(double now) {
+    if (!g_landUntil) return;
+    const bool airborne = game::exists(g_landEnt) && ENTITY::IS_ENTITY_IN_AIR(g_landEnt);
+    if (airborne && now < g_landUntil) return;
+    if (g_landSolid && now < g_landUntil) {  // it comes down at speed: the touchdown itself does no damage either
+        g_landUntil = std::min(g_landUntil, now + 0.5);
+        return;
+    }
+    landed();
+}
+
+bool driving(const Vehicle& v, const Ped& me) { return v.valid() && VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, -1) == me; }
+
 void start() {
     Ped me = game::me();
     if (!me.valid()) return;
     loadPrefs();
     Vehicle v = game::vehicle();
+    if (g_wantSolid && !driving(v, me)) {
+        g_wantSolid = false;
+        return util::notify("Flying Car: get in the driver's seat first");
+    }
+    if (g_landUntil) landed();  // the last flight's protection ends here, not in the middle of this one
+    g_solid = g_wantSolid;
+    g_rig = {};
     if (v.valid()) grab(v, me);
     else grab(me, Ped{});
-    g_rig = {};
     g_flying.begin();
     g_fast = 1.f;
     g_on = true;
@@ -190,16 +258,35 @@ void stop() {
     saveState(false);
 }
 
-void endLanding(double now) {
-    if (!g_landUntil) return;
-    bool airborne = game::exists(g_landEnt) && ENTITY::IS_ENTITY_IN_AIR(g_landEnt);
-    if (airborne && now < g_landUntil) return;
-    // Back to normal damage. God Mode / Indestructible put theirs back on their next half-second tick.
-    if (game::exists(g_landEnt) && !(g_landEnt == game::me() && player::state().god)) ENTITY::SET_ENTITY_INVINCIBLE(g_landEnt, FALSE);
-    if (game::exists(g_landPed) && !player::state().god) ENTITY::SET_ENTITY_INVINCIBLE(g_landPed, FALSE);
-    g_landEnt = Entity{};
-    g_landPed = Ped{};
-    g_landUntil = 0;
+// Flying Car, each frame: the speed asked for, and the nose where the camera looks, up and down too, so it climbs and
+// dives like a plane. Only what's off is turned: placing a vehicle makes the game work its physics out again.
+void flySolid(double now, float dt, const Vector3& at, float yaw, float pitch) {
+    const Vector3 v = game::vec(g_rig.x.speed(), g_rig.y.speed(), g_rig.z.speed());
+    if (dt > 0.0005f) {
+        const Vector3 r = game::vec((at.x - g_last.x) / dt, (at.y - g_last.y) / dt, (at.z - g_last.z) / dt);
+        const float k = cammotion::part(dt, 0.08f);
+        if (game::dist(at, g_last) < 3.f + 500.f * dt)  // not a teleport
+            g_real = game::vec(g_real.x + (r.x - g_real.x) * k, g_real.y + (r.y - g_real.y) * k, g_real.z + (r.z - g_real.z) * k);
+    }
+    g_last = g_pos = at;
+    if (now >= g_nextHold) {
+        g_nextHold = now + 0.25;
+        holdSolid();
+    }
+    const auto turn = [](float to, float from) { return std::remainder(to - from, 6.28318531f); };
+    const float nose = g_tilt ? std::max(-1.2f, std::min(1.2f, turn(pitch, 0.f))) : 0.f;
+    const Vector3 is = ENTITY::GET_ENTITY_ROTATION(g_ent, 2);
+    const float dx = turn(nose, toRad(is.x)), dy = turn(0.f, toRad(is.y)), dz = turn(yaw, toRad(is.z));
+    if (std::fabs(dx) > 0.004f || std::fabs(dy) > 0.004f || std::fabs(dz) > 0.004f) {
+        const float k = cammotion::part(dt, 0.08f), unit = 1.f / toRad(1.f);
+        ENTITY::SET_ENTITY_ROTATION(g_ent, game::vec((toRad(is.x) + dx * k) * unit, (toRad(is.y) + dy * k) * unit, (toRad(is.z) + dz * k) * unit), 2, TRUE);
+    }
+    ENTITY::SET_ENTITY_VELOCITY(g_ent, v);  // last: turning it can take its speed
+    if (now >= g_nextAlpha) {
+        g_nextAlpha = now + 0.5;
+        vehicles::shield(g_ent, true);
+        ENTITY::SET_ENTITY_INVINCIBLE(g_ped, TRUE);
+    }
 }
 
 void fly(double now, float dt) {
@@ -232,7 +319,8 @@ void fly(double now, float dt) {
     side = std::max(-1.f, std::min(1.f, side));
     up = std::max(-1.f, std::min(1.f, up));
     const float mult = (ui::keyDown(VK_SHIFT) ? 4.f : 1.f) * (ui::keyDown(VK_MENU) ? 0.25f : 1.f) * g_fast;
-    const float v = 10.f * g_speed * mult, tau = cammotion::flyTau(camfeel::smoothing());
+    const float v = 10.f * speed() * mult;
+    const float tau = std::max(cammotion::flyTau(camfeel::smoothing()), g_solid ? 0.25f : 0.f);  // a car has some weight
     dt = g_rig.step(dt);
     // Forward follows where the camera looks (pitch included), strafing stays level.
     const Vector3 f = game::vec(-std::sin(yaw) * std::cos(pitch), std::cos(yaw) * std::cos(pitch), std::sin(pitch));
@@ -240,6 +328,8 @@ void fly(double now, float dt) {
     g_pos.x += g_rig.x.step((f.x * fwd + r.x * side) * v, dt, tau);
     g_pos.y += g_rig.y.step((f.y * fwd + r.y * side) * v, dt, tau);
     g_pos.z += g_rig.z.step((f.z * fwd + up) * v, dt, tau);
+
+    if (g_solid) return flySolid(now, dt, at, yaw, pitch);
 
     // Only what changes: placing a vehicle, freezing it and taking its collision make the game work out its physics again each time.
     const bool pushed = off > 0.02f;  // something else moved it
@@ -286,11 +376,11 @@ void beginFrame() {
     if (!mine) return;
     // Not the keys that end Noclip or open the menu, if you put those on Num + / Num -: they must work while flying. The two
     // hotkeys come first: with Num - picked for Faster, it only makes you faster.
-    const int noclip = ui::hotkey(ui::Hotkey::Noclip), menu = ui::hotkey(ui::Hotkey::Menu);
+    const int noclip = ui::hotkey(ui::Hotkey::Noclip), car = ui::hotkey(ui::Hotkey::FlyingCar), menu = ui::hotkey(ui::Hotkey::Menu);
     int n = 0;
     for (const SpeedKey& k : {SpeedKey{ui::hotkey(ui::Hotkey::NoclipFaster), 1}, SpeedKey{ui::hotkey(ui::Hotkey::NoclipSlower), -1},
                               SpeedKey{VK_ADD, 1}, SpeedKey{VK_SUBTRACT, -1}})
-        if (k.vk && k.vk != noclip && k.vk != menu && !ownsKey(k.vk)) g_owns[n++] = k;
+        if (k.vk && k.vk != noclip && k.vk != car && k.vk != menu && !ownsKey(k.vk)) g_owns[n++] = k;
 }
 bool ownsKey(int vk) {
     for (const SpeedKey& k : g_owns)
@@ -304,11 +394,34 @@ void setActive(bool on) {
         return util::notify("Turn the freecam off first");
     }
     g_want = on;
+    if (on) g_wantSolid = false;
 }
+void setSolid(bool on) {
+    if (on && freecam::active()) {
+        g_wantSolid = false;
+        return util::notify("Turn the freecam off first");
+    }
+    g_wantSolid = on;
+    if (on) g_want = false;
+}
+bool solid() { return g_on && g_solid; }
 
 void off() {
-    g_want = false;
+    g_want = g_wantSolid = false;
     stop();
+}
+
+void solidRows(ui::Menu& m) {
+    loadPrefs();
+    m.toggle("Flying Car", &g_wantSolid,
+             "Fly the vehicle you drive with Noclip's controls, but solid: it hits things and takes no damage. Switch it off and it "
+             "keeps its speed. It points where the camera looks, like a plane. WASD moves, Space / Ctrl up and down, Shift fast. Controller: L2 / R2 down and up, R1 "
+             "fast, L1 slow, hold Circle to stop.",
+             [] { setSolid(g_wantSolid); })
+        .noSave()
+        .real("Flying Car Speed", &g_speeds[1], 0.1f, 10.0f, 0.5f, "%.1fx", "Base speed 10 m/s (36 km/h) times this. R1 or Shift x4, L1 or Alt x0.25. D-pad up and down change it while flying.", [] { savePrefs(); })
+        .toggle("Nose Follows Camera", &g_tilt, "The vehicle points where the camera looks, up and down too, so it climbs and dives like a plane. Off: it stays level.", [] { savePrefs(); });
+    settingsm::hotkeyRow(m, ui::Hotkey::FlyingCar, "Flying Car Hotkey");
 }
 
 void toggleRow(ui::Menu& m) {
@@ -318,7 +431,7 @@ void toggleRow(ui::Menu& m) {
              "Shift fast. Controller: L2 / R2 down and up, R1 fast, L1 slow, hold Circle to stop. Turn it off to drop where you are.",
              [] { setActive(g_want); })
         .noSave()  // never switched on by itself at a game start (Remember Options)
-        .real("Noclip Speed", &g_speed, 0.1f, 10.0f, 0.1f, "%.1fx", "Base speed 10 m/s times this. Shift x4, Alt x0.25. Two hotkeys below, or Num + / Num -, change it while flying.", [] { savePrefs(); })
+        .real("Noclip Speed", &g_speeds[0], 0.1f, 10.0f, 0.1f, "%.1fx", "Base speed 10 m/s times this. Shift x4, Alt x0.25. Two hotkeys below, or Num + / Num -, change it while flying.", [] { savePrefs(); })
         .integer("Noclip Transparency", &g_transp, 0, 100, 10, "%d%%", "How see-through you and your vehicle are while flying. 0: solid.", [] {
             savePrefs();
             if (g_on) g_nextAlpha = 0;
@@ -337,14 +450,20 @@ void tick(double now, float dt) {
         setActive(!g_want);
         if (!freecam::active()) util::notify(g_want ? "Noclip on" : "Noclip off");
     }
-    if (g_want && freecam::active()) {  // the freecam (or Ghost Observer) took over
-        g_want = false;
-        util::notify("Noclip off: the freecam is on");
+    if (ui::hotkeyPressed(ui::Hotkey::FlyingCar)) {
+        const bool was = g_wantSolid;
+        setSolid(!was);
+        if (was) util::notify("Flying Car off");
+        else if (g_wantSolid && driving(game::vehicle(), game::me())) util::notify("Flying Car on");  // start() says why not
+    }
+    if ((g_want || g_wantSolid) && freecam::active()) {  // the freecam (or Ghost Observer) took over
+        util::notify(g_want ? "Noclip off: the freecam is on" : "Flying Car off: the freecam is on");
+        g_want = g_wantSolid = false;
     }
     endLanding(now);
     if (now >= g_saveAt) saveSpeed();
-    if (g_want && !g_on) start();
-    if (!g_want && g_on) stop();
+    if (g_on && (g_solid ? !g_wantSolid : !g_want)) stop();  // also from one to the other
+    if ((g_want || g_wantSolid) && !g_on) start();
     if (!g_on) return;
 
     Ped me = game::me();
@@ -352,6 +471,10 @@ void tick(double now, float dt) {
     if (ENTITY::IS_ENTITY_DEAD(me)) return off();
     // You got into or out of a vehicle (spawned inside one, switched character): fly the new one.
     Vehicle v = game::vehicle();
+    if (g_solid && !driving(v, me)) {
+        util::notify("Flying Car off");
+        return off();
+    }
     Entity want = v.valid() ? v : me;
     if (want != g_ent || !game::exists(g_ent)) {
         letGo();
@@ -363,7 +486,7 @@ void tick(double now, float dt) {
     if (f.step) stepSpeed(f.step, now);
     g_fast = f.fast;
     if (f.leave) {
-        util::notify("Noclip off");
+        util::notify(g_solid ? "Flying Car off" : "Noclip off");
         return off();
     }
     flightpad::keep();
@@ -378,10 +501,15 @@ void drawHud() {
     if (const int vk = ui::hotkey(ui::Hotkey::NoclipFaster)) keys = "[" + ui::keyName(vk) + "] faster  ";
     if (const int vk = ui::hotkey(ui::Hotkey::NoclipSlower)) keys += "[" + ui::keyName(vk) + "] slower  ";
     if (keys.empty()) keys = "Num +/- speed  ";
-    std::string s = g_onPad ? util::fmt(i18n::tr("NOCLIP   %.1fx   |   Sticks: fly   L2 / R2: down / up   R1: fast   L1: slow   Up / Down: speed   Hold %s: exit").c_str(),
-                                        g_speed, "Circle")
-                            : util::fmt("NOCLIP   speed %.1fx   |   WASD move  Space/Ctrl up/down  %sShift fast  Alt slow  %s exit",
-                              g_speed, keys.c_str(), ui::keyName(ui::hotkey(ui::Hotkey::Noclip)).c_str());
+    std::string s;
+    if (g_onPad) {
+        s = util::fmt(i18n::tr(g_solid ? "FLYING CAR   %.1fx   |   Sticks: fly   L2 / R2: down / up   R1: fast   L1: slow   Up / Down: speed   Hold %s: exit"
+                                       : "NOCLIP   %.1fx   |   Sticks: fly   L2 / R2: down / up   R1: fast   L1: slow   Up / Down: speed   Hold %s: exit").c_str(),
+                      speed(), "Circle");
+    } else {
+        s = util::fmt("%s   speed %.1fx   |   WASD move  Space/Ctrl up/down  %sShift fast  Alt slow", g_solid ? "FLYING CAR" : "NOCLIP", speed(), keys.c_str());
+        if (const int vk = ui::hotkey(g_solid ? ui::Hotkey::FlyingCar : ui::Hotkey::Noclip)) s += "  " + ui::keyName(vk) + " exit";
+    }
     float w = float(util::utf8Len(s)) * 0.0125f * 0.56f / ui::winAspect() + ui::PX(24);
     ui::rect(0.5f - w * 0.5f, 0.955f, w, ui::PY(24), 0x0A0713B0);
     ui::rect(0.5f - w * 0.5f, 0.955f, w, ui::PY(2), ui::accent());
@@ -396,7 +524,8 @@ void recoverAfterReload() {
     Vehicle v = game::vehicle();
     if (v.valid()) {
         release(v, false);
-        ENTITY::SET_ENTITY_INVINCIBLE(v, FALSE);
+        ENTITY::SET_ENTITY_HAS_GRAVITY(v, TRUE);  // Flying Car
+        vehicles::shield(v, false);
     }
     if (me.valid()) {
         release(me, true);

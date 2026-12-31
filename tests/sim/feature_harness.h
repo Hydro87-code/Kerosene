@@ -53,6 +53,11 @@ struct Harness {
     std::function<void(int types, int kind, int from, int how, bool drop)> requests;  // how the game takes them (sim.cpp, g_simTxBad)
     std::function<void(int way)> vaultDoor;  // one near you that opens this way (1, 2; 0: never); -1: none
     std::function<int()> records;
+    std::function<std::vector<float>()> speed;  // your vehicle's, as last set: x, y, z
+    std::function<void(float x, float y, float z)> put;  // your vehicle, moved there
+    std::function<std::vector<float>()> turned;  // your vehicle's nose up, roll and heading
+    std::function<void(bool)> airborne;
+    std::function<int(const std::string& name)> last;  // the on / off of the last call of a native on your vehicle, -1: none
     std::function<void(const std::string& model, bool none)> noItem;
     std::function<void(bool on)> registered;  // the game has the car as yours
     std::function<uint32_t(uint32_t slot, int64_t put)> fitted;  // put >= 0: there from the start

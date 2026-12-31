@@ -607,6 +607,7 @@ bool active();
 void tick(double now);  // UI fiber, every frame: the hotkey, and stops it on arrival or when you take over
 }  // namespace vautodrive
 namespace vehicles {
+void shield(const Vehicle& v, bool on);  // Flying Car: no damage to it (off leaves Indestructible's own car alone)
 void letGo(const Vehicle& v);  // 0.15.5: the spawner forgets this one: it's never deleted to make room again
 int buildSpawner();
 int buildOptions();
@@ -844,7 +845,10 @@ namespace noclip {
 void toggleRow(ui::Menu& m);  // Noclip, Noclip Speed, Noclip Transparency rows (Player menu)
 void tick(double now, float dt);
 void drawHud();
-bool active();
+bool active();                // flying: Noclip or Flying Car
+bool solid();                 // Flying Car
+void solidRows(ui::Menu& m);  // Vehicle > Flying Car
+void setSolid(bool on);
 void beginFrame();            // after input::beginFrame: whose the speed keys are, the same for the whole frame
 bool ownsKey(int vk);         // a speed key (. , Num + Num -) while flying with the menu closed: no shortcut runs
 void setActive(bool on);

@@ -2331,6 +2331,8 @@ int buildOptions() {
     const int autoDrive = vautodrive::buildMenu();
     const int perfM = ui::create("Performance", "vehicle_performance");
     const int jumpM = ui::create("Vehicle Jump", "vehicle_jump");
+    const int flyM = ui::create("Flying Car", "flying_car");
+    noclip::solidRows(ui::get(flyM));
     const int protM = ui::create("Protection & Repair", "vehicle_protection");
     const int fuelM = ui::create("Fuel & Keys", "vehicle_fuel");
     for (int sub : {perfM, jumpM, protM, fuelM}) ui::get(sub).rememberAs = "vehicle_options";
@@ -2381,6 +2383,8 @@ int buildOptions() {
             Vector3 r = ENTITY::GET_ENTITY_ROTATION(v, 2);
             ENTITY::SET_ENTITY_ROTATION(v, game::vec(0, 0, r.z), 2, TRUE);
         })
+        .link("Flying Car", flyM, "Fly the vehicle you drive like in Noclip, but solid: no damage, and it keeps its speed when you switch it off.")
+        .val([] { return i18n::tr(noclip::solid() ? "On" : "Off"); })
         .link("Mod Shop", shop, "Every slot and part the game lists for the vehicle you're in: engine, brakes, body "
               "kit, rims, liveries, lights... Full Upgrade, Random Look and Back to Stock too.")
         .markNew("0.11.1")
@@ -2627,6 +2631,10 @@ void tick(double now) {
     }
 }
 
+void shield(const Vehicle& v, bool on) {
+    if (!v.valid() || !game::exists(v)) return;
+    if (on || !g_god || g_guarded != v) protect(v, on);
+}
 void letGo(const Vehicle& v) {
     g_spawned.erase(std::remove(g_spawned.begin(), g_spawned.end(), v), g_spawned.end());
     if (g_last == v) g_last = Vehicle{};  // nor by Delete Last Spawned

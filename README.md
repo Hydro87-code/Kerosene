@@ -1,4 +1,4 @@
-# Kerosene, Hydro87's fork (PC): 0.15.6 PC beta 14
+# Kerosene, Hydro87's fork (PC): 0.15.6 PC beta 15
 
 <p align="center">
   <img src="https://github.com/user-attachments/assets/eb4a60bf-39e7-4843-a749-6da4acd803c0" alt="Kerosene.gg" width="55%">
@@ -14,9 +14,12 @@
 > Please don't report this fork's bugs there. It's a beta: most of what's below was checked in a simulator, and not every
 > part has been confirmed in the game. **Make a separate save before you use anything that changes your garage.**
 
-## New in beta 14
+## New in beta 15
 
-**ViceHook comes with it:** on Tequila there is nothing else to install.
+**Flying Car:** fly the vehicle you drive with Noclip's controls, but solid. It points where you look, hits things without taking
+damage, and keeps its speed when you switch it off. Under **Vehicle > Flying Car**.
+
+Since beta 14, **ViceHook comes with it:** on Tequila there is nothing else to install.
 
 Since beta 13, everything the original Kerosene 0.15.6 brought:
 
@@ -49,6 +52,9 @@ Who made and reported each: the [changelog](CHANGELOG.md).
   Street Racer, Stock Car, Mudder...). From [Xantoross](https://github.com/Xantoross)'s [#608](https://github.com/ACDevkit/Kerosene/pull/608); the category filter is this fork's.
 - **3D Vehicle and Weapon Workshops, Mod Shop > Colors, Vehicle Stats and Settings > Units**, also from #608.
 
+- **Flying Car:** Noclip's controls for the vehicle you drive, with its collision on. It climbs and dives with the camera like a plane,
+  takes no damage, and keeps its speed when you switch it off. It has its own speed, and a hotkey you can pick for keyboard or controller.
+
 ### Player
 
 - **Heal & Restore Vitals** also gives a meal's health, stamina and Focus buffs, for 24 game hours.
@@ -59,7 +65,7 @@ Who made and reported each: the [changelog](CHANGELOG.md).
   so it doesn't open the phone camera.
 - **Noclip has the whole controller.** Guns and turrets don't fire while you fly.
 
-| In Noclip | PlayStation | Xbox |
+| In Noclip and Flying Car | PlayStation | Xbox |
 |---|---|---|
 | Fly | sticks | sticks |
 | Down / up | L2 / R2 | LT / RT |

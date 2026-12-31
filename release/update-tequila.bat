@@ -8,7 +8,7 @@ set "TARGET="
 
 echo ========================================================================
 echo   Kerosene Fork One-Click Updater for Tequila
-echo   Kerosene 0.15.6 PC beta 14
+echo   Kerosene 0.15.6 PC beta 15
 echo ========================================================================
 echo.
 if exist "%SRC%\Kerosene.asi" if exist "%SRC%\Kerosene\vehicles.txt" if exist "%SRC%\vicehook\ViceHook.dll" if exist "%SRC%\vicehook\xinput1_4.dll" goto files_ok
@@ -119,7 +119,7 @@ if errorlevel 8 goto copy_failed
 if not exist "%LOCALAPPDATA%\Kerosene\" mkdir "%LOCALAPPDATA%\Kerosene"
 >"%MEMO%" echo "%TARGET%"
 echo.
-echo [OK] Kerosene 0.15.6 PC beta 14 is in Tequila.
+echo [OK] Kerosene 0.15.6 PC beta 15 is in Tequila.
 
 echo.
 echo Start the game from Tequila and press F4 (or RB / R1 + D-pad Left).

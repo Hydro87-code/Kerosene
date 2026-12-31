@@ -1108,6 +1108,88 @@ static bool shopCheck(featsim::Harness& h) {
 }
 #undef CHK
 
+// Flying Car: Noclip's controls, solid, no damage, and the speed kept when it's switched off.
+#define CHK(cond, ...) h.check(cond, util::fmt(__VA_ARGS__))
+static bool flyCheck(featsim::Harness& h) {
+    printf("== Flying Car\n");
+    float wall = 1e9f;  // y: solid from there on
+    const auto fly = [&](int n) {  // the game's physics: it goes as fast as it was told to, up to the wall
+        for (int i = 0; i < n; ++i) {
+            h.frames(1);
+            const std::vector<float> v = h.speed();
+            float p[3] = {}; h.where(0, p);
+            h.put(p[0] + v[0] / 60.f, std::min(wall, p[1] + v[1] / 60.f), p[2] + v[2] / 60.f);
+        }
+    };
+    const auto len = [](const std::vector<float>& v) { return std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); };
+    const auto start = [&] { noclip::setSolid(true); fly(10); };
+    h.look(0.f, 0.f);
+    noclip::setSolid(true); h.frames(5);
+    CHK(!noclip::active() && h.notes && !h.notes->empty() && h.notes->back().find("driver's seat") != std::string::npos, "on foot: it says to get in the driver's seat");
+    h.car("banshee"); h.airborne(true); h.frames(5);
+    start();
+    CHK(noclip::active() && noclip::solid(), "in a car: on");
+    CHK(h.last("SET_ENTITY_COLLISION") != 0 && h.last("FREEZE_ENTITY_POSITION") == 0, "it stays solid and isn't frozen");
+    CHK(h.last("SET_ENTITY_HAS_GRAVITY") == 0 && len(h.speed()) < 0.01f, "nothing pressed: it hovers");
+    CHK(h.last("SET_ENTITY_INVINCIBLE") == 1 && h.last("SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED") == 0 && h.last("SET_VEHICLE_CAN_BREAK") == 0 &&
+        h.last("SET_VEHICLE_TYRES_CAN_BURST") == 0, "no damage, dents, lost parts or flat tyres");
+    CHK(!h.off().empty() && (h.blocked() & VH_BLOCK_KEYBOARD), "the game gets none of the controls, as in Noclip");
+    // The controls: Noclip's
+    h.sticks(0, 32767, 0, 0, 0, 0); fly(150);
+    CHK(std::fabs(h.speed()[1] - 30.f) < 0.5f && std::fabs(h.speed()[0]) < 0.1f, "left stick: ahead, 3x is 30 m/s (%.1f)", h.speed()[1]);
+    h.pad(0x0200); fly(150); CHK(std::fabs(h.speed()[1] - 120.f) < 2.f, "R1: four times (%.1f)", h.speed()[1]);
+    h.pad(0x0100); fly(150); CHK(std::fabs(h.speed()[1] - 7.5f) < 0.5f, "L1: a quarter (%.1f)", h.speed()[1]);
+    h.pad(0); fly(60);
+    h.pad(1); fly(4); h.pad(0); fly(150); CHK(std::fabs(h.speed()[1] - 35.f) < 0.5f, "d-pad up: a step faster (%.1f)", h.speed()[1]);
+    h.pad(2); fly(4); h.pad(0); fly(10);
+    h.sticks(0, 0, 0, 0, 0, 255); fly(150); CHK(std::fabs(h.speed()[2] - 30.f) < 0.5f, "R2: up (%.1f)", h.speed()[2]);
+    h.sticks(0, 0, 0, 0, 255, 0); fly(150); CHK(std::fabs(h.speed()[2] + 30.f) < 0.5f, "L2: down (%.1f)", h.speed()[2]);
+    h.sticks(0, 0, 0, 0, 0, 0); fly(150); CHK(len(h.speed()) < 0.05f, "let go: it stops (%.2f)", len(h.speed()));
+    h.key('W', true); fly(150); CHK(std::fabs(h.speed()[1] - 30.f) < 0.5f, "W: ahead (%.1f)", h.speed()[1]); h.key('W', false); fly(150);
+    // The nose
+    h.look(90.f, 30.f); h.sticks(0, 32767, 0, 0, 0, 0); fly(200);
+    CHK(std::fabs(h.speed()[0] + 26.f) < 1.f && std::fabs(h.speed()[2] - 15.f) < 1.f, "it goes where the camera looks (%.1f %.1f)", h.speed()[0], h.speed()[2]);
+    std::vector<float> t = h.turned();
+    CHK(std::fabs(t[2] - 90.f) < 1.f && std::fabs(t[0] - 30.f) < 1.f && std::fabs(t[1]) < 1.f, "and points there (%.1f %.1f %.1f)", t[0], t[1], t[2]);
+    const int turns = h.count("SET_ENTITY_ROTATION", 0); fly(60);
+    CHK(h.count("SET_ENTITY_ROTATION", 0) == turns, "looking the same way: it isn't turned again");
+    h.sticks(0, 0, 0, 0, 0, 0); fly(200); CHK(std::fabs(h.turned()[0] - 30.f) < 1.f, "hovering: it still follows the camera (%.1f)", h.turned()[0]);
+    h.look(90.f, 10.f); h.sticks(0, 32767, 0, 0, 0, 0); fly(100);
+    { bool up = true; float was = h.speed()[2];
+      for (int i = 0; i < 30; ++i) { h.look(90.f, 10.f + float(i)); fly(4); up = up && h.speed()[2] > was; was = h.speed()[2]; }
+      CHK(up && was > 15.f, "the camera slowly up: it climbs more and more, like a plane (%.1f)", was); }
+    h.sticks(0, 0, 0, 0, 0, 0); fly(100);
+    h.look(0.f, 0.f); fly(100);
+    // Off at speed
+    h.sticks(0, 32767, 0, 0, 0, 0); h.pad(0x0200); fly(200);
+    noclip::setSolid(false); fly(1);
+    CHK(!noclip::active() && std::fabs(h.speed()[1] - 120.f) < 2.f, "off at speed: it keeps it (%.1f)", h.speed()[1]);
+    CHK(h.last("SET_ENTITY_HAS_GRAVITY") == 1 && h.last("SET_ENTITY_INVINCIBLE") == 1, "gravity again, and no damage until it's down");
+    h.sticks(0, 0, 0, 0, 0, 0); h.pad(0); h.airborne(false); fly(10);
+    CHK(h.last("SET_ENTITY_INVINCIBLE") == 1, "nor from the touchdown");
+    fly(60);
+    CHK(h.last("SET_ENTITY_INVINCIBLE") == 0 && h.last("SET_VEHICLE_CAN_BREAK") == 1 && h.last("SET_VEHICLE_TYRES_CAN_BURST") == 1, "then damage works again");
+    // Against a wall
+    h.airborne(true); start();
+    float p[3] = {}; h.where(0, p); wall = p[1] + 20.f;
+    h.sticks(0, 32767, 0, 0, 0, 0); fly(200);
+    CHK(noclip::solid(), "against a wall: still flying");
+    noclip::setSolid(false); fly(1);
+    CHK(len(h.speed()) < 3.f, "off there: no speed it didn't have (%.1f)", len(h.speed()));
+    wall = 1e9f; h.sticks(0, 0, 0, 0, 0, 0); fly(5);
+    // From one to the other, and Circle
+    start(); noclip::setActive(true); fly(5);
+    CHK(noclip::active() && !noclip::solid() && h.last("SET_ENTITY_COLLISION") == 0 && h.last("SET_ENTITY_HAS_GRAVITY") == 1, "Noclip on: Flying Car goes off");
+    start();
+    CHK(noclip::solid() && h.last("SET_ENTITY_COLLISION") == 1 && h.last("SET_ENTITY_HAS_GRAVITY") == 0 && h.last("SET_ENTITY_INVINCIBLE") == 1, "and back: solid again");
+    h.pad(0x2000); fly(45); h.pad(0); fly(5);
+    CHK(!noclip::active(), "Circle held: off");
+    start(); h.vehicle(false); h.frames(5);
+    CHK(!noclip::active(), "out of the car: off");
+    return true;
+}
+#undef CHK
+
 bool featureTest(const std::string& what, featsim::Harness& h) {
     h.frames(300);
     if (what == "pad") return padCheck(h), true;
@@ -1119,6 +1201,7 @@ bool featureTest(const std::string& what, featsim::Harness& h) {
     if (what == "found") return foundCheck(h);
     if (what == "cost") return costCheck(h);
     if (what == "switched") return switchedCheck(h);
+    if (what == "fly") return flyCheck(h);
     if (what == "nearest") return nearestCheck(h);
     if (what == "slide") return slideCheck(h);
     if (what == "shop608") return shopCheck(h);
