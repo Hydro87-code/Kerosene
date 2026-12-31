@@ -1186,6 +1186,22 @@ static bool flyCheck(featsim::Harness& h) {
     CHK(!noclip::active(), "Circle held: off");
     start(); h.vehicle(false); h.frames(5);
     CHK(!noclip::active(), "out of the car: off");
+    // Its hotkey, as Noclip's: a row on the Hotkeys page, a key and two buttons
+    { std::vector<std::string> rows;
+      for (int id = 0; id < ui::menuCount(); ++id) if (ui::get(id).title == "Hotkeys") for (const ui::Item& it : ui::get(id).items) rows.push_back(it.label);
+      const auto at = std::find(rows.begin(), rows.end(), "Flying Car");
+      CHK(at != rows.end() && at != rows.begin() && *(at - 1) == "Noclip", "Settings > Hotkeys: Flying Car, right under Noclip"); }
+    const int me = int(ui::Hotkey::FlyingCar);
+    h.car("banshee"); h.frames(5);
+    const auto press = [&](int k) { h.key(k, true); h.frames(3); h.key(k, false); h.frames(5); };
+    ui::settings.keys[me] = VK_DELETE;
+    press(VK_DELETE); CHK(noclip::solid(), "its key: on");
+    press(VK_DELETE); CHK(!noclip::active(), "again: off");
+    ui::settings.keys[me] = 0; ui::settings.pads[me] = 0x0100 | 0x0002;
+    const auto combo = [&] { h.pad(0x0100); h.frames(2); h.pad(0x0102); h.frames(4); h.pad(0); h.frames(20); };
+    combo(); CHK(noclip::solid(), "L1 + d-pad down: on");
+    combo(); CHK(!noclip::active(), "again: off");
+    ui::settings.pads[me] = 0;
     return true;
 }
 #undef CHK

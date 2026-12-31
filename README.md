@@ -1,4 +1,4 @@
-# Kerosene, Hydro87's fork (PC): 0.15.6 PC beta 15
+# Kerosene, Hydro87's fork (PC): 0.15.6 PC beta 16
 
 <p align="center">
   <img src="https://github.com/user-attachments/assets/eb4a60bf-39e7-4843-a749-6da4acd803c0" alt="Kerosene.gg" width="55%">
@@ -14,7 +14,7 @@
 > Please don't report this fork's bugs there. It's a beta: most of what's below was checked in a simulator, and not every
 > part has been confirmed in the game. **Make a separate save before you use anything that changes your garage.**
 
-## New in beta 15
+## New in beta 16
 
 **Flying Car:** fly the vehicle you drive with Noclip's controls, but solid. It points where you look, hits things without taking
 damage, and keeps its speed when you switch it off. Under **Vehicle > Flying Car**.
@@ -53,7 +53,7 @@ Who made and reported each: the [changelog](CHANGELOG.md).
 - **3D Vehicle and Weapon Workshops, Mod Shop > Colors, Vehicle Stats and Settings > Units**, also from #608.
 
 - **Flying Car:** Noclip's controls for the vehicle you drive, with its collision on. It climbs and dives with the camera like a plane,
-  takes no damage, and keeps its speed when you switch it off. It has its own speed, and a hotkey you can pick for keyboard or controller.
+  takes no damage, and keeps its speed when you switch it off. Its hotkey is **Delete** (Settings > Hotkeys, right under Noclip), and it can have a controller one.
 
 ### Player
 
@@ -173,7 +173,7 @@ places' names stay in English. To translate or fix a translation: [docs/TRANSLAT
 | Move / change a value | Arrows (or Num 8 2 4 6) | d-pad |
 | Select / back | Enter (Num 5) / Backspace or - (Num 0) | A / B (cross / circle) |
 | Search All / Favorites | / on any page / = on any row (Shift+= for the page) | Main Menu > Search All / Favorites |
-| Noclip and freecam | WASD; Space or E up, Ctrl or Q down; Shift fast, Alt slow; in Noclip . is faster and , slower | sticks and triggers |
+| Noclip, Flying Car and freecam | WASD; Space or E up, Ctrl or Q down; Shift fast, Alt slow; in the first two . is faster and , slower | sticks and triggers |
 | Take Screenshot | none until you pick one in Settings > Hotkeys | the same |
 | Hotkeys and Key Bindings | keys you choose* | one or two buttons you choose* |
 

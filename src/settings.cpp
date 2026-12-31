@@ -656,7 +656,7 @@ void save() {
                          "# Hotkeys (menu_key, clean_key, ghost_key, noclip_key, first_person_key, waypoint_key, undo_teleport_key,\n"
                          "# auto_drive_key, vehicle_jump_key, restore_character_key, spooner_key, search_key, favorites_key,\n"
                          "# favorite_row_key: the open menu's Add / Remove Favorite key, = unless changed; noclip_faster_key and\n"
-                         "# noclip_slower_key: . and , unless changed, only while flying in Noclip; screenshot_key):\n"
+                         "# noclip_slower_key: . and , unless changed, only while flying; flying_car_key; screenshot_key):\n"
                          "# F1-F12, B-Z (not W/A/S/D), 0-9, Home, End,\n"
                          "# Page Up, Page Down, Delete, Insert (once ViceHook's plugin reload has another key), Num 9, Num *, Num /,\n"
                          "# Num -, Num +, Num ., Scroll Lock, Pause, ; ' , . / [ ] =, none (no key; not for menu_key),\n"
@@ -921,9 +921,9 @@ int buildMenu() {
             {H::FavoriteRow, "With the menu open: adds the selected row to Favorites or removes it (Shift: the page "
                              "you're on). = by default; a pad combo works too."},
             {H::Noclip, "Noclip on and off."},
-            {H::NoclipFaster, "While flying in Noclip: faster. Num + works too."},
-            {H::NoclipSlower, "While flying in Noclip: slower. Num - works too."},
             {H::FlyingCar, "Flying Car on and off: the vehicle you drive flies, solid and without damage, and keeps its speed when you switch it off."},
+            {H::NoclipFaster, "While flying in Noclip or Flying Car: faster. Num + works too."},
+            {H::NoclipSlower, "While flying in Noclip or Flying Car: slower. Num - works too."},
             {H::FirstPerson, "First Person on and off."},
             {H::Spooner, "Spooner Mode on and off."},
             {H::Ghost, "Ghost Observer on and off."},

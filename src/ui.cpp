@@ -2097,7 +2097,7 @@ const int kAutoMiniXS[] = {VK_F4, VK_F2, VK_HOME, VK_F11, VK_END, 0, 0, 0, 0, 0,
 // panel) plus Shift+F9, Shift+F10 and Ctrl+F12 (a bug bundle). Read in v0.6.3's larp.exe and README, 2026-12-17;
 // the same in v0.8.1's, 2026-12-24. 0.9.1's F9, F10 and Ctrl+F12 are the same (read 2026-12-28).
 // larp's keys but First Person on End, so Ctrl+F12 never toggles it (and hotkeyPressed ignores Ctrl+F12 there).
-const int kAutoLmb[] = {VK_F4, VK_F3, VK_F1, VK_F11, VK_END, 0, 0, 0, 0, 0, VK_HOME, 0, 0, 0, VK_OEM_PLUS, VK_OEM_PERIOD, VK_OEM_COMMA, 0, 0};
+const int kAutoLmb[] = {VK_F4, VK_F3, VK_F1, VK_F11, VK_END, 0, 0, 0, 0, 0, VK_HOME, 0, 0, 0, VK_OEM_PLUS, VK_OEM_PERIOD, VK_OEM_COMMA, 0, VK_DELETE};
 // Vodka (skuza's fork of larp) uses F5 (force on-foot), F6 (cursor lock), F7 (first person), F8 (vehicle camera
 // auto-center), F9 (performance HUD) and F10 (settings menu), plus [ and ] for aim sensitivity and Alt+Enter. Read in
 // Vodka's source, 2026-12-09 (crates/larp-hle/src/modules/gameinput.rs, gameinput/mnk.rs, settings/menu.rs).
@@ -2117,7 +2117,7 @@ const int kAutoBogdyDeluxe[] = {VK_F4, VK_F3, VK_PAUSE, VK_F11, VK_F12, 0, 0, 0,
 const int kAutoShadder[] = {VK_F4, VK_F3, VK_F2, VK_END, VK_F12, 0, 0, 0, 0, 0, VK_F1, 0, 0, 0, VK_OEM_PLUS, VK_OEM_PERIOD, VK_OEM_COMMA, 0, 0};
 // Tequila (0.15.5; read in 0.8.1's source, its normal and its native version, 2026-12-28): Vodka's F5 to F10, [ and ], plus F1 its
 // menu (native), F3 DLSS 5 on and off (native: a panel), F11 dismisses its alerts and F12 takes a screenshot (native).
-const int kAutoTequila[] = {VK_F4, VK_SCROLL, VK_F2, VK_HOME, VK_END, 0, 0, 0, 0, 0, VK_PAUSE, 0, 0, 0, VK_OEM_PLUS, VK_OEM_PERIOD, VK_OEM_COMMA, 0, 0};
+const int kAutoTequila[] = {VK_F4, VK_SCROLL, VK_F2, VK_HOME, VK_END, 0, 0, 0, 0, 0, VK_PAUSE, 0, 0, 0, VK_OEM_PLUS, VK_OEM_PERIOD, VK_OEM_COMMA, 0, VK_DELETE};
 // Coroq (coroq.app, a fork of Kelvaroq, 0.15.5): native\coroq-engine.exe. Read in 1.5.0 and its docs, 2026-12-24: F9 its
 // performance panel, F10 its menu, F11 the window, F12 screenshots, Insert its advanced panel (so ViceHook's reload moves).
 const int kAutoCoroq[] = {VK_F7, VK_F8, VK_F3, VK_END, VK_F5, 0, 0, 0, 0, 0, VK_F6, 0, 0, 0, VK_OEM_PLUS, VK_OEM_PERIOD, VK_OEM_COMMA, 0, 0};
@@ -2145,7 +2145,7 @@ const int kAutoMandy[] = {VK_F2, VK_SCROLL, VK_END, VK_F11, VK_F12, 0, 0, 0, 0, 
 const int kAutoShadderNative[] = {VK_F4, VK_DELETE, VK_F2, VK_HOME, VK_END, 0, 0, 0, 0, 0, VK_SCROLL, 0, 0, 0, VK_OEM_PLUS, VK_OEM_PERIOD, VK_OEM_COMMA, 0, 0};
 // Teleport to Waypoint, Undo Last Teleport, Auto Drive (0.11.0, akarakalp's #92 and #94), Vehicle Jump (0.11.0,
 // Gamen0ut's #72: its F3 under larp is larp's clean recording key now, and larp has no F key left) and Restore Original
-// Character (0.11.0, issue #41) Take Screenshot (0.15.0, #305) and Flying Car have no automatic key (0 above) on any layer (Spooner Mode, 0.12.0, Kyuhl's #106, has one:
+// Character (0.11.0, issue #41) Take Screenshot (0.15.0, #305) and, but on Tequila and larp-more-better (Delete: Spooner Mode's own only while that's on), Flying Car have no automatic key (0 above) on any layer (Spooner Mode, 0.12.0, Kyuhl's #106, has one:
 // entering a camera mode is harmless, and its key is one no emulator uses and no other automatic hotkey has): a stray press would move you, take the
 // wheel or end your model, so they're off until you pick a key for them (Settings > Hotkeys; Auto Drive's, Vehicle
 // Jump's and Restore Original Character's also on their own pages).

@@ -422,6 +422,8 @@ void solidRows(ui::Menu& m) {
         .real("Flying Car Speed", &g_speeds[1], 0.1f, 10.0f, 0.5f, "%.1fx", "Base speed 10 m/s (36 km/h) times this. R1 or Shift x4, L1 or Alt x0.25. D-pad up and down change it while flying.", [] { savePrefs(); })
         .toggle("Nose Follows Camera", &g_tilt, "The vehicle points where the camera looks, up and down too, so it climbs and dives like a plane. Off: it stays level.", [] { savePrefs(); });
     settingsm::hotkeyRow(m, ui::Hotkey::FlyingCar, "Flying Car Hotkey");
+    settingsm::hotkeyRow(m, ui::Hotkey::NoclipFaster, "Noclip Faster Hotkey");  // the same two keys as Noclip's
+    settingsm::hotkeyRow(m, ui::Hotkey::NoclipSlower, "Noclip Slower Hotkey");
 }
 
 void toggleRow(ui::Menu& m) {
