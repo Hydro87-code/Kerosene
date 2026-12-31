@@ -51,7 +51,7 @@ Run @('C', "`"$t2\tequila.exe`"", '', 'N', '')
 Check ($code -eq 0 -and (& $isNew $t2) -and -not (Test-Path "$t2\mods\Kerosene\settings.ini")) 'another folder by its tequila.exe, without the settings'
 if ($bad) { $out }
 
-'== files that are not ViceHook's own'
+'== files of other mods'
 Fresh; $t = "$here\local\tequila"; Put "$t\tequila.exe" 'x'; Put "$t\xinput1_4.dll" 'another mod'; Put "$t\mods\ViceHook.dll" "V`0i`0c`0e`0H`0o`0o`0k`0 vise_compat_vicehook_init"
 Run @('', '', '')
 Check ($code -eq 0 -and (Get-Content -Raw "$t\xinput1_4.dll") -eq 'another mod' -and (Get-Item "$t\mods\ViceHook.dll").Length -eq 42) "another mod's and VISE's stay"
