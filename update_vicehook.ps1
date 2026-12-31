@@ -71,7 +71,9 @@ if (-not $Opt.Source) {
   Head 'Downloading'
   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
   $api = if ($Opt.Tag) { "https://api.github.com/repos/$Repo/releases/tags/$($Opt.Tag)" } else { "https://api.github.com/repos/$Repo/releases/latest" }
-  try { $rel = Invoke-RestMethod -Uri $api -TimeoutSec 20 -Headers @{ 'User-Agent' = 'kerosene-update-vicehook' } }
+  $ask = @{ 'User-Agent' = 'kerosene-update-vicehook' }
+  if ($env:GITHUB_TOKEN) { $ask['Authorization'] = "Bearer $env:GITHUB_TOKEN" }  # GitHub's build machines share one limit without it
+  try { $rel = Invoke-RestMethod -Uri $api -TimeoutSec 20 -Headers $ask }
   catch { Fail "GitHub didn't answer ($api): $($_.Exception.Message)" }
   $tag = "$($rel.tag_name)"
   $ver = $tag.TrimStart('v')

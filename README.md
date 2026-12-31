@@ -1,4 +1,4 @@
-# Kerosene, Hydro87's fork (PC): 0.15.6 PC beta 13
+# Kerosene, Hydro87's fork (PC): 0.15.6 PC beta 14
 
 <p align="center">
   <img src="https://github.com/user-attachments/assets/eb4a60bf-39e7-4843-a749-6da4acd803c0" alt="Kerosene.gg" width="55%">
@@ -14,9 +14,11 @@
 > Please don't report this fork's bugs there. It's a beta: most of what's below was checked in a simulator, and not every
 > part has been confirmed in the game. **Make a separate save before you use anything that changes your garage.**
 
-## New in beta 13
+## New in beta 14
 
-Everything the original Kerosene 0.15.6 brought:
+**ViceHook comes with it:** on Tequila there is nothing else to install.
+
+Since beta 13, everything the original Kerosene 0.15.6 brought:
 
 - **Mod Shop Anywhere opens on Tequila 1.0**, and the Anywhere menus load without the big FPS drop
 - **The weather you pick stays**, also on launchers with a weather fix of their own
@@ -85,19 +87,20 @@ What changed in each beta: the [changelog](CHANGELOG.md).
 
 This fork's build is made for **Tequila** and **larp-more-better**, on GTA VI 1.0.2.1 (the Xbox Series build).
 
-1. Install the original Kerosene 0.15.6 once with its own `install.bat` ([install guide](https://kerosene.gg/docs/#install)). It brings ViceHook 0.38.1,
-   which this fork's zip doesn't have. Coming from an older Kerosene or an older beta of this fork? Do this once too.
-2. Download the newest zip from [this fork's releases](https://github.com/Hydro87-code/Kerosene/releases/latest).
-3. Extract the whole zip and close the game.
-4. Double-click **`update-tequila.bat`** on Tequila, or **`update-larp-more-better.bat`** on larp-more-better. It keeps a copy of your
+1. Download the newest zip from [this fork's releases](https://github.com/Hydro87-code/Kerosene/releases/latest).
+2. Extract the whole zip and close the game.
+3. Double-click **`update-tequila.bat`** on Tequila, or **`update-larp-more-better.bat`** on larp-more-better. It keeps a copy of your
    previous `Kerosene.asi` in `Kerosene-backup`, and leaves your settings, saved vehicles, outfits and themes alone.
-5. Start the game and press **F4**, or **R1 + d-pad left** (RB + left) on a controller.
+4. Start the game and press **F4**, or **R1 + d-pad left** (RB + left) on a controller.
 
 **To update,** do the same with a newer zip. Don't use `update.bat` or the Kerosene Installer: they install the original
 Kerosene over this fork. That's also how you go back to it.
 
 Builds newer than the last release are under **Artifacts** in
 [this fork's builds](https://github.com/Hydro87-code/Kerosene/actions/workflows/build-pc.yml?query=branch%3Apc-variants+is%3Asuccess) (sign in to GitHub first; each is kept for 30 days).
+
+The zip brings the newest official [ViceHook](https://github.com/0x000NULL/vicehook), which runs Kerosene, and the updater puts it in. Never had Kerosene in
+larp-more-better? Install the [original](https://kerosene.gg/docs/#install) there once first, so its loader is set up right.
 
 ## Branches
 

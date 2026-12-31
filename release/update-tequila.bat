@@ -8,11 +8,11 @@ set "TARGET="
 
 echo ========================================================================
 echo   Kerosene Fork One-Click Updater for Tequila
-echo   Kerosene 0.15.6 PC beta 13
+echo   Kerosene 0.15.6 PC beta 14
 echo ========================================================================
 echo.
-if exist "%SRC%\Kerosene.asi" if exist "%SRC%\Kerosene\vehicles.txt" goto files_ok
-echo [ERROR] Kerosene.asi and the Kerosene folder were not found next to this script.
+if exist "%SRC%\Kerosene.asi" if exist "%SRC%\Kerosene\vehicles.txt" if exist "%SRC%\vicehook\ViceHook.dll" if exist "%SRC%\vicehook\xinput1_4.dll" goto files_ok
+echo [ERROR] Kerosene.asi and the Kerosene and vicehook folders were not found next to this script.
 echo         EXTRACT the whole zip first, then double-click this file in the extracted folder.
 goto failed
 :files_ok
@@ -106,6 +106,12 @@ echo [OK] Brought over. The ones in larp-more-better stay as they are.
 
 rem ---- 5. The new files (settings.ini and what you saved aren't in the zip, so they stay) ------------
 if not exist "%MODS%\" mkdir "%MODS%"
+rem ViceHook, which runs Kerosene, and beside tequila.exe its small loader, which starts it.
+set "VH_KEEP=%BACKUP%"
+call :vicehook "%SRC%\vicehook\ViceHook.dll" "%MODS%\ViceHook.dll" "ViceHook.dll in mods"
+if errorlevel 1 goto copy_failed
+call :vicehook "%SRC%\vicehook\xinput1_4.dll" "%TARGET%\xinput1_4.dll" "xinput1_4.dll beside tequila.exe"
+if errorlevel 1 goto copy_failed
 copy /y "%SRC%\Kerosene.asi" "%MODS%\Kerosene.asi" >nul
 if errorlevel 1 goto copy_failed
 robocopy "%SRC%\Kerosene" "%MODS%\Kerosene" /E /IS /R:1 /W:1 >nul
@@ -113,21 +119,8 @@ if errorlevel 8 goto copy_failed
 if not exist "%LOCALAPPDATA%\Kerosene\" mkdir "%LOCALAPPDATA%\Kerosene"
 >"%MEMO%" echo "%TARGET%"
 echo.
-echo [OK] Kerosene 0.15.6 PC beta 13 is in Tequila.
+echo [OK] Kerosene 0.15.6 PC beta 14 is in Tequila.
 
-set "MISSING="
-if not exist "%TARGET%\xinput1_4.dll" set "MISSING=1"
-if not exist "%MODS%\ViceHook.dll" set "MISSING=1"
-if not defined MISSING goto done
-echo.
-echo ************************************************************************
-echo   ONE MORE STEP: Kerosene can't start in Tequila yet.
-if not exist "%TARGET%\xinput1_4.dll" echo   Missing: xinput1_4.dll beside tequila.exe
-if not exist "%MODS%\ViceHook.dll" echo   Missing: ViceHook.dll in mods
-echo   Run install.bat from the official Kerosene 0.15.6-alpha larp zip and
-echo   pick Tequila. Then run this updater again.
-echo ************************************************************************
-:done
 echo.
 echo Start the game from Tequila and press F4 (or RB / R1 + D-pad Left).
 echo Tequila keeps F5 to F10 for itself: a hotkey you had on one of those gets another key.
@@ -170,4 +163,32 @@ exit /b 0
 call :check "%~1"
 if defined TARGET exit /b 0
 for /d %%B in ("%~1\*") do if not defined TARGET call :check "%%~fB"
+exit /b 0
+
+rem ---- ViceHook's file %1 (from the zip) to %2, called %3 on screen ----------------------------------------
+rem What was there is kept. A newer one stays, and so does one that isn't ViceHook's own (another mod's, or VISE's
+rem stand-in for it): nothing of theirs is ever replaced. errorlevel 1: it couldn't be copied.
+:vicehook
+set "VH_FROM=%~1"
+set "VH_TO=%~2"
+if not exist "%VH_TO%" goto vh_copy
+fc /b "%VH_FROM%" "%VH_TO%" >nul 2>&1 && exit /b 0
+powershell -NoProfile -NonInteractive -Command "try { $b=[IO.File]::ReadAllBytes($env:VH_TO); if ([Text.Encoding]::ASCII.GetString($b).Contains('vise_compat_vicehook_init') -or -not [Text.Encoding]::Unicode.GetString($b).Contains('ViceHook')) { exit 12 }; $v={ param($f) $m=[regex]::Match([string](Get-Item -LiteralPath $f).VersionInfo.ProductVersion,'\d+\.\d+\.\d+'); if ($m.Success) { [version]$m.Value } else { [version]'0.0.0' } }; if ((& $v $env:VH_TO) -gt (& $v $env:VH_FROM)) { exit 11 }; exit 10 } catch { exit 12 }" >nul 2>&1 <nul
+if errorlevel 12 goto vh_theirs
+if errorlevel 11 goto vh_newer
+if not errorlevel 10 goto vh_theirs
+if not exist "%VH_KEEP%\" mkdir "%VH_KEEP%"
+copy /y "%VH_TO%" "%VH_KEEP%\%~nx2" >nul
+if errorlevel 1 exit /b 1
+:vh_copy
+copy /y "%VH_FROM%" "%VH_TO%" >nul
+if errorlevel 1 exit /b 1
+echo [OK] %~3: ViceHook {VICEHOOK}
+exit /b 0
+:vh_newer
+echo [OK] %~3: yours is newer than ViceHook {VICEHOOK}, so it stays
+exit /b 0
+:vh_theirs
+echo [NOTE] %~3 isn't ViceHook's own (another mod's, such as VISE's?), so it stays as it is.
+echo        Kerosene doesn't start? Then run the official Kerosene's install.bat, which can replace it.
 exit /b 0

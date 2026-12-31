@@ -16,6 +16,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Get the newest ViceHook (official release, SHA-256 checked)
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          ./update_vicehook.ps1 nopause
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          git diff --stat -- sdk
+
       - name: Build Kerosene.asi with MSVC (build.bat)
         shell: cmd
         run: |
@@ -47,13 +56,25 @@ jobs:
           Copy-Item "release/update-larp-more-better.bat" "$stage/update-larp-more-better.bat"
           Copy-Item "release/update-tequila.bat" "$stage/update-tequila.bat"
           Copy-Item -Recurse -Force "data/*" "$stage/Kerosene/"
+          New-Item -ItemType Directory -Force -Path "$stage/vicehook", "$stage/licenses" | Out-Null
+          Copy-Item "build/ViceHook.dll", "build/xinput1_4.dll" "$stage/vicehook/"
+          Copy-Item "LICENSE" "$stage/licenses/Kerosene-LICENSE.txt"
+          Copy-Item "sdk/vicehook/LICENSE" "$stage/licenses/ViceHook-LICENSE.txt"
+          Copy-Item "sdk/vicehook/NOTICE.md" "$stage/licenses/ViceHook-NOTICE.md"
+          Copy-Item "release/THIRD-PARTY.txt" "$stage/licenses/THIRD-PARTY.txt"
+          $vh = (Get-Content sdk/vicehook/VERSION)[0].Trim()
+          if ($vh -notmatch '^\d+\.\d+\.\d+$') { throw "ViceHook's version: '$vh'?" }
+          foreach ($b in "$stage/update-tequila.bat", "$stage/update-larp-more-better.bat") {
+            [IO.File]::WriteAllText($b, [IO.File]::ReadAllText($b).Replace('{VICEHOOK}', $vh))
+          }
           @"
-          Kerosene 0.15.6 PC beta 13, for larp-more-better and Tequila
+          Kerosene 0.15.6 PC beta 14, for larp-more-better and Tequila
 
           1. Extract this whole zip to any folder.
           2. Close GTA VI.
           3. Double-click update-tequila.bat if you play on Tequila, update-larp-more-better.bat if on larp-more-better
 
+          ViceHook $vh, which runs Kerosene, comes with it: there's nothing else to install on Tequila.
           It finds the folder, keeps a copy of your previous Kerosene.asi in Kerosene-backup,
           and leaves your settings, saved vehicles, outfits and themes alone.
           "@ | Set-Content -Encoding UTF8 "$stage/HOW-TO-UPDATE.txt"
@@ -64,9 +85,14 @@ jobs:
         timeout-minutes: 5
         run: ./tests/installer/tequila_updater_test.ps1 -Stage (Resolve-Path dist/update).Path
 
+      - name: Try the larp-more-better updater
+        shell: pwsh
+        timeout-minutes: 5
+        run: ./tests/installer/lmb_updater_test.ps1 -Stage (Resolve-Path dist/update).Path
+
       - name: Upload it
         uses: actions/upload-artifact@v4
         with:
-          name: Kerosene-0.15.6-pc-beta.13
+          name: Kerosene-0.15.6-pc-beta.14
           path: dist/update
           retention-days: 30

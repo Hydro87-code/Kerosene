@@ -7,12 +7,15 @@ if "%SRC:~-1%"=="\" set "SRC=%SRC:~0,-1%"
 
 echo ========================================================================
 echo   Kerosene Fork One-Click Updater for larp-more-better
-echo   Kerosene 0.15.6 PC beta 13
+echo   Kerosene 0.15.6 PC beta 14
 echo ========================================================================
 echo.
 
-if not exist "%SRC%\Kerosene.asi" (
-    echo [ERROR] Kerosene.asi was not found next to this script.
+set "HAVE=1"
+if not exist "%SRC%\Kerosene.asi" set "HAVE="
+if not exist "%SRC%\vicehook\ViceHook.dll" set "HAVE="
+if not defined HAVE (
+    echo [ERROR] Kerosene.asi and the vicehook folder were not found next to this script.
     echo         Make sure you EXTRACTED the whole zip before double-clicking!
     echo.
     pause
@@ -115,6 +118,14 @@ if exist "%MODS%\Kerosene.asi" (
 
 rem ---- 5. Install updated Kerosene.asi and Kerosene\ data files ---------------------------------
 echo.
+rem Only ViceHook.dll: 0.9 and newer start it themselves, and can stop at startup with a loader beside larp.exe.
+set "VH_KEEP=%TARGET%\Kerosene-backup"
+call :vicehook "%SRC%\vicehook\ViceHook.dll" "%MODS%\ViceHook.dll" "ViceHook.dll in mods"
+if errorlevel 1 (
+    echo [ERROR] Could not copy ViceHook.dll. Make sure the game is closed and not read-only.
+    pause
+    exit /b 1
+)
 echo Copying Kerosene.asi...
 copy /Y "%SRC%\Kerosene.asi" "%MODS%\Kerosene.asi" >nul
 if errorlevel 1 (
@@ -137,13 +148,6 @@ if not exist "%LOCALAPPDATA%\Kerosene" mkdir "%LOCALAPPDATA%\Kerosene"
 > "%SAVED_REC%" echo "%TARGET%"
 
 echo.
-if not exist "%MODS%\ViceHook.dll" (
-    echo [NOTE] ViceHook.dll was not found in %MODS%.
-    echo        If you haven't installed Kerosene 0.15.6-alpha before, also copy
-    echo        ViceHook.dll ^(0.38.1^) from ACDevkit/Kerosene v0.15.6-alpha into %MODS%.
-    echo.
-)
-
 echo ========================================================================
 echo   UPDATE COMPLETE!
 echo ========================================================================
@@ -170,4 +174,32 @@ if exist "%D%\mods\Kerosene.asi" (
     set "TARGET=%D%"
     exit /b 0
 )
+exit /b 0
+
+rem ---- ViceHook's file %1 (from the zip) to %2, called %3 on screen ----------------------------------------
+rem What was there is kept. A newer one stays, and so does one that isn't ViceHook's own (another mod's, or VISE's
+rem stand-in for it): nothing of theirs is ever replaced. errorlevel 1: it couldn't be copied.
+:vicehook
+set "VH_FROM=%~1"
+set "VH_TO=%~2"
+if not exist "%VH_TO%" goto vh_copy
+fc /b "%VH_FROM%" "%VH_TO%" >nul 2>&1 && exit /b 0
+powershell -NoProfile -NonInteractive -Command "try { $b=[IO.File]::ReadAllBytes($env:VH_TO); if ([Text.Encoding]::ASCII.GetString($b).Contains('vise_compat_vicehook_init') -or -not [Text.Encoding]::Unicode.GetString($b).Contains('ViceHook')) { exit 12 }; $v={ param($f) $m=[regex]::Match([string](Get-Item -LiteralPath $f).VersionInfo.ProductVersion,'\d+\.\d+\.\d+'); if ($m.Success) { [version]$m.Value } else { [version]'0.0.0' } }; if ((& $v $env:VH_TO) -gt (& $v $env:VH_FROM)) { exit 11 }; exit 10 } catch { exit 12 }" >nul 2>&1 <nul
+if errorlevel 12 goto vh_theirs
+if errorlevel 11 goto vh_newer
+if not errorlevel 10 goto vh_theirs
+if not exist "%VH_KEEP%\" mkdir "%VH_KEEP%"
+copy /y "%VH_TO%" "%VH_KEEP%\%~nx2" >nul
+if errorlevel 1 exit /b 1
+:vh_copy
+copy /y "%VH_FROM%" "%VH_TO%" >nul
+if errorlevel 1 exit /b 1
+echo [OK] %~3: ViceHook {VICEHOOK}
+exit /b 0
+:vh_newer
+echo [OK] %~3: yours is newer than ViceHook {VICEHOOK}, so it stays
+exit /b 0
+:vh_theirs
+echo [NOTE] %~3 isn't ViceHook's own (another mod's, such as VISE's?), so it stays as it is.
+echo        Kerosene doesn't start? Then run the official Kerosene's install.bat, which can replace it.
 exit /b 0

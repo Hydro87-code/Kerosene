@@ -5,6 +5,12 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## 0.15.6-pc-beta.14 (2026-12-31)
+
+- **ViceHook comes with it**: the zip has the newest official ViceHook, and the updaters put it in, so the official Kerosene no longer has to be
+  installed first on Tequila. What was there is kept in `Kerosene-backup`. A newer ViceHook stays, and so does a file that belongs to VISE or
+  another mod. The menu itself is the same as in beta 13.
+
 ## 0.15.6-pc-beta.13 (2026-12-31)
 
 Everything in Kerosene 0.15.6-alpha (below) is in, with this fork's own additions on top. Not tried in game yet.
